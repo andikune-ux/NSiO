@@ -143,7 +143,10 @@ object TelegramClientManager {
         try {
             closingClient.send(TdApi.Close()) { result ->
                 synchronized(this) {
-                    if (closingGeneration != clientGeneration && client !== closingClient) return@synchronized
+                    // AuthorizationStateClosed may arrive before the Close() result callback.
+                    // In that case the lifecycle callback can already have opened a new client;
+                    // ignore the now-stale acknowledgement instead of overwriting its state.
+                    if (closingGeneration != clientGeneration || !clientClosing || client !== closingClient) return@synchronized
                     when (result) {
                         // TdApi.Ok only acknowledges the Close request. The exclusive
                         // database lock is released only after AuthorizationStateClosed.
