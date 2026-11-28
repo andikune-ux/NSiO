@@ -261,10 +261,12 @@ object TelegramClientManager {
             return
         }
         if (activeProfileId != profileId && client != null) {
-            closeClientForLifecycle {
-                activeProfileId = profileId
-                mutableState.value = State(message = "Telegram tidak terhubung pada profil ini.")
-            }
+            closeClientForLifecycle(
+                onClosed = {
+                    activeProfileId = profileId
+                    mutableState.value = State(message = "Telegram tidak terhubung pada profil ini.")
+                }
+            )
             return
         }
         if (clientClosing) {
@@ -319,20 +321,24 @@ object TelegramClientManager {
         }
         if (!claimProfile(app, profileId)) {
             if (activeProfileId != profileId && client != null) {
-                closeClientForLifecycle {
-                    activeProfileId = profileId
-                    mutableState.value = State(message = "Integrasi Telegram terikat pada profil lain.")
-                }
+                closeClientForLifecycle(
+                    onClosed = {
+                        activeProfileId = profileId
+                        mutableState.value = State(message = "Integrasi Telegram terikat pada profil lain.")
+                    }
+                )
                 return
             }
             mutableState.value = State(message = "Integrasi Telegram terikat pada profil lain.")
             return
         }
         if (activeProfileId != profileId && client != null) {
-            closeClientForLifecycle {
-                activeProfileId = profileId
-                initialize(app, profileId)
-            }
+            closeClientForLifecycle(
+                onClosed = {
+                    activeProfileId = profileId
+                    initialize(app, profileId)
+                }
+            )
             return
         }
         if (activeProfileId != profileId) activeProfileId = profileId
