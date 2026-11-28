@@ -17,10 +17,14 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -37,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.MainViewModel
 import com.example.ui.components.AppText as Text
 import com.example.ui.components.liquidGlass
+import com.example.ui.components.PinDialog
 
 @Composable
 fun PlaylistSelectionScreen(
@@ -49,6 +54,9 @@ fun PlaylistSelectionScreen(
     val mediaItems by viewModel.mediaList.collectAsState()
     val repos by viewModel.pluginManager.repositories.collectAsState()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    var showTelegramPinDialog by remember { mutableStateOf(false) }
+    var pendingTelegramFilter by remember { mutableStateOf<String?>(null) }
     val telegramPlaylists = remember(playlists) { playlists.filter { it.sourceType.startsWith("TELEGRAM", true) }.sortedBy { it.name.lowercase() } }
     val drivePlaylists = remember(playlists, mediaItems) {
         playlists.filter { playlist ->
@@ -84,7 +92,7 @@ fun PlaylistSelectionScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("Playlist tersimpan", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = { viewModel.selectFilter("ALL_SOURCES"); onNavigateToHome() }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_combined")) {
+                OutlinedButton(onClick = { pendingTelegramFilter = "ALL_SOURCES"; showTelegramPinDialog = true }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_combined")) {
                     Text("Tampilkan Drive + CloudStream + Telegram", fontSize = 11.sp)
                 }
                 OutlinedButton(
@@ -93,13 +101,13 @@ fun PlaylistSelectionScreen(
                 ) {
                     Text("Tampilkan Semua Playlist Drive (${drivePlaylists.size})", fontSize = 11.sp)
                 }
-                OutlinedButton(onClick = { viewModel.selectFilter("TELEGRAM_ALL"); onNavigateToHome() }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_telegram")) {
+                OutlinedButton(onClick = { pendingTelegramFilter = "TELEGRAM_ALL"; showTelegramPinDialog = true }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_telegram")) {
                     Text("Tampilkan Semua Telegram (${telegramPlaylists.size})", fontSize = 11.sp)
                 }
                 telegramPlaylists.forEach { playlist ->
                     val filter = "TELEGRAM_SOURCE:${playlist.id}"
                     val active = selectedFilter == filter
-                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).clickable { viewModel.selectFilter(filter); onNavigateToHome() }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_telegram_${playlist.id}"), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).clickable { pendingTelegramFilter = filter; showTelegramPinDialog = true }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_telegram_${playlist.id}"), verticalAlignment = Alignment.CenterVertically) {
                         if (playlist.thumbnailUrl.isNotBlank()) {
                             AsyncImage(
                                 model = playlist.thumbnailUrl,
@@ -195,5 +203,23 @@ fun PlaylistSelectionScreen(
                 Text("Buka Manajemen Sumber")
             }
         }
+    }
+
+    if (showTelegramPinDialog) {
+        PinDialog(
+            title = "Keamanan Playlist Telegram",
+            subtitle = "Masukkan PIN NSiO untuk membuka playlist dan media Telegram.",
+            expectedPin = settings.serverPin,
+            onSuccess = {
+                pendingTelegramFilter?.let(viewModel::selectFilter)
+                pendingTelegramFilter = null
+                showTelegramPinDialog = false
+                onNavigateToHome()
+            },
+            onDismiss = {
+                pendingTelegramFilter = null
+                showTelegramPinDialog = false
+            }
+        )
     }
 }
