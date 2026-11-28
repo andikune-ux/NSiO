@@ -198,6 +198,8 @@ fun HomeScreen(
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var cloudStreamSearchRequest by rememberSaveable { mutableStateOf(0) }
     var showServerPinDialog by rememberSaveable { mutableStateOf(false) }
+    var showTelegramPinDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingTelegramFilter by remember { mutableStateOf<String?>(null) }
     var showPlaylistPicker by rememberSaveable { mutableStateOf(false) }
     var showQuickActions by rememberSaveable { mutableStateOf(false) }
     var showDdtvPrototypeDialog by rememberSaveable { mutableStateOf(false) }
@@ -1394,6 +1396,9 @@ fun HomeScreen(
                                             .clickable {
                                                 if (key == "SERVER" && !isServerUnlocked) {
                                                     showServerPinDialog = true
+                                                } else if (key.startsWith("TELEGRAM", true) && !isTelegramUnlocked) {
+                                                    pendingTelegramFilter = key
+                                                    showTelegramPinDialog = true
                                                 } else {
                                                     viewModel.selectFilter(key)
                                                 }
@@ -1541,7 +1546,13 @@ fun HomeScreen(
                                             Text("${orderedCloudStreamPluginFilters.size}  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                                         }
                                     }
-                                    Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).clickable { expandedPlaylistCategory = "TELEGRAM" }.padding(horizontal = 10.dp, vertical = 11.dp).testTag("playlist_category_telegram")) {
+                                    Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).clickable {
+                                        if (isTelegramUnlocked) expandedPlaylistCategory = "TELEGRAM"
+                                        else {
+                                            pendingTelegramFilter = "__EXPAND_TELEGRAM__"
+                                            showTelegramPinDialog = true
+                                        }
+                                    }.padding(horizontal = 10.dp, vertical = 11.dp).testTag("playlist_category_telegram")) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Default.Send, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(9.dp))
@@ -1670,14 +1681,32 @@ fun HomeScreen(
                                         }
                                     }
                                 } else {
-                                    Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (selectedFilter == "TELEGRAM_ALL") accentColor.copy(alpha = 0.16f) else Color.Transparent).clickable { viewModel.selectFilter("TELEGRAM_ALL"); showPlaylistPicker = false; expandedPlaylistCategory = null }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_filter_all_telegram")) {
+                                    Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (selectedFilter == "TELEGRAM_ALL") accentColor.copy(alpha = 0.16f) else Color.Transparent).clickable {
+                                        if (isTelegramUnlocked) {
+                                            viewModel.selectFilter("TELEGRAM_ALL")
+                                            showPlaylistPicker = false
+                                            expandedPlaylistCategory = null
+                                        } else {
+                                            pendingTelegramFilter = "TELEGRAM_ALL"
+                                            showTelegramPinDialog = true
+                                        }
+                                    }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_filter_all_telegram")) {
                                         Text("Semua Telegram", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                     if (telegramPlaylists.isEmpty()) Text("Belum ada link Telegram tersimpan.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                                     else telegramPlaylists.forEach { playlist ->
                                         val filter = "TELEGRAM_SOURCE:${playlist.id}"
                                         val active = selectedFilter == filter
-                                        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (active) accentColor.copy(alpha = 0.16f) else Color.Transparent).clickable { viewModel.selectFilter(filter); showPlaylistPicker = false; expandedPlaylistCategory = null }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_telegram_${playlist.id}")) {
+                                        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (active) accentColor.copy(alpha = 0.16f) else Color.Transparent).clickable {
+                                            if (isTelegramUnlocked) {
+                                                viewModel.selectFilter(filter)
+                                                showPlaylistPicker = false
+                                                expandedPlaylistCategory = null
+                                            } else {
+                                                pendingTelegramFilter = filter
+                                                showTelegramPinDialog = true
+                                            }
+                                        }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_telegram_${playlist.id}")) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(Icons.Default.Send, contentDescription = null, tint = if (active) accentColor else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(9.dp))
@@ -2525,6 +2554,30 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editingDriveMedia = null }) { Material3Text("Batal") }
+            }
+        )
+    }
+
+    if (showTelegramPinDialog) {
+        PinDialog(
+            title = "Keamanan Playlist Telegram",
+            subtitle = "Masukkan PIN NSiO untuk membuka daftar dan media Telegram.",
+            expectedPin = settings.serverPin,
+            onSuccess = {
+                viewModel.unlockTelegramAccess()
+                if (pendingTelegramFilter == "__EXPAND_TELEGRAM__") {
+                    expandedPlaylistCategory = "TELEGRAM"
+                } else {
+                    viewModel.selectFilter(pendingTelegramFilter ?: "TELEGRAM_ALL")
+                    showPlaylistPicker = false
+                    expandedPlaylistCategory = null
+                }
+                pendingTelegramFilter = null
+                showTelegramPinDialog = false
+            },
+            onDismiss = {
+                pendingTelegramFilter = null
+                showTelegramPinDialog = false
             }
         )
     }
