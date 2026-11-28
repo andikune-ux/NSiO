@@ -569,6 +569,7 @@ object TelegramClientManager {
     }
 
     @Volatile private var chatsLoading = false
+    private companion object { const val MAX_DIALOG_BATCHES_PER_LIST = 3; const val MAX_HISTORY_PAGES_PER_REQUEST = 3 }
 
     /**
      * Load every available dialog from Main and Archive.
@@ -607,10 +608,12 @@ object TelegramClientManager {
                 isLoadingChats = true,
                 message = "Memuat dialog $label Telegram…"
             )
+            var loadedBatches = 0
             fun loadNextBatch() {
+                if (loadedBatches >= MAX_DIALOG_BATCHES_PER_LIST) { loadList(index + 1); return }
                 activeClient.send(TdApi.LoadChats(chatList, 100)) { result ->
                     when (result) {
-                        is TdApi.Ok -> loadNextBatch()
+                        is TdApi.Ok -> { loadedBatches++; if (loadedBatches >= MAX_DIALOG_BATCHES_PER_LIST) loadList(index + 1) else loadNextBatch() }
                         is TdApi.Error -> {
                             if (result.code == 404) {
                                 // TDLib has exhausted this list; continue with the next one.
@@ -804,6 +807,7 @@ object TelegramClientManager {
         }
         var cursorMessageId = 0L
         var completed = false
+        var loadedPages = 0
 
         fun finish(failure: String? = null) {
             if (completed) return
@@ -813,9 +817,14 @@ object TelegramClientManager {
 
         fun loadPage() {
             if (completed) return
+            if (loadedPages >= MAX_HISTORY_PAGES_PER_REQUEST) {
+                finish("Batas pemuatan awal tercapai (300 pesan terbaru). Muat halaman berikutnya saat diperlukan.")
+                return
+            }
             activeClient.send(TdApi.GetChatHistory(chatId, cursorMessageId, if (cursorMessageId == 0L) 0 else -1, 100, false)) { result ->
                 when (result) {
                     is TdApi.Messages -> {
+                        loadedPages++
                         val messages = result.messages
                         if (messages.isEmpty()) {
                             finish()
@@ -1102,12 +1111,10 @@ object TelegramClientManager {
             is TdApi.ChatTypeSupergroup -> publishEligibleChat(chat, if (type.isChannel) "Channel" else "Grup")
             is TdApi.ChatTypeBasicGroup -> publishEligibleChat(chat, "Grup")
             is TdApi.ChatTypePrivate -> {
-                // Only bot accounts are shown as private-source entries, and only when
-                // TDLib confirms that the bot is already present in the user's dialogs.
-                client?.send(TdApi.GetUser(type.userId)) { result ->
-                    if (result is TdApi.User && result.type is TdApi.UserTypeBot) {
-                        publishEligibleChat(chat, "Bot")
-                    }
+                // Do not discover public bots automatically. Retain only bot dialogs
+                // that already contain message history; manual links use the separate resolver.
+                if (chat.lastMessage != null) client?.send(TdApi.GetUser(type.userId)) { result ->
+                    if (result is TdApi.User && result.type is TdApi.UserTypeBot) publishEligibleChat(chat, "Bot")
                 }
             }
             else -> Unit
@@ -1162,20 +1169,7 @@ object TelegramClientManager {
         mutableState.value = mutableState.value.copy(chats = updated)
         persistCatalog()
 
-        // Load profile photos for the integration list even before a playlist is created.
-        if (photoFileId > 0 && item.photoPath.isBlank() && photoDownloadsInFlight.add(chat.id)) {
-            downloadChatPhoto(chat.id) { path ->
-                photoDownloadsInFlight.remove(chat.id)
-                if (!path.isNullOrBlank()) {
-                    mutableState.value = mutableState.value.copy(
-                        chats = mutableState.value.chats.map { current ->
-                            if (current.id == chat.id && current.photoFileId == photoFileId) current.copy(photoPath = android.net.Uri.fromFile(File(path)).toString())
-                            else current
-                        }
-                    )
-                }
-            }
-        }
+        // Avatar files are loaded lazily by visible list rows, never for every dialog.
     }
 
     private fun registerDownloadCallback(fileId: Int, callback: (String?) -> Unit): Boolean =
