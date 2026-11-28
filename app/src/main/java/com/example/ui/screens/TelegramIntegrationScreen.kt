@@ -120,6 +120,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             val matchesFilter = when (sourceFilter) {
                 "Grup" -> chat.kind == "Grup" && !chat.isArchived
                 "Channel" -> chat.kind == "Channel" && !chat.isArchived
+                "Bot" -> chat.kind == "Bot"
                 "Arsip" -> chat.isArchived
                 else -> chat.kind == "Grup" || chat.kind == "Channel" || chat.kind == "Bot"
             }
@@ -268,7 +269,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     Text("Sumber Telegram", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Cari grup, channel, atau bot yang pernah berinteraksi") })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Semua", "Grup", "Channel", "Arsip").forEach { filter ->
+                        listOf("Semua", "Grup", "Channel", "Bot", "Arsip").forEach { filter ->
                             FilterChip(selected = sourceFilter == filter, onClick = { sourceFilter = filter }, label = { Text(filter, fontSize = 11.sp) })
                         }
                     }
