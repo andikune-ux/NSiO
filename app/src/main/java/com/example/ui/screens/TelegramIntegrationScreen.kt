@@ -341,7 +341,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                             fontSize = 12.sp, fontWeight = FontWeight.Bold
                         )
                         Text(state.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        state.media.takeLast(30).asReversed().forEach { media ->
+                        state.media.take(30).asReversed().forEach { media ->
                             Text(
                                 media.caption.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }
                                     ?: media.title,
