@@ -168,19 +168,8 @@ object BackupUtils {
                     }
                 })
                 put("cloudStreamBackup", PluginManager(context).exportBackupData())
-                if (TelegramClientManager.ownerProfileId(context).isNullOrBlank() &&
-                    TelegramApiCredentialStore(context).load() != null
-                ) {
-                    TelegramClientManager.claimProfile(context, profile.id)
-                }
-                if (TelegramClientManager.isProfileOwner(context, profile.id)) {
-                    require(profile.isPinEnabled) {
-                        "Integrasi Telegram berisi kunci sesi. Aktifkan PIN profil sebelum membuat backup agar kredensial tidak tersimpan sebagai JSON terbuka."
-                    }
-                    TelegramClientManager.exportProfileBackup(context, profile.id)?.let {
-                        put("telegramBackup", it)
-                    }
-                }
+                // Telegram credentials and TDLib session are application-global.
+                // Profile backups must never copy or rebind the device-wide Telegram login.
             }
             val fileContent = if (profile.isPinEnabled) {
                 ProfileBackupCrypto.encrypt(payload.toString(), profilePin)
