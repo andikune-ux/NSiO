@@ -69,6 +69,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     var feedback by remember { mutableStateOf<String?>(null) }
     var credentialsSaved by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var previewChatId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(state.message) {
         if (state.message.startsWith("Memuat daftar") ||
@@ -315,7 +316,51 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                         Text(chat.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(chat.kind + if (chat.isArchived) " • Arsip" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(if (chat.id in selectedChats) "Dipilih" else "Pilih", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(if (chat.id in selectedChats) "Dipilih" else "Pilih", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                        TextButton(
+                            onClick = {
+                                previewChatId = chat.id
+                                TelegramClientManager.loadRecentMedia(chat.id)
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                        ) { Text("Pratinjau", fontSize = 10.sp) }
+                    }
+                }
+            }
+            if (previewChatId != null && state.mediaChatId == previewChatId) {
+                item(key = "telegram-media-preview") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().background(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f), RoundedCornerShape(14.dp)
+                        ).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "Pratinjau postingan • ${state.media.size} media",
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(state.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        state.media.takeLast(30).asReversed().forEach { media ->
+                            Text(
+                                media.caption.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }
+                                    ?: media.title,
+                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (state.isLoadingMedia) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text("Memuat riwayat…", fontSize = 10.sp)
+                            }
+                        }
+                        if (state.hasMoreMedia) {
+                            TextButton(
+                                onClick = { TelegramClientManager.loadMoreChatMedia(previewChatId!!) },
+                                enabled = !state.isLoadingMedia
+                            ) { Text("Muat postingan lebih lama") }
+                        }
+                    }
                 }
             }
             item {
