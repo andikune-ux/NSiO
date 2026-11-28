@@ -115,12 +115,12 @@ fun SourceManagementScreen(
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     val isTelegramUnlocked by viewModel.isTelegramUnlocked.collectAsState()
     val pendingCloudStreamDetail by viewModel.pendingCloudStreamDetail.collectAsState()
-    var showServerPinDialog by remember { mutableStateOf(false) }
+    var showTelegramPinDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(selectedTabIndex, isTelegramUnlocked) {
         if (selectedTabIndex == 2 && !isTelegramUnlocked) {
             selectedTabIndex = 0
-            showServerPinDialog = true
+            showTelegramPinDialog = true
         }
     }
 
@@ -128,7 +128,7 @@ fun SourceManagementScreen(
         if (pendingCloudStreamDetail != null) selectedTabIndex = 3
     }
 
-    val tabs = listOf("Sumber Link", "Sumber File", "Integrasi Telegram (PIN)", "Plugin & Repo")
+    val tabs = listOf("Sumber Link", "Sumber File", "Integrasi Telegram", "Plugin & Repo")
 
     Column(
         modifier = modifier
@@ -145,7 +145,7 @@ fun SourceManagementScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Kelola Sumber Link, Sumber File, Integrasi Telegram (PIN), Plugin, dan Repository.",
+                text = "Kelola Sumber Link, Sumber File, Integrasi Telegram, Plugin, dan Repository.",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -183,7 +183,7 @@ fun SourceManagementScreen(
                         selected = selectedTabIndex == index,
                         onClick = {
                             if (index == 2 && !isTelegramUnlocked) {
-                                showServerPinDialog = true
+                                showTelegramPinDialog = true
                             } else {
                                 if (selectedTabIndex == 2 && index != 2) viewModel.lockTelegramAccess()
                                 selectedTabIndex = index
@@ -230,18 +230,18 @@ fun SourceManagementScreen(
         }
     }
 
-    if (showServerPinDialog) {
+    if (showTelegramPinDialog) {
         PinDialog(
             title = "Keamanan Integrasi Telegram",
             subtitle = "Masukkan PIN untuk mengakses integrasi dan playlist Telegram",
             expectedPin = settings.serverPin,
             onSuccess = {
                 viewModel.unlockTelegramAccess()
-                showServerPinDialog = false
+                showTelegramPinDialog = false
                 selectedTabIndex = 2
             },
             onDismiss = {
-                showServerPinDialog = false
+                showTelegramPinDialog = false
             }
         )
     }
