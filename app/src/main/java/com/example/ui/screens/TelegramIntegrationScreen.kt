@@ -1,0 +1,222 @@
+package com.example.ui.screens
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.security.TelegramApiCredentialStore
+import com.example.data.telegram.TelegramClientManager
+import com.example.ui.MainViewModel
+
+@Composable
+fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val state by TelegramClientManager.state.collectAsState()
+    val playlists by viewModel.sourcePlaylists.collectAsState()
+    val credentialStore = remember(context) { TelegramApiCredentialStore(context) }
+    var apiId by remember { mutableStateOf("") }
+    var apiHash by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var selectedChats by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var credentialsSaved by remember { mutableStateOf(false) }
+
+    LaunchedEffect(credentialStore) {
+        runCatching { credentialStore.loadOrThrow() }
+            .onSuccess { saved ->
+                if (saved != null) {
+                    apiId = saved.apiId
+                    apiHash = saved.apiHash
+                    credentialsSaved = true
+                    TelegramClientManager.initialize(context, "app-global")
+                }
+            }
+            .onFailure { feedback = it.localizedMessage ?: "Kredensial Telegram tidak dapat dibuka." }
+    }
+
+    val telegramPlaylists = remember(playlists) {
+        playlists.filter { it.sourceType.startsWith("TELEGRAM", true) }
+            .sortedBy { it.name.lowercase() }
+    }
+    val visibleChats = remember(state.chats, search) {
+        state.chats.filter { it.title.contains(search.trim(), ignoreCase = true) }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth().background(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    RoundedCornerShape(18.dp)
+                ).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Integrasi Telegram", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "Integrasi ini melekat pada aplikasi NSiO, bukan profil. Pergantian profil tidak akan mengeluarkan akun Telegram atau menghapus sesi.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = apiId,
+                    onValueChange = { apiId = it.filter(Char::isDigit).take(20); credentialsSaved = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("API ID") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                OutlinedTextField(
+                    value = apiHash,
+                    onValueChange = { apiHash = it.filter(Char::isLetterOrDigit).take(32); credentialsSaved = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("API Hash") },
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                Text("API ID dan API Hash dienkripsi menggunakan Android Keystore dan hanya disimpan di perangkat ini.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(
+                    onClick = {
+                        runCatching {
+                            credentialStore.save(apiId.trim(), apiHash.trim())
+                            credentialsSaved = true
+                            TelegramClientManager.initialize(context, "app-global")
+                        }.onFailure { feedback = it.localizedMessage ?: "Gagal menyimpan kredensial." }
+                    },
+                    enabled = apiId.isNotBlank() && apiHash.length == 32,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Simpan API & Hubungkan") }
+                Text("Status: ${state.message}", fontSize = 11.sp, color = if (state.stage == TelegramClientManager.AuthStage.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                if (state.stage == TelegramClientManager.AuthStage.INITIALIZING) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("Menunggu proses TDLib…", fontSize = 11.sp)
+                    }
+                }
+                if (state.stage == TelegramClientManager.AuthStage.ERROR || state.stage == TelegramClientManager.AuthStage.NOT_CONFIGURED) {
+                    TextButton(
+                        onClick = { runCatching { TelegramClientManager.retryInitialization(context, "app-global") }.onFailure { feedback = it.localizedMessage } },
+                        enabled = credentialsSaved
+                    ) { Text("Coba hubungkan kembali") }
+                }
+                when (state.stage) {
+                    TelegramClientManager.AuthStage.WAITING_PHONE -> {
+                        OutlinedTextField(phone, { phone = it.take(18) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nomor telepon (+62…)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                        Button(onClick = { runCatching { TelegramClientManager.submitPhoneNumber(phone) }.onFailure { feedback = it.localizedMessage } }, enabled = phone.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Kirim kode Telegram") }
+                    }
+                    TelegramClientManager.AuthStage.WAITING_CODE -> {
+                        OutlinedTextField(code, { code = it.filter(Char::isDigit).take(10) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Kode verifikasi") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        Button(onClick = { runCatching { TelegramClientManager.submitCode(code) }.onFailure { feedback = it.localizedMessage } }, enabled = code.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Verifikasi kode") }
+                    }
+                    TelegramClientManager.AuthStage.WAITING_PASSWORD -> {
+                        OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Kata sandi verifikasi dua langkah") }, visualTransformation = PasswordVisualTransformation())
+                        Button(onClick = { runCatching { TelegramClientManager.submitPassword(password) }.onFailure { feedback = it.localizedMessage } }, enabled = password.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Verifikasi 2 langkah") }
+                    }
+                    else -> Unit
+                }
+                feedback?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 10.sp) }
+            }
+        }
+
+        if (state.stage == TelegramClientManager.AuthStage.READY) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Channel & grup Telegram", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Cari channel atau grup") })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${visibleChats.size} sumber ditemukan", modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { TelegramClientManager.loadChats() }) { Text("Refresh") }
+                    }
+                }
+            }
+            items(visibleChats, key = { it.id }) { chat ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        selectedChats = if (chat.id in selectedChats) selectedChats - chat.id else selectedChats + chat.id
+                    }.background(
+                        if (chat.id in selectedChats) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
+                        RoundedCornerShape(12.dp)
+                    ).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(chat.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(chat.kind + if (chat.isArchived) " • Arsip" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(if (chat.id in selectedChats) "Dipilih" else "Pilih", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            item {
+                Button(
+                    onClick = {
+                        val chosen = state.chats.filter { it.id in selectedChats }
+                        chosen.forEach { viewModel.addTelegramChatPlaylist(it.id, it.title) }
+                        selectedChats = emptySet()
+                        Toast.makeText(context, "${chosen.size} playlist Telegram ditambahkan.", Toast.LENGTH_SHORT).show()
+                    },
+                    enabled = selectedChats.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Tambahkan ${selectedChats.size} playlist") }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text("Playlist Telegram tersimpan (${telegramPlaylists.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        items(telegramPlaylists, key = { it.id }) { playlist ->
+            Column(
+                modifier = Modifier.fillMaxWidth().background(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(12.dp)
+                ).padding(12.dp)
+            ) {
+                Text(playlist.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("${playlist.itemCount} media", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
