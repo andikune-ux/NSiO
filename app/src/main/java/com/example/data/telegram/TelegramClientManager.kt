@@ -485,11 +485,13 @@ object TelegramClientManager {
             is TdApi.AuthorizationStateClosed -> {
                 clearInitializationTimeout()
                 val wasClosing = clientClosing
+                chatsLoading = false
                 client = null
                 clientClosing = false
                 val hasCredentials = runCatching { appContext?.let { TelegramApiCredentialStore(it).load() } }.getOrNull() != null
                 val pendingCloseCallback = pendingLifecycleCloseCallback.also { pendingLifecycleCloseCallback = null }
                 mutableState.value = mutableState.value.copy(
+                    isLoadingChats = false,
                     stage = if (hasCredentials) AuthStage.ERROR else AuthStage.NOT_CONFIGURED,
                     message = if (hasCredentials) {
                         if (wasClosing) "Koneksi TDLib ditutup sebelum siap. Sesi dan kunci tetap dipertahankan; ketuk Coba hubungkan kembali."
