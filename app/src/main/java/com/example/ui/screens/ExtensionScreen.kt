@@ -113,7 +113,7 @@ fun SourceManagementScreen(
     val sourcePlaylists by viewModel.sourcePlaylists.collectAsState()
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
-    val isServerUnlocked by viewModel.isServerUnlocked.collectAsState()
+    val isTelegramUnlocked by viewModel.isTelegramUnlocked.collectAsState()
     val pendingCloudStreamDetail by viewModel.pendingCloudStreamDetail.collectAsState()
     var showServerPinDialog by remember { mutableStateOf(false) }
 
@@ -175,7 +175,7 @@ fun SourceManagementScreen(
                     Tab(
                         selected = selectedTabIndex == index,
                         onClick = {
-                            if (index == 2 && !isServerUnlocked) {
+                            if (index == 2 && !isTelegramUnlocked) {
                                 showServerPinDialog = true
                             } else {
                                 selectedTabIndex = index
@@ -188,9 +188,9 @@ fun SourceManagementScreen(
                             ) {
                                 if (index == 2) {
                                     Icon(
-                                        imageVector = if (isServerUnlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                        imageVector = if (isTelegramUnlocked) Icons.Default.LockOpen else Icons.Default.Lock,
                                         contentDescription = "Status Kunci",
-                                        tint = if (isServerUnlocked) MaterialTheme.colorScheme.primary else AccentRed,
+                                        tint = if (isTelegramUnlocked) MaterialTheme.colorScheme.primary else AccentRed,
                                         modifier = Modifier.size(12.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -228,7 +228,7 @@ fun SourceManagementScreen(
             subtitle = "Masukkan PIN untuk mengakses integrasi dan playlist Telegram",
             expectedPin = settings.serverPin,
             onSuccess = {
-                viewModel.unlockServerAccess()
+                viewModel.unlockTelegramAccess()
                 showServerPinDialog = false
                 selectedTabIndex = 2
             },
