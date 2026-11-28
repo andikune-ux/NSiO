@@ -817,7 +817,7 @@ object TelegramClientManager {
         fun loadPage() {
             if (completed) return
             if (loadedPages >= MAX_HISTORY_PAGES_PER_REQUEST) {
-                finish("Batas pemuatan awal tercapai (300 pesan terbaru). Muat halaman berikutnya saat diperlukan.")
+                finish("Batas pemuatan awal tercapai (300 pesan terbaru). Gunakan link postingan tertentu untuk membuka konten yang lebih lama.")
                 return
             }
             activeClient.send(TdApi.GetChatHistory(chatId, cursorMessageId, if (cursorMessageId == 0L) 0 else -1, 100, false)) { result ->
