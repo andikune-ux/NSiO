@@ -9,7 +9,9 @@ permissions:
   contents: write
   actions: write
 concurrency:
-  group: nsio-main-${{ github.run_id }}
+  # Serialize the complete workflow so artifact cleanup from one run cannot
+  # delete the pinned TDLib runtime needed by another concurrent run.
+  group: nsio-main-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -19,7 +21,9 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 1 }
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
       - name: Download permanent pinned TDLib API 24 release
         shell: bash
         run: |
@@ -69,7 +73,9 @@ jobs:
     needs: [tdlib_runtime]
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: NSiO-TDLib-runtime
@@ -92,7 +98,9 @@ jobs:
     needs: [tdlib_runtime]
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: NSiO-TDLib-runtime
@@ -138,7 +146,9 @@ jobs:
     needs: [tdlib_runtime]
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: NSiO-TDLib-runtime
@@ -166,7 +176,9 @@ jobs:
       version_tag: ${{ steps.version.outputs.version_tag }}
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: NSiO-TDLib-runtime
@@ -331,7 +343,9 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: NSiO-${{ needs.build.outputs.version_tag }}
@@ -373,7 +387,9 @@ jobs:
               const artifacts = [];
               for (const run of runs.filter(item => item.path === ".github/workflows/build.yml")) {
                 const items = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, { owner, repo, run_id: run.id, per_page: 100 });
-                artifacts.push(...items.filter(item => !item.expired));
+                // Keep only distributable APK artifacts. The shared TDLib runtime
+                // artifact is an input to parallel jobs and must never be pruned here.
+                artifacts.push(...items.filter(item => !item.expired && /^NSiO-v/.test(item.name)));
               }
               artifacts.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
               for (const artifact of artifacts.slice(3)) {
