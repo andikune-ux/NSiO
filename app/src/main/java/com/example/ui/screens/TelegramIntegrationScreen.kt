@@ -67,7 +67,13 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     LaunchedEffect(state.message) {
         if (state.message.startsWith("Memuat daftar") ||
             state.message.startsWith("Memuat dialog") ||
-            state.message.startsWith("Daftar grup dan channel")
+            state.message.startsWith("Daftar grup dan channel") ||
+            state.message.startsWith("Mengirim permintaan penutupan") ||
+            state.message.startsWith("Permintaan diterima TDLib") ||
+            state.message.startsWith("Mengulangi permintaan penutupan") ||
+            state.message.startsWith("TDLib belum menyelesaikan penutupan") ||
+            state.message.startsWith("TDLib menolak permintaan penutupan") ||
+            state.message.startsWith("TDLib terlambat mengakui")
         ) {
             Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
         }
