@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -130,8 +131,13 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         }
     }
 
-    LazyColumn(
+    Surface(
         modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -278,6 +284,10 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${visibleChats.size} sumber ditemukan", modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { TelegramClientManager.loadChats() }) { Text("Refresh") }
+                        TextButton(
+                            onClick = { TelegramClientManager.loadMoreChats() },
+                            enabled = !state.isLoadingChats
+                        ) { Text("Muat batch berikutnya") }
                     }
                 }
             }
@@ -336,6 +346,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                 Text("${playlist.itemCount} media", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
     }
 
     if (showLogoutDialog) {
