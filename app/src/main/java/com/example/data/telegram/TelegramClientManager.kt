@@ -575,6 +575,7 @@ object TelegramClientManager {
     @Volatile private var mediaHistoryChatId: Long? = null
     @Volatile private var mediaHistoryCursorMessageId = 0L
     @Volatile private var mediaHistoryExhausted = false
+    @Volatile private var mediaHistoryRequestToken = 0L
     @Volatile private var mainDialogBatchesLoaded = 0
     @Volatile private var archiveDialogBatchesLoaded = 0
     private const val INITIAL_DIALOG_BATCHES_PER_LIST = 3
@@ -844,6 +845,8 @@ object TelegramClientManager {
 
     fun loadLinkedMessage(chatId: Long, messageId: Long) {
         val activeClient = client ?: return
+        mediaHistoryRequestToken++
+        mediaHistoryLoading = false
         mediaHistoryChatId = chatId
         mediaHistoryCursorMessageId = messageId
         mediaHistoryExhausted = true
@@ -869,6 +872,8 @@ object TelegramClientManager {
 
     /** Start a bounded, user-driven preview of the newest media in one chat. */
     fun loadRecentMedia(chatId: Long) {
+        mediaHistoryRequestToken++
+        mediaHistoryLoading = false
         mediaHistoryChatId = chatId
         mediaHistoryCursorMessageId = 0L
         mediaHistoryExhausted = false
@@ -894,12 +899,14 @@ object TelegramClientManager {
             return
         }
         mediaHistoryLoading = true
+        val requestToken = mediaHistoryRequestToken
         mutableState.value = mutableState.value.copy(
             isLoadingMedia = true,
             message = if (mediaHistoryCursorMessageId == 0L) "Memuat postingan terbaru…" else "Memuat postingan yang lebih lama…"
         )
         var pagesLoaded = 0
         fun finish(message: String) {
+            if (requestToken != mediaHistoryRequestToken) return
             mediaHistoryLoading = false
             mutableState.value = mutableState.value.copy(
                 isLoadingMedia = false,
@@ -908,12 +915,14 @@ object TelegramClientManager {
             )
         }
         fun loadPage() {
+            if (requestToken != mediaHistoryRequestToken) return
             if (pagesLoaded >= MAX_HISTORY_PAGES_PER_REQUEST) {
                 finish("300 pesan diperiksa pada batch ini. Tekan Muat postingan lebih lama untuk melanjutkan.")
                 return
             }
             val cursor = mediaHistoryCursorMessageId
             activeClient.send(TdApi.GetChatHistory(chatId, cursor, if (cursor == 0L) 0 else -1, 100, false)) { result ->
+                if (requestToken != mediaHistoryRequestToken) return@send
                 when (result) {
                     is TdApi.Messages -> {
                         pagesLoaded++
