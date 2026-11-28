@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     var selectedChats by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var credentialsSaved by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(credentialStore) {
         runCatching { credentialStore.loadOrThrow() }
@@ -163,6 +165,11 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
 
         if (state.stage == TelegramClientManager.AuthStage.READY) {
             item {
+                TextButton(onClick = { showLogoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Keluar dari akun Telegram", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Channel & grup Telegram", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Cari channel atau grup") })
@@ -218,5 +225,22 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                 Text("${playlist.itemCount} media", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("Keluar dari Telegram?") },
+            text = { Text("Sesi Telegram pada perangkat ini akan diakhiri. API ID, API Hash, daftar playlist NSiO, dan data profil tetap disimpan.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutDialog = false
+                    TelegramClientManager.logout()
+                }) { Text("Keluar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) { Text("Batal") }
+            }
+        )
     }
 }
