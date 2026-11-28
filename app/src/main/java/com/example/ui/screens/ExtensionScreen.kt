@@ -224,8 +224,8 @@ fun SourceManagementScreen(
 
     if (showServerPinDialog) {
         PinDialog(
-            title = "Keamanan Sumber Server",
-            subtitle = "Masukkan PIN untuk mengakses menu manajemen server",
+            title = "Keamanan Integrasi Telegram",
+            subtitle = "Masukkan PIN untuk mengakses integrasi dan playlist Telegram",
             expectedPin = settings.serverPin,
             onSuccess = {
                 viewModel.unlockServerAccess()
@@ -271,87 +271,6 @@ private fun LinkSourceTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        item {
-            Column(modifier = Modifier.fillMaxWidth().liquidGlass(shape = RoundedCornerShape(22.dp), alpha = 0.12f, borderAlpha = 0.35f, elevation = 8.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("B1.2. Pusat Impor Link Telegram", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Text("Tempel link channel, grup, atau postingan. NSiO memeriksa akses melalui akun Telegram yang terhubung, lalu menampilkan media untuk dipilih dan diimpor.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(value = telegramUrlInput, onValueChange = { telegramUrlInput = it; resolvedTelegramChatId = null }, modifier = Modifier.fillMaxWidth().testTag("telegram_source_url_input"), singleLine = true, placeholder = { Text("https://t.me/nama_channel/123", fontSize = 11.sp) }, label = { Text("Link Telegram") })
-                OutlinedTextField(value = telegramNameInput, onValueChange = { telegramNameInput = it.take(48) }, modifier = Modifier.fillMaxWidth().testTag("telegram_source_name_input"), singleLine = true, placeholder = { Text("Nama playlist (opsional)", fontSize = 11.sp) }, label = { Text("Nama playlist") })
-                Button(onClick = {
-                    isAddingTelegram = true
-                    com.example.data.telegram.TelegramClientManager.resolveSourceLink(telegramUrlInput) { chatId, message ->
-                        isAddingTelegram = false
-                        telegramFeedback = message
-                        if (chatId != null) {
-                            resolvedTelegramChatId = chatId
-                            val chatTitle = telegramState.chats.firstOrNull { it.id == chatId }?.title ?: "Telegram $chatId"
-                            resolvedTelegramUrl = "telegram://chat/$chatId"
-                            resolvedTelegramName = telegramNameInput.trim().ifBlank { chatTitle }
-                            viewModel.addTelegramChatPlaylist(chatId, resolvedTelegramName)
-                        }
-                    }
-                }, enabled = !isAddingTelegram && telegramUrlInput.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("btn_add_telegram_source")) {
-                    if (isAddingTelegram) CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp) else Text("Periksa Link & Tampilkan Media")
-                }
-                telegramFeedback?.let { Text(it, fontSize = 10.sp, color = if (it.startsWith("Error:") || it.contains("belum") || it.contains("private")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
-                if (telegramState.stage != com.example.data.telegram.TelegramClientManager.AuthStage.READY) {
-                    Text("Hubungkan akun Telegram melalui Pengaturan terlebih dahulu.", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
-                }
-                if (resolvedTelegramChatId != null) {
-                    Text("Media yang dapat diakses", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    if (telegramState.media.isEmpty()) Text(telegramState.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    telegramState.media.forEach { media ->
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(media.title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(if (media.isPhoto) "Foto" else "Video • pesan ${media.messageId}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            TextButton(onClick = {
-                                viewModel.addTelegramMediaToPlaylist(media, resolvedTelegramUrl, resolvedTelegramName) { added ->
-                                    telegramFeedback = if (added) "Media berhasil diimpor ke playlist Telegram." else "Media gagal diimpor."
-                                }
-                            }) { Text("Impor") }
-                        }
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sumber Telegram tersimpan (${telegramSources.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    OutlinedButton(
-                        onClick = { viewModel.refreshAllTelegramPlaylists() },
-                        enabled = telegramSources.isNotEmpty() && !isRefreshingAllTelegram && refreshingTelegramIds.isEmpty(),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
-                    ) {
-                        if (isRefreshingAllTelegram) CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Refresh Semua", fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (telegramSources.isEmpty()) Text("Belum ada sumber Telegram.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else telegramSources.forEach { source ->
-                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(source.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${source.itemCount} media • Terakhir diperiksa: ${android.text.format.DateFormat.format("dd MMM, HH:mm", source.updatedAt)}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        IconButton(
-                            onClick = { viewModel.refreshTelegramPlaylist(source.id) },
-                            enabled = source.id !in refreshingTelegramIds && !isRefreshingAllTelegram,
-                            modifier = Modifier.size(38.dp).testTag("btn_refresh_telegram_${source.id}")
-                        ) {
-                            if (source.id in refreshingTelegramIds || isRefreshingAllTelegram) CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Default.Refresh, contentDescription = "Refresh ${source.name}")
-                        }
-                        IconButton(onClick = { viewModel.deleteSourcePlaylist(source) }, modifier = Modifier.size(34.dp).testTag("btn_delete_telegram_${source.id}")) {
-                            Icon(Icons.Default.Delete, contentDescription = "Hapus ${source.name}", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(17.dp))
-                        }
-                    }
-                }
-                Text("Sumber juga diperiksa otomatis saat Beranda aktif dan melalui sinkronisasi latar belakang. Refresh manual memeriksa sumber yang dipilih atau semua sumber Telegram.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Link undangan private tidak membuat NSiO bergabung otomatis. Gabung melalui Telegram resmi dengan persetujuan Anda, lalu periksa link kembali.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
         item {
             Box(
                 modifier = Modifier
