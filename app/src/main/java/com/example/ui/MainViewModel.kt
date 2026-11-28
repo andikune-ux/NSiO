@@ -1186,14 +1186,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val profileId = _activeProfile.value?.id
         val telegramState = TelegramClientManager.state.value
         if (profileId == null) {
-            if (announceResult) showStatus("Profil aktif tidak ditemukan. Pilih profil pemilik integrasi Telegram.")
+            if (announceResult) showStatus("Profil aktif belum siap. Coba lagi setelah NSiO selesai memuat profil.")
             return
         }
         if (telegramState.stage != TelegramClientManager.AuthStage.READY) {
             if (announceResult) {
                 val detail = telegramState.message.takeIf { it.isNotBlank() }
                     ?: "Status koneksi belum siap."
-                showStatus("Sumber Telegram tersimpan, tetapi belum dapat diperbarui. Status ${telegramState.stage}: $detail Buka Pengaturan Telegram untuk memulihkan koneksi.")
+                showStatus("Sumber Telegram tersimpan, tetapi belum dapat diperbarui. Status ${telegramState.stage}: $detail Buka Manajemen Sumber > Integrasi Telegram untuk memulihkan koneksi.")
             }
             return
         }
