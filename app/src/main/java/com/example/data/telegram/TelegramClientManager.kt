@@ -168,11 +168,11 @@ object TelegramClientManager {
                         }
                         else -> {
                             if (allowRecoveryOnFailure) {
-                                if (client === closingClient) client = null
-                                clientClosing = false
+                                // Unknown responses do not prove the database lock is released.
+                                // Keep the client reference and closing guard until AuthorizationStateClosed.
                                 mutableState.value = mutableState.value.copy(
                                     stage = AuthStage.ERROR,
-                                    message = "TDLib memberi respons tidak dikenal saat menutup database. Sesi tidak dihapus; coba hubungkan kembali."
+                                    message = "TDLib memberi respons tidak dikenal saat menutup database. NSiO tetap menahan sesi lama agar database tidak dibuka ganda."
                                 )
                             } else {
                                 mutableState.value = mutableState.value.copy(
@@ -272,9 +272,6 @@ object TelegramClientManager {
         val app = context.applicationContext
         appContext = app
         activeProfileId = GLOBAL_OWNER_ID
-        if (clientClosing && client == null) {
-            clientClosing = false
-        }
         if (clientClosing) {
             mutableState.value = mutableState.value.copy(
                 stage = AuthStage.ERROR,
@@ -381,11 +378,6 @@ object TelegramClientManager {
         }
         clearInitializationTimeout()
         appContext = app
-
-        if (clientClosing && client == null) {
-            // Recover from stale close guards that can strand reconnect after failed Close/timeout.
-            clientClosing = false
-        }
 
         if (clientClosing) {
             mutableState.value = mutableState.value.copy(
@@ -616,7 +608,7 @@ object TelegramClientManager {
     fun resolveSourceLink(rawUrl: String, onResolved: (Long?, String) -> Unit) {
         val activeClient = client
         if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
-            onResolved(null, "Hubungkan akun Telegram terlebih dahulu melalui Pengaturan.")
+            onResolved(null, "Hubungkan akun Telegram terlebih dahulu melalui Manajemen Sumber > Integrasi Telegram.")
             return
         }
         val parsed = runCatching { com.example.data.model.TelegramSourceLinkPolicy.parse(rawUrl) }
