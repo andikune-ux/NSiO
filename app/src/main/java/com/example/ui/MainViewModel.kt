@@ -217,6 +217,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isServerUnlocked = MutableStateFlow(false)
     val isServerUnlocked: StateFlow<Boolean> = _isServerUnlocked.asStateFlow()
 
+    private val _isTelegramUnlocked = MutableStateFlow(false)
+    val isTelegramUnlocked: StateFlow<Boolean> = _isTelegramUnlocked.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -727,6 +730,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _activeProfile.value = profile
             TelegramClientManager.selectProfile(getApplication(), profile.id)
             _isServerUnlocked.value = false
+            _isTelegramUnlocked.value = false
             _settings.value = loadSettingsForProfile(profile.id)
             _cloudStreamSourceHealth.value = loadCloudStreamSourceHealth(profile.id)
             _cloudStreamPluginOrder.value = loadCloudStreamPluginOrder(profile.id)
@@ -898,6 +902,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unlockServerAccess() {
         _isServerUnlocked.value = true
+    }
+
+    fun unlockTelegramAccess() {
+        _isTelegramUnlocked.value = true
     }
 
     // --- Firebase Auth & Cloud Firestore Operations ---
