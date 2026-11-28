@@ -192,6 +192,7 @@ fun HomeScreen(
         }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
     }
     val isServerUnlocked by viewModel.isServerUnlocked.collectAsState()
+    val isTelegramUnlocked by viewModel.isTelegramUnlocked.collectAsState()
 
     // 2-stage interaction: Normal compact mode vs Floating Curtain Overlay
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -345,7 +346,7 @@ fun HomeScreen(
 
     val filteredItems = mediaList.filter { item ->
         val matchesServerAccess = item.sourceType != "SERVER" || isServerUnlocked
-        val matchesTelegramAccess = !item.sourceType.startsWith("TELEGRAM", true) || isServerUnlocked
+        val matchesTelegramAccess = !item.sourceType.startsWith("TELEGRAM", true) || isTelegramUnlocked
         val matchesSearch = searchQuery.isEmpty() ||
                 item.title.contains(searchQuery, ignoreCase = true) ||
                 item.category.contains(searchQuery, ignoreCase = true)
