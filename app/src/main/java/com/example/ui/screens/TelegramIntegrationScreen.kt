@@ -115,7 +115,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                 )
                 OutlinedTextField(
                     value = apiHash,
-                    onValueChange = { apiHash = it.filter(Char::isLetterOrDigit).take(32); credentialsSaved = false },
+                    onValueChange = { apiHash = it.filter { char -> char in '0'..'9' || char.lowercaseChar() in 'a'..'f' }.take(32); credentialsSaved = false },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text("API Hash") },
