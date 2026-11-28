@@ -78,6 +78,7 @@ object TelegramClientManager {
     @Volatile private var cacheCleanupInProgress = false
     private val initializationHandler = Handler(Looper.getMainLooper())
     @Volatile private var initializationTimeout: Runnable? = null
+    @Volatile private var pendingLifecycleCloseCallback: (() -> Unit)? = null
 
     /**
      * TDLib may fail to emit its first authorization update on damaged runtime/session
@@ -119,8 +120,11 @@ object TelegramClientManager {
         val closingClient = client
         if (closingClient == null) {
             if (clientClosing) {
-                // Stale closing guard with no client reference would deadlock all reconnects.
-                clientClosing = false
+                mutableState.value = mutableState.value.copy(
+                    stage = AuthStage.ERROR,
+                    message = "TDLib masih menutup database. NSiO menunggu AuthorizationStateClosed."
+                )
+                return
             }
             onClosed?.invoke()
             return
@@ -133,6 +137,7 @@ object TelegramClientManager {
             return
         }
         clientClosing = true
+        pendingLifecycleCloseCallback = onClosed
         clientGeneration++
         val closingGeneration = clientGeneration
         try {
@@ -140,15 +145,16 @@ object TelegramClientManager {
                 synchronized(this) {
                     if (closingGeneration != clientGeneration && client !== closingClient) return@synchronized
                     when (result) {
+                        // TdApi.Ok only acknowledges the Close request. The exclusive
+                        // database lock is released only after AuthorizationStateClosed.
                         is TdApi.Ok -> {
-                            if (client === closingClient) client = null
-                            clientClosing = false
-                            onClosed?.invoke()
+                            mutableState.value = mutableState.value.copy(
+                                stage = AuthStage.INITIALIZING,
+                                message = "TDLib sedang menutup database sesi. Menunggu konfirmasi penutupan…"
+                            )
                         }
                         is TdApi.Error -> {
                             if (allowRecoveryOnFailure) {
-                                if (client === closingClient) client = null
-                                clientClosing = false
                                 mutableState.value = mutableState.value.copy(
                                     stage = AuthStage.ERROR,
                                     message = "TDLib gagal mengonfirmasi penutupan database (${result.code}): ${result.message}. Sesi tidak dihapus; coba hubungkan kembali."
@@ -180,8 +186,6 @@ object TelegramClientManager {
             }
         } catch (error: Exception) {
             if (allowRecoveryOnFailure) {
-                if (client === closingClient) client = null
-                clientClosing = false
                 mutableState.value = mutableState.value.copy(
                     stage = AuthStage.ERROR,
                     message = "Gagal meminta TDLib menutup database: ${error.localizedMessage ?: error.javaClass.simpleName}. Sesi tidak dihapus; coba hubungkan kembali."
@@ -236,79 +240,38 @@ object TelegramClientManager {
     private fun profileBindingPreferences(context: Context) =
         context.applicationContext.getSharedPreferences("nsio_telegram_profile_binding", Context.MODE_PRIVATE)
 
-    fun ownerProfileId(context: Context): String? =
-        profileBindingPreferences(context).getString("owner_profile_id", null)?.takeIf(String::isNotBlank)
+    /** Telegram is an application-level integration, never owned by an NSiO profile. */
+    private const val GLOBAL_OWNER_ID = "__nsio_app_global__"
 
-    fun isProfileOwner(context: Context, profileId: String): Boolean =
-        profileId.isNotBlank() && ownerProfileId(context) == profileId
+    fun ownerProfileId(context: Context): String = GLOBAL_OWNER_ID
 
-    fun claimProfile(context: Context, profileId: String): Boolean {
-        if (profileId.isBlank()) return false
-        val preferences = profileBindingPreferences(context)
-        val owner = preferences.getString("owner_profile_id", null)
-        if (owner.isNullOrBlank()) {
-            // Claim the existing legacy Telegram session for the profile that first configures it.
-            return preferences.edit().putString("owner_profile_id", profileId).commit()
-        }
-        return owner == profileId
-    }
+    fun isProfileOwner(context: Context, profileId: String): Boolean = profileId.isNotBlank()
+
+    fun claimProfile(context: Context, profileId: String): Boolean = true
 
     @Synchronized
     fun selectProfile(context: Context, profileId: String) {
+        // Profile switching must not close, replace, or rebind the app-global TDLib session.
         if (profileId.isBlank()) return
-        if (ownerProfileId(context) == profileId) {
-            initialize(context, profileId)
-            return
-        }
-        if (activeProfileId != profileId && client != null) {
-            closeClientForLifecycle(
-                onClosed = {
-                    activeProfileId = profileId
-                    mutableState.value = State(message = "Telegram tidak terhubung pada profil ini.")
-                }
-            )
-            return
-        }
-        if (clientClosing) {
-            mutableState.value = mutableState.value.copy(
-                stage = AuthStage.ERROR,
-                message = "TDLib masih menutup database sesi. Tunggu sampai proses selesai."
-            )
-            return
-        }
-        activeProfileId = profileId
-        mutableState.value = State(message = "Telegram tidak terhubung pada profil ini.")
+        activeProfileId = GLOBAL_OWNER_ID
+        appContext = context.applicationContext
+        if (client == null && !clientClosing) initialize(context, GLOBAL_OWNER_ID)
     }
 
     @Synchronized
     fun releaseProfile(context: Context, profileId: String) {
-        if (!isProfileOwner(context, profileId)) return
-        val releaseData = {
-            activeProfileId = ""
-            TelegramApiCredentialStore(context).clearAll()
-            File(context.filesDir, "telegram/tdlib/database").deleteRecursively()
-            File(context.cacheDir, "telegram/tdlib/files").deleteRecursively()
-            profileBindingPreferences(context).edit().remove("owner_profile_id").commit()
-            catalogPreferences(context).edit().clear().commit()
-            mutableState.value = State(message = "Integrasi Telegram dilepas dari profil.")
-        }
-        clearInitializationTimeout()
-        if (client != null) {
-            closeClientForLifecycle(releaseData)
-        } else if (!clientClosing) {
-            releaseData()
-        } else {
-            mutableState.value = mutableState.value.copy(
-                stage = AuthStage.ERROR,
-                message = "TDLib masih menutup database. Integrasi belum dilepas agar file sesi tidak dihapus saat sedang digunakan."
-            )
-        }
+        // Kept as a source-compatible legacy API. A profile cannot delete a global integration.
+        mutableState.value = mutableState.value.copy(
+            stage = AuthStage.ERROR,
+            message = "Integrasi Telegram bersifat global. Gunakan tindakan Keluar Telegram untuk mengakhiri sesi."
+        )
     }
 
     @Synchronized
-    fun initialize(context: Context, profileId: String) {
+    fun initialize(context: Context, profileId: String = GLOBAL_OWNER_ID) {
         val app = context.applicationContext
         appContext = app
+        activeProfileId = GLOBAL_OWNER_ID
         if (clientClosing && client == null) {
             clientClosing = false
         }
@@ -319,29 +282,7 @@ object TelegramClientManager {
             )
             return
         }
-        if (!claimProfile(app, profileId)) {
-            if (activeProfileId != profileId && client != null) {
-                closeClientForLifecycle(
-                    onClosed = {
-                        activeProfileId = profileId
-                        mutableState.value = State(message = "Integrasi Telegram terikat pada profil lain.")
-                    }
-                )
-                return
-            }
-            mutableState.value = State(message = "Integrasi Telegram terikat pada profil lain.")
-            return
-        }
-        if (activeProfileId != profileId && client != null) {
-            closeClientForLifecycle(
-                onClosed = {
-                    activeProfileId = profileId
-                    initialize(app, profileId)
-                }
-            )
-            return
-        }
-        if (activeProfileId != profileId) activeProfileId = profileId
+        // TDLib database and credentials belong to the application, not the selected profile.
         restoreCatalog(app)
         if (clientClosing) {
             mutableState.value = mutableState.value.copy(
@@ -362,7 +303,7 @@ object TelegramClientManager {
             return
         }
         if (credentials == null) {
-            mutableState.value = mutableState.value.copy(stage = AuthStage.NOT_CONFIGURED, message = "Masukkan API ID dan API Hash di Pengaturan Telegram.")
+            mutableState.value = mutableState.value.copy(stage = AuthStage.NOT_CONFIGURED, message = "Masukkan API ID dan API Hash di Manajemen Sumber > Integrasi Telegram.")
             return
         }
         val apiId = credentials.apiId.toIntOrNull()
@@ -429,15 +370,9 @@ object TelegramClientManager {
      * encryption key, saved API credentials, or source playlists.
      */
     @Synchronized
-    fun retryInitialization(context: Context, profileId: String) {
+    fun retryInitialization(context: Context, profileId: String = GLOBAL_OWNER_ID) {
         val app = context.applicationContext
-        if (profileId.isBlank()) {
-            mutableState.value = mutableState.value.copy(
-                stage = AuthStage.ERROR,
-                message = "Profil aktif tidak ditemukan. Pilih profil pemilik integrasi Telegram."
-            )
-            return
-        }
+        activeProfileId = GLOBAL_OWNER_ID
         when (mutableState.value.stage) {
             AuthStage.READY, AuthStage.WAITING_PHONE, AuthStage.WAITING_CODE, AuthStage.WAITING_PASSWORD -> return
             else -> Unit
@@ -555,6 +490,7 @@ object TelegramClientManager {
                 client = null
                 clientClosing = false
                 val hasCredentials = runCatching { appContext?.let { TelegramApiCredentialStore(it).load() } }.getOrNull() != null
+                val pendingCloseCallback = pendingLifecycleCloseCallback.also { pendingLifecycleCloseCallback = null }
                 mutableState.value = mutableState.value.copy(
                     stage = if (hasCredentials) AuthStage.ERROR else AuthStage.NOT_CONFIGURED,
                     message = if (hasCredentials) {
@@ -564,6 +500,7 @@ object TelegramClientManager {
                         "Sesi Telegram ditutup."
                     }
                 )
+                pendingCloseCallback?.invoke()
             }
             else -> mutableState.value = mutableState.value.copy(stage = AuthStage.INITIALIZING, message = auth.javaClass.simpleName)
         }
