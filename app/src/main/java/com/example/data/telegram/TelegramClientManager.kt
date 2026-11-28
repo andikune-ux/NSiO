@@ -60,7 +60,6 @@ object TelegramClientManager {
     // Never create a second TDLib client until the previous client acknowledges Close().
     @Volatile private var clientClosing: Boolean = false
     private val downloadCallbacks = ConcurrentHashMap<Int, CopyOnWriteArrayList<(String?) -> Unit>>()
-    private val photoDownloadsInFlight = ConcurrentHashMap.newKeySet<Long>()
     private val thumbnailDownloadsInFlight = ConcurrentHashMap.newKeySet<Int>()
     private val latestFileUpdates = ConcurrentHashMap<Int, TdApi.File>()
     private val cacheCleanupLock = Any()
@@ -588,7 +587,6 @@ object TelegramClientManager {
         )
         // Keep the last known catalog visible while TDLib loads Main and Archive.
         // A temporary empty/incomplete response must never erase the user's catalog.
-        photoDownloadsInFlight.clear()
         val lists = listOf(
             TdApi.ChatListMain() to "utama",
             TdApi.ChatListArchive() to "arsip"
