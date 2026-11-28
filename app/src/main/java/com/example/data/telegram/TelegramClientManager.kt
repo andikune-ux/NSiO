@@ -48,6 +48,9 @@ object TelegramClientManager {
         val chats: List<TelegramChat> = emptyList(),
         val media: List<TelegramMedia> = emptyList(),
         val isLoadingChats: Boolean = false,
+        val isLoadingMedia: Boolean = false,
+        val mediaChatId: Long? = null,
+        val hasMoreMedia: Boolean = false,
         val isAuthenticating: Boolean = false
     )
 
@@ -568,6 +571,10 @@ object TelegramClientManager {
     }
 
     @Volatile private var chatsLoading = false
+    @Volatile private var mediaHistoryLoading = false
+    @Volatile private var mediaHistoryChatId: Long? = null
+    @Volatile private var mediaHistoryCursorMessageId = 0L
+    @Volatile private var mediaHistoryExhausted = false
     @Volatile private var mainDialogBatchesLoaded = 0
     @Volatile private var archiveDialogBatchesLoaded = 0
     private const val INITIAL_DIALOG_BATCHES_PER_LIST = 3
@@ -837,29 +844,112 @@ object TelegramClientManager {
 
     fun loadLinkedMessage(chatId: Long, messageId: Long) {
         val activeClient = client ?: return
-        mutableState.value = mutableState.value.copy(media = emptyList(), message = "Memeriksa postingan Telegram…")
+        mediaHistoryChatId = chatId
+        mediaHistoryCursorMessageId = messageId
+        mediaHistoryExhausted = true
+        mutableState.value = mutableState.value.copy(
+            media = emptyList(), mediaChatId = chatId, hasMoreMedia = false,
+            isLoadingMedia = true, message = "Memeriksa postingan Telegram…"
+        )
         activeClient.send(TdApi.GetMessage(chatId, messageId), { result ->
             if (result is TdApi.Message) {
                 val media = extractMedia(chatId, result)
                 mutableState.value = mutableState.value.copy(
                     media = listOfNotNull(media),
+                    isLoadingMedia = false,
                     message = if (media == null) "Postingan ditemukan, tetapi tidak berisi foto/video yang didukung." else "Media dari postingan yang ditautkan."
                 )
             } else if (result is TdApi.Error) {
-                mutableState.value = mutableState.value.copy(media = emptyList(), message = "Postingan tidak dapat diakses: ${result.message}")
+                mutableState.value = mutableState.value.copy(media = emptyList(), isLoadingMedia = false, message = "Postingan tidak dapat diakses: ${result.message}")
             } else {
-                mutableState.value = mutableState.value.copy(media = emptyList(), message = "Telegram tidak mengembalikan postingan tersebut.")
+                mutableState.value = mutableState.value.copy(media = emptyList(), isLoadingMedia = false, message = "Telegram tidak mengembalikan postingan tersebut.")
             }
         })
     }
 
+    /** Start a bounded, user-driven preview of the newest media in one chat. */
     fun loadRecentMedia(chatId: Long) {
-        loadAllChatMedia(chatId) { items, error ->
+        mediaHistoryChatId = chatId
+        mediaHistoryCursorMessageId = 0L
+        mediaHistoryExhausted = false
+        mutableState.value = mutableState.value.copy(
+            media = emptyList(),
+            mediaChatId = chatId,
+            hasMoreMedia = true,
+            isLoadingMedia = false,
+            message = "Menyiapkan postingan terbaru Telegram…"
+        )
+        loadMoreChatMedia(chatId)
+    }
+
+    /**
+     * Load up to 300 older messages per tap. The next cursor is retained in memory;
+     * no video bodies are downloaded and no full-catalog scan is triggered.
+     */
+    fun loadMoreChatMedia(chatId: Long) {
+        val activeClient = client ?: return
+        if (mutableState.value.stage != AuthStage.READY || mediaHistoryLoading || mediaHistoryExhausted) return
+        if (mediaHistoryChatId != chatId) {
+            loadRecentMedia(chatId)
+            return
+        }
+        mediaHistoryLoading = true
+        mutableState.value = mutableState.value.copy(
+            isLoadingMedia = true,
+            message = if (mediaHistoryCursorMessageId == 0L) "Memuat postingan terbaru…" else "Memuat postingan yang lebih lama…"
+        )
+        var pagesLoaded = 0
+        fun finish(message: String) {
+            mediaHistoryLoading = false
             mutableState.value = mutableState.value.copy(
-                media = items,
-                message = error ?: "Ditemukan ${items.size} media dari seluruh riwayat yang dapat diakses."
+                isLoadingMedia = false,
+                hasMoreMedia = !mediaHistoryExhausted,
+                message = message
             )
         }
+        fun loadPage() {
+            if (pagesLoaded >= MAX_HISTORY_PAGES_PER_REQUEST) {
+                finish("300 pesan diperiksa pada batch ini. Tekan Muat postingan lebih lama untuk melanjutkan.")
+                return
+            }
+            val cursor = mediaHistoryCursorMessageId
+            activeClient.send(TdApi.GetChatHistory(chatId, cursor, if (cursor == 0L) 0 else -1, 100, false)) { result ->
+                when (result) {
+                    is TdApi.Messages -> {
+                        pagesLoaded++
+                        val messages = result.messages
+                        if (messages.isEmpty()) {
+                            mediaHistoryExhausted = true
+                            finish("Tidak ada postingan lebih lama yang dapat diakses.")
+                            return@send
+                        }
+                        val oldestId = messages.minOfOrNull { it.id } ?: 0L
+                        if (oldestId <= 0L || oldestId == cursor) {
+                            mediaHistoryExhausted = true
+                        } else {
+                            mediaHistoryCursorMessageId = oldestId
+                        }
+                        val newMedia = messages.mapNotNull { extractMedia(chatId, it) }
+                        if (newMedia.isNotEmpty()) {
+                            val merged = (mutableState.value.media + newMedia)
+                                .distinctBy { it.messageId }
+                                .sortedByDescending { it.createdAt }
+                            mutableState.value = mutableState.value.copy(media = merged)
+                        }
+                        if (mediaHistoryExhausted) {
+                            finish("Seluruh postingan yang dapat diakses sudah diperiksa.")
+                        } else if (pagesLoaded >= MAX_HISTORY_PAGES_PER_REQUEST) {
+                            finish("Batch selesai. Tekan Muat postingan lebih lama untuk melihat postingan berikutnya.")
+                        } else {
+                            loadPage()
+                        }
+                    }
+                    is TdApi.Error -> finish("Gagal membaca riwayat Telegram: ${result.message}")
+                    else -> finish("Telegram tidak mengembalikan riwayat pesan.")
+                }
+            }
+        }
+        loadPage()
     }
 
     /**
