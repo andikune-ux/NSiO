@@ -92,7 +92,15 @@ fun PlaylistSelectionScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("Playlist tersimpan", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = { pendingTelegramFilter = "ALL_SOURCES"; showTelegramPinDialog = true }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_combined")) {
+                OutlinedButton(onClick = {
+                    if (isTelegramUnlocked) {
+                        viewModel.selectFilter("ALL_SOURCES")
+                        onNavigateToHome()
+                    } else {
+                        pendingTelegramFilter = "ALL_SOURCES"
+                        showTelegramPinDialog = true
+                    }
+                }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_combined")) {
                     Text("Tampilkan Drive + CloudStream + Telegram", fontSize = 11.sp)
                 }
                 OutlinedButton(
@@ -101,14 +109,30 @@ fun PlaylistSelectionScreen(
                 ) {
                     Text("Tampilkan Semua Playlist Drive (${drivePlaylists.size})", fontSize = 11.sp)
                 }
-                OutlinedButton(onClick = { pendingTelegramFilter = "TELEGRAM_ALL"; showTelegramPinDialog = true }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_telegram")) {
+                OutlinedButton(onClick = {
+                    if (isTelegramUnlocked) {
+                        viewModel.selectFilter("TELEGRAM_ALL")
+                        onNavigateToHome()
+                    } else {
+                        pendingTelegramFilter = "TELEGRAM_ALL"
+                        showTelegramPinDialog = true
+                    }
+                }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_telegram")) {
                     Text("Tampilkan Semua Telegram (${telegramPlaylists.size})", fontSize = 11.sp)
                 }
                 if (isTelegramUnlocked) {
                     telegramPlaylists.forEach { playlist ->
                     val filter = "TELEGRAM_SOURCE:${playlist.id}"
                     val active = selectedFilter == filter
-                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).clickable { pendingTelegramFilter = filter; showTelegramPinDialog = true }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_telegram_${playlist.id}"), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).clickable {
+                            if (isTelegramUnlocked) {
+                                viewModel.selectFilter(filter)
+                                onNavigateToHome()
+                            } else {
+                                pendingTelegramFilter = filter
+                                showTelegramPinDialog = true
+                            }
+                        }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_telegram_${playlist.id}"), verticalAlignment = Alignment.CenterVertically) {
                         if (playlist.thumbnailUrl.isNotBlank()) {
                             AsyncImage(
                                 model = playlist.thumbnailUrl,
