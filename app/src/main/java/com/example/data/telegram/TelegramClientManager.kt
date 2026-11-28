@@ -47,7 +47,8 @@ object TelegramClientManager {
         val message: String = "Telegram belum dihubungkan.",
         val chats: List<TelegramChat> = emptyList(),
         val media: List<TelegramMedia> = emptyList(),
-        val isLoadingChats: Boolean = false
+        val isLoadingChats: Boolean = false,
+        val isAuthenticating: Boolean = false
     )
 
     private val mutableState = MutableStateFlow(State())
@@ -430,6 +431,7 @@ object TelegramClientManager {
         } else {
             clearInitializationTimeout()
         }
+        mutableState.value = mutableState.value.copy(isAuthenticating = false)
         when (auth) {
             is TdApi.AuthorizationStateWaitTdlibParameters -> {
                 val parameters = TdApi.SetTdlibParameters().apply {
@@ -497,17 +499,20 @@ object TelegramClientManager {
         require(Regex("^\\+[1-9][0-9]{7,14}$").matches(normalized)) {
             "Gunakan format internasional, contoh +628123456789."
         }
+        mutableState.value = mutableState.value.copy(isAuthenticating = true, message = "Mengirim nomor telepon ke Telegram…")
         send(TdApi.SetAuthenticationPhoneNumber(normalized, null))
     }
 
     fun submitCode(code: String) {
         val value = code.trim()
         require(value.length in 3..10 && value.all(Char::isDigit)) { "Kode verifikasi tidak valid." }
+        mutableState.value = mutableState.value.copy(isAuthenticating = true, message = "Memverifikasi kode Telegram…")
         send(TdApi.CheckAuthenticationCode(value))
     }
 
     fun submitPassword(password: String) {
         require(password.isNotBlank()) { "Kata sandi tidak boleh kosong." }
+        mutableState.value = mutableState.value.copy(isAuthenticating = true, message = "Memverifikasi kata sandi dua langkah…")
         send(TdApi.CheckAuthenticationPassword(password))
     }
 
@@ -1153,6 +1158,7 @@ object TelegramClientManager {
                 val initializationFailed = function is TdApi.SetTdlibParameters
                 if (initializationFailed) clearInitializationTimeout()
                 mutableState.value = mutableState.value.copy(
+                    isAuthenticating = false,
                     stage = if (initializationFailed) AuthStage.ERROR else mutableState.value.stage,
                     message = "Telegram (${result.code}): ${result.message}"
                 )
