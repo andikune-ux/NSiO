@@ -71,6 +71,7 @@ object TelegramClientManager {
     @Volatile private var initializationTimeout: Runnable? = null
     @Volatile private var closeTimeout: Runnable? = null
     @Volatile private var closeRequestInFlight: Boolean = false
+    @Volatile private var closeRequestToken: Long = 0L
     @Volatile private var pendingLifecycleCloseCallback: (() -> Unit)? = null
 
     /**
@@ -140,6 +141,7 @@ object TelegramClientManager {
         }
 
         closeRequestInFlight = true
+        val closeToken = ++closeRequestToken
         val closingGeneration = clientGeneration
         mutableState.value = mutableState.value.copy(
             stage = AuthStage.INITIALIZING,
@@ -148,8 +150,9 @@ object TelegramClientManager {
         closeTimeout?.let(initializationHandler::removeCallbacks)
         val timeout = Runnable {
             synchronized(this) {
-                if (closingGeneration != clientGeneration || !clientClosing || client !== closingClient) return@synchronized
+                if (closingGeneration != clientGeneration || closeToken != closeRequestToken || !clientClosing || client !== closingClient) return@synchronized
                 closeRequestInFlight = false
+                closeTimeout = null
                 mutableState.value = mutableState.value.copy(
                     stage = AuthStage.ERROR,
                     message = "TDLib belum menyelesaikan penutupan database setelah 20 detik. Sesi lama tetap ditahan; tekan Coba hubungkan kembali untuk mengulangi permintaan penutupan dengan aman."
@@ -164,13 +167,20 @@ object TelegramClientManager {
                 synchronized(this) {
                     // AuthorizationStateClosed may arrive before the Close() result callback.
                     // Ignore stale acknowledgements so they cannot overwrite a newer client state.
-                    if (closingGeneration != clientGeneration || !clientClosing || client !== closingClient) return@synchronized
+                    if (closingGeneration != clientGeneration || closeToken != closeRequestToken || !clientClosing || client !== closingClient) return@synchronized
                     when (result) {
                         is TdApi.Ok -> {
-                            mutableState.value = mutableState.value.copy(
-                                stage = AuthStage.INITIALIZING,
-                                message = "Permintaan diterima TDLib. Menunggu AuthorizationStateClosed agar database benar-benar dilepas…"
-                            )
+                            if (closeRequestInFlight) {
+                                mutableState.value = mutableState.value.copy(
+                                    stage = AuthStage.INITIALIZING,
+                                    message = "Permintaan diterima TDLib. Menunggu AuthorizationStateClosed agar database benar-benar dilepas…"
+                                )
+                            } else {
+                                mutableState.value = mutableState.value.copy(
+                                    stage = AuthStage.ERROR,
+                                    message = "TDLib terlambat mengakui permintaan penutupan. NSiO tetap menahan sesi lama; tekan Coba hubungkan kembali jika belum tertutup."
+                                )
+                            }
                         }
                         is TdApi.Error -> {
                             closeRequestInFlight = false
@@ -512,6 +522,7 @@ object TelegramClientManager {
                 clearInitializationTimeout()
                 closeTimeout?.let(initializationHandler::removeCallbacks)
                 closeTimeout = null
+                closeRequestToken++
                 closeRequestInFlight = false
                 val wasClosing = clientClosing
                 chatsLoading = false
