@@ -2631,6 +2631,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playMedia(item: MediaItem) {
+        if (item.sourceType.startsWith("TELEGRAM", true) && !_isTelegramUnlocked.value) {
+            showStatus("Playlist Telegram terkunci. Buka Daftar Playlist dan verifikasi PIN NSiO terlebih dahulu.")
+            return
+        }
         syncPlaybackQueue(item)
         if (item.sourceType == "CLOUDSTREAM") {
             player.clearError()
@@ -2764,6 +2768,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Download ---
     fun downloadMedia(item: MediaItem) {
+        if (item.sourceType.startsWith("TELEGRAM", true) && !_isTelegramUnlocked.value) {
+            showStatus("Unduhan Telegram terkunci. Verifikasi PIN NSiO terlebih dahulu.")
+            return
+        }
         viewModelScope.launch {
             try {
                 if (item.sourceType.equals("TELEGRAM", true)) {
