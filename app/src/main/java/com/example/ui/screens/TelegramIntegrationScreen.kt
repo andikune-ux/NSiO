@@ -64,6 +64,15 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     var credentialsSaved by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
 
+    LaunchedEffect(state.message) {
+        if (state.message.startsWith("Memuat daftar") ||
+            state.message.startsWith("Memuat dialog") ||
+            state.message.startsWith("Daftar grup dan channel")
+        ) {
+            Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     LaunchedEffect(credentialStore) {
         runCatching { credentialStore.loadOrThrow() }
             .onSuccess { saved ->
@@ -166,6 +175,18 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         }
 
         if (state.stage == TelegramClientManager.AuthStage.READY) {
+            if (state.isLoadingChats) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(state.message, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
             item {
                 TextButton(onClick = { showLogoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Keluar dari akun Telegram", color = MaterialTheme.colorScheme.error)
