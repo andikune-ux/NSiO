@@ -338,7 +338,9 @@ object TelegramClientManager {
         pendingHadExistingDatabase = hasExistingDatabase
         try {
             client = Client.create({ update ->
-                if (generation == clientGeneration) handleUpdate(update)
+                val isFinalCloseUpdate = update is TdApi.UpdateAuthorizationState &&
+                    update.authorizationState is TdApi.AuthorizationStateClosed
+                if (generation == clientGeneration || (clientClosing && isFinalCloseUpdate)) handleUpdate(update)
             }, { error ->
                 if (generation == clientGeneration) {
                     clearInitializationTimeout()
