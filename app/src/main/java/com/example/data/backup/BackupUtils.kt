@@ -10,8 +10,6 @@ import com.example.data.model.Profile
 import com.example.data.model.ProfileSettings
 import com.example.data.model.SourcePlaylist
 import com.example.data.plugin.PluginManager
-import com.example.data.telegram.TelegramClientManager
-import com.example.data.security.TelegramApiCredentialStore
 import com.example.data.security.PinVault
 import com.example.tiktok.TikTodLocalStore
 import com.example.tiktok.TikTodFeedPolicy
