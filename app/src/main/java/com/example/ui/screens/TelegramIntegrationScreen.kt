@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -268,7 +270,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Sumber Telegram", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Cari grup, channel, atau bot yang pernah berinteraksi") })
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Semua", "Grup", "Channel", "Bot", "Arsip").forEach { filter ->
                             FilterChip(selected = sourceFilter == filter, onClick = { sourceFilter = filter }, label = { Text(filter, fontSize = 11.sp) })
                         }
