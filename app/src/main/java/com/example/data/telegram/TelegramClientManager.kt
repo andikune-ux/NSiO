@@ -55,7 +55,8 @@ object TelegramClientManager {
         val stage: AuthStage = AuthStage.NOT_CONFIGURED,
         val message: String = "Telegram belum dihubungkan.",
         val chats: List<TelegramChat> = emptyList(),
-        val media: List<TelegramMedia> = emptyList()
+        val media: List<TelegramMedia> = emptyList(),
+        val isLoadingChats: Boolean = false
     )
 
     private const val MAX_TELEGRAM_BACKUP_ZIP_BYTES = 28 * 1024 * 1024
@@ -534,6 +535,10 @@ object TelegramClientManager {
         val activeClient = client ?: return
         if (chatsLoading) return
         chatsLoading = true
+        mutableState.value = mutableState.value.copy(
+            isLoadingChats = true,
+            message = "Memuat daftar channel dan grup Telegram…"
+        )
         // Keep the last known catalog visible while TDLib loads Main and Archive.
         // A temporary empty/incomplete response must never erase the user's catalog.
         photoDownloadsInFlight.clear()
@@ -546,12 +551,17 @@ object TelegramClientManager {
             if (index >= lists.size) {
                 chatsLoading = false
                 mutableState.value = mutableState.value.copy(
+                    isLoadingChats = false,
                     message = "Daftar grup dan channel Telegram selesai dimuat: ${mutableState.value.chats.size} dialog."
                 )
                 return
             }
 
             val (chatList, label) = lists[index]
+            mutableState.value = mutableState.value.copy(
+                isLoadingChats = true,
+                message = "Memuat dialog $label Telegram…"
+            )
             fun loadNextBatch() {
                 activeClient.send(TdApi.LoadChats(chatList, 100)) { result ->
                     when (result) {
@@ -563,6 +573,7 @@ object TelegramClientManager {
                             } else {
                                 chatsLoading = false
                                 mutableState.value = mutableState.value.copy(
+                                    isLoadingChats = false,
                                     message = "Gagal memuat seluruh dialog $label Telegram: ${result.message}"
                                 )
                             }
@@ -570,6 +581,7 @@ object TelegramClientManager {
                         else -> {
                             chatsLoading = false
                             mutableState.value = mutableState.value.copy(
+                                isLoadingChats = false,
                                 message = "Respons tidak dikenal saat memuat dialog $label Telegram."
                             )
                         }
