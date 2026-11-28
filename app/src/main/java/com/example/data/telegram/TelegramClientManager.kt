@@ -69,6 +69,8 @@ object TelegramClientManager {
     @Volatile private var cacheCleanupInProgress = false
     private val initializationHandler = Handler(Looper.getMainLooper())
     @Volatile private var initializationTimeout: Runnable? = null
+    @Volatile private var closeTimeout: Runnable? = null
+    @Volatile private var closeRequestInFlight: Boolean = false
     @Volatile private var pendingLifecycleCloseCallback: (() -> Unit)? = null
 
     /**
@@ -120,74 +122,92 @@ object TelegramClientManager {
             onClosed?.invoke()
             return
         }
-        if (clientClosing) {
+
+        if (!clientClosing) {
+            clientClosing = true
+            pendingLifecycleCloseCallback = onClosed
+            clientGeneration++
+        } else if (onClosed != null) {
+            pendingLifecycleCloseCallback = onClosed
+        }
+
+        if (closeRequestInFlight) {
             mutableState.value = mutableState.value.copy(
-                stage = AuthStage.ERROR,
-                message = "TDLib masih menutup database sesi. NSiO belum akan membuka instance baru agar td.binlog tidak terkunci ganda. Ketuk Coba hubungkan kembali jika proses ini tidak selesai."
+                stage = AuthStage.INITIALIZING,
+                message = "TDLib sedang menutup database sesi. Menunggu konfirmasi penutupan…"
             )
             return
         }
-        clientClosing = true
-        pendingLifecycleCloseCallback = onClosed
-        clientGeneration++
+
+        closeRequestInFlight = true
         val closingGeneration = clientGeneration
+        mutableState.value = mutableState.value.copy(
+            stage = AuthStage.INITIALIZING,
+            message = "Mengirim permintaan penutupan database TDLib…"
+        )
+        closeTimeout?.let(initializationHandler::removeCallbacks)
+        val timeout = Runnable {
+            synchronized(this) {
+                if (closingGeneration != clientGeneration || !clientClosing || client !== closingClient) return@synchronized
+                closeRequestInFlight = false
+                mutableState.value = mutableState.value.copy(
+                    stage = AuthStage.ERROR,
+                    message = "TDLib belum menyelesaikan penutupan database setelah 20 detik. Sesi lama tetap ditahan; tekan Coba hubungkan kembali untuk mengulangi permintaan penutupan dengan aman."
+                )
+            }
+        }
+        closeTimeout = timeout
+        initializationHandler.postDelayed(timeout, 20_000L)
+
         try {
             closingClient.send(TdApi.Close()) { result ->
                 synchronized(this) {
                     // AuthorizationStateClosed may arrive before the Close() result callback.
-                    // In that case the lifecycle callback can already have opened a new client;
-                    // ignore the now-stale acknowledgement instead of overwriting its state.
+                    // Ignore stale acknowledgements so they cannot overwrite a newer client state.
                     if (closingGeneration != clientGeneration || !clientClosing || client !== closingClient) return@synchronized
                     when (result) {
-                        // TdApi.Ok only acknowledges the Close request. The exclusive
-                        // database lock is released only after AuthorizationStateClosed.
                         is TdApi.Ok -> {
                             mutableState.value = mutableState.value.copy(
                                 stage = AuthStage.INITIALIZING,
-                                message = "TDLib sedang menutup database sesi. Menunggu konfirmasi penutupan…"
+                                message = "Permintaan diterima TDLib. Menunggu AuthorizationStateClosed agar database benar-benar dilepas…"
                             )
                         }
                         is TdApi.Error -> {
-                            if (allowRecoveryOnFailure) {
-                                mutableState.value = mutableState.value.copy(
-                                    stage = AuthStage.ERROR,
-                                    message = "TDLib gagal mengonfirmasi penutupan database (${result.code}): ${result.message}. Sesi tidak dihapus; coba hubungkan kembali."
-                                )
-                            } else {
-                                mutableState.value = mutableState.value.copy(
-                                    stage = AuthStage.ERROR,
-                                    message = "TDLib belum mengonfirmasi penutupan database sesi. Database dan kunci dipertahankan; jangan coba login ulang atau hapus data."
-                                )
-                            }
+                            closeRequestInFlight = false
+                            closeTimeout?.let(initializationHandler::removeCallbacks)
+                            closeTimeout = null
+                            mutableState.value = mutableState.value.copy(
+                                stage = AuthStage.ERROR,
+                                message = if (allowRecoveryOnFailure) {
+                                    "TDLib menolak permintaan penutupan database (${result.code}): ${result.message}. Sesi lama tetap aman; tekan Coba hubungkan kembali untuk mengulang penutupan."
+                                } else {
+                                    "TDLib belum mengonfirmasi penutupan database sesi. Database dan kunci dipertahankan; jangan hapus data aplikasi."
+                                }
+                            )
                         }
                         else -> {
-                            if (allowRecoveryOnFailure) {
-                                // Unknown responses do not prove the database lock is released.
-                                // Keep the client reference and closing guard until AuthorizationStateClosed.
-                                mutableState.value = mutableState.value.copy(
-                                    stage = AuthStage.ERROR,
-                                    message = "TDLib memberi respons tidak dikenal saat menutup database. NSiO tetap menahan sesi lama agar database tidak dibuka ganda."
-                                )
-                            } else {
-                                mutableState.value = mutableState.value.copy(
-                                    stage = AuthStage.ERROR,
-                                    message = "TDLib belum mengonfirmasi penutupan database sesi. Database dan kunci dipertahankan; jangan coba login ulang atau hapus data."
-                                )
-                            }
+                            closeRequestInFlight = false
+                            closeTimeout?.let(initializationHandler::removeCallbacks)
+                            closeTimeout = null
+                            mutableState.value = mutableState.value.copy(
+                                stage = AuthStage.ERROR,
+                                message = "Respons penutupan TDLib tidak dikenal. Database lama tetap dikunci; tekan Coba hubungkan kembali untuk mengulang penutupan."
+                            )
                         }
                     }
                 }
             }
         } catch (error: Exception) {
-            if (allowRecoveryOnFailure) {
+            closeRequestInFlight = false
+            closeTimeout?.let(initializationHandler::removeCallbacks)
+            closeTimeout = null
+            mutableState.value = mutableState.value.copy(
+                stage = AuthStage.ERROR,
+                message = "Gagal mengirim permintaan penutupan TDLib: ${error.localizedMessage ?: error.javaClass.simpleName}. Database lama tetap dikunci; tekan Coba hubungkan kembali untuk mengulang penutupan."
+            )
+            if (!allowRecoveryOnFailure) {
                 mutableState.value = mutableState.value.copy(
-                    stage = AuthStage.ERROR,
-                    message = "Gagal meminta TDLib menutup database: ${error.localizedMessage ?: error.javaClass.simpleName}. Sesi tidak dihapus; coba hubungkan kembali."
-                )
-            } else {
-                mutableState.value = mutableState.value.copy(
-                    stage = AuthStage.ERROR,
-                    message = "Gagal meminta TDLib menutup database: ${error.localizedMessage ?: error.javaClass.simpleName}. Database dan kunci dipertahankan."
+                    message = "TDLib gagal menutup database sesi. Database dan kunci tetap dipertahankan; jangan hapus data aplikasi."
                 )
             }
         }
@@ -371,9 +391,27 @@ object TelegramClientManager {
         appContext = app
 
         if (clientClosing) {
+            if (client == null) {
+                mutableState.value = mutableState.value.copy(
+                    stage = AuthStage.ERROR,
+                    message = "TDLib belum mengirim AuthorizationStateClosed. NSiO menahan database lama dan tidak membuka sesi kedua."
+                )
+                return
+            }
+            if (closeRequestInFlight) {
+                mutableState.value = mutableState.value.copy(
+                    stage = AuthStage.ERROR,
+                    message = "Permintaan penutupan TDLib masih berjalan. Tunggu indikator selesai sebelum mencoba lagi."
+                )
+                return
+            }
             mutableState.value = mutableState.value.copy(
-                stage = AuthStage.ERROR,
-                message = "TDLib masih menutup database sesi. NSiO menunggu konfirmasi penutupan; jika macet, buka kembali Manajemen Sumber > Integrasi Telegram."
+                stage = AuthStage.INITIALIZING,
+                message = "Mengulangi permintaan penutupan database TDLib…"
+            )
+            closeClientForLifecycle(
+                onClosed = { initialize(app, GLOBAL_OWNER_ID) },
+                allowRecoveryOnFailure = true
             )
             return
         }
@@ -472,6 +510,9 @@ object TelegramClientManager {
             }
             is TdApi.AuthorizationStateClosed -> {
                 clearInitializationTimeout()
+                closeTimeout?.let(initializationHandler::removeCallbacks)
+                closeTimeout = null
+                closeRequestInFlight = false
                 val wasClosing = clientClosing
                 chatsLoading = false
                 client = null
