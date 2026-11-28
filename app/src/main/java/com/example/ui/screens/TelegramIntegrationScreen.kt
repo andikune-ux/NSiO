@@ -342,11 +342,29 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                         )
                         Text(state.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         state.media.take(30).asReversed().forEach { media ->
-                            Text(
-                                media.caption.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }
-                                    ?: media.title,
-                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    media.caption.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }
+                                        ?: media.title,
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface
+                                )
+                                TextButton(
+                                    onClick = {
+                                        val sourceName = state.chats.firstOrNull { it.id == media.chatId }?.title
+                                            ?: "Telegram ${media.chatId}"
+                                        viewModel.addTelegramMediaToPlaylist(
+                                            media,
+                                            "telegram://chat/${media.chatId}",
+                                            sourceName
+                                        )
+                                    }
+                                ) { Text("Simpan", fontSize = 10.sp) }
+                            }
                         }
                         if (state.isLoadingMedia) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
