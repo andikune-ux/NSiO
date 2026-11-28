@@ -57,6 +57,8 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
+    var telegramUrl by remember { mutableStateOf("") }
+    var isResolvingLink by remember { mutableStateOf(false) }
     var selectedChats by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var credentialsSaved by remember { mutableStateOf(false) }
@@ -167,6 +169,44 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             item {
                 TextButton(onClick = { showLogoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Keluar dari akun Telegram", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().background(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(16.dp)
+                    ).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Tambah melalui link Telegram", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = telegramUrl,
+                        onValueChange = { telegramUrl = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Link channel, grup, atau postingan") },
+                        placeholder = { Text("https://t.me/nama_channel/123") }
+                    )
+                    Button(
+                        onClick = {
+                            isResolvingLink = true
+                            TelegramClientManager.resolveSourceLink(telegramUrl) { chatId, message ->
+                                isResolvingLink = false
+                                feedback = message
+                                if (chatId != null) {
+                                    val title = state.chats.firstOrNull { it.id == chatId }?.title ?: "Telegram $chatId"
+                                    viewModel.addTelegramChatPlaylist(chatId, title)
+                                    telegramUrl = ""
+                                    Toast.makeText(context, "Playlist '$title' ditambahkan.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        enabled = telegramUrl.isNotBlank() && !isResolvingLink,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isResolvingLink) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Text("Periksa link & tambahkan playlist")
+                    }
                 }
             }
             item {
