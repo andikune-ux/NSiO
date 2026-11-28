@@ -121,7 +121,7 @@ fun SourceManagementScreen(
         if (pendingCloudStreamDetail != null) selectedTabIndex = 3
     }
 
-    val tabs = listOf("Sumber Link", "Sumber File", "Sumber Server (PIN)", "Plugin & Repo")
+    val tabs = listOf("Sumber Link", "Sumber File", "Integrasi Telegram (PIN)", "Plugin & Repo")
 
     Column(
         modifier = modifier
@@ -138,7 +138,7 @@ fun SourceManagementScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Kelola Sumber Link, Sumber File, Server (PIN), Plugin, dan Repository.",
+                text = "Kelola Sumber Link, Sumber File, Integrasi Telegram (PIN), Plugin, dan Repository.",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -216,7 +216,7 @@ fun SourceManagementScreen(
             when (selectedTabIndex) {
                 0 -> LinkSourceTab(viewModel, onNavigateToHome, sourcePlaylists)
                 1 -> FileSourceTab(viewModel, onNavigateToHome)
-                2 -> ServerSourceTab(viewModel, onNavigateToHome, mediaList.filter { it.sourceType == "SERVER" })
+                2 -> TelegramIntegrationScreen(viewModel)
                 3 -> PluginRepoTab(viewModel, plugins, repos, sourcePlaylists, onNavigateToHome)
             }
         }
