@@ -54,6 +54,7 @@ fun PlaylistSelectionScreen(
     val repos by viewModel.pluginManager.repositories.collectAsState()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val isTelegramUnlocked by viewModel.isTelegramUnlocked.collectAsState()
     var showTelegramPinDialog by remember { mutableStateOf(false) }
     var pendingTelegramFilter by remember { mutableStateOf<String?>(null) }
     val telegramPlaylists = remember(playlists) { playlists.filter { it.sourceType.startsWith("TELEGRAM", true) }.sortedBy { it.name.lowercase() } }
@@ -103,7 +104,8 @@ fun PlaylistSelectionScreen(
                 OutlinedButton(onClick = { pendingTelegramFilter = "TELEGRAM_ALL"; showTelegramPinDialog = true }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_telegram")) {
                     Text("Tampilkan Semua Telegram (${telegramPlaylists.size})", fontSize = 11.sp)
                 }
-                telegramPlaylists.forEach { playlist ->
+                if (isTelegramUnlocked) {
+                    telegramPlaylists.forEach { playlist ->
                     val filter = "TELEGRAM_SOURCE:${playlist.id}"
                     val active = selectedFilter == filter
                     Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).clickable { pendingTelegramFilter = filter; showTelegramPinDialog = true }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_telegram_${playlist.id}"), verticalAlignment = Alignment.CenterVertically) {
@@ -129,6 +131,14 @@ fun PlaylistSelectionScreen(
                             )
                         }
                         if (active) Icon(Icons.Default.LockOpen, contentDescription = "Dipilih", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    }
+                    }
+                } else if (telegramPlaylists.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { pendingTelegramFilter = "__UNLOCK_TELEGRAM_LIST__"; showTelegramPinDialog = true },
+                        modifier = Modifier.fillMaxWidth().testTag("playlist_telegram_locked")
+                    ) {
+                        Text("Buka daftar Telegram • PIN diperlukan", fontSize = 11.sp)
                     }
                 }
                 if (playlists.isEmpty()) {
@@ -211,10 +221,15 @@ fun PlaylistSelectionScreen(
             expectedPin = settings.serverPin,
             onSuccess = {
                 viewModel.unlockTelegramAccess()
-                pendingTelegramFilter?.let(viewModel::selectFilter)
+                val pending = pendingTelegramFilter
                 pendingTelegramFilter = null
                 showTelegramPinDialog = false
-                onNavigateToHome()
+                if (pending == "__UNLOCK_TELEGRAM_LIST__") {
+                    // Keep the selection screen open; the protected list is now visible.
+                } else {
+                    pending?.let(viewModel::selectFilter)
+                    onNavigateToHome()
+                }
             },
             onDismiss = {
                 pendingTelegramFilter = null
