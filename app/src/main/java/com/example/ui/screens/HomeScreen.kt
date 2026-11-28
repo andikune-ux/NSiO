@@ -345,6 +345,7 @@ fun HomeScreen(
 
     val filteredItems = mediaList.filter { item ->
         val matchesServerAccess = item.sourceType != "SERVER" || isServerUnlocked
+        val matchesTelegramAccess = !item.sourceType.startsWith("TELEGRAM", true) || isServerUnlocked
         val matchesSearch = searchQuery.isEmpty() ||
                 item.title.contains(searchQuery, ignoreCase = true) ||
                 item.category.contains(searchQuery, ignoreCase = true)
@@ -380,7 +381,7 @@ fun HomeScreen(
             } else true
         }
         val matchesTelegramHomeMedia = !item.sourceType.startsWith("TELEGRAM", true) || item.type.equals("VIDEO", true)
-        matchesServerAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories && matchesTelegramHomeMedia
+        matchesServerAccess && matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories && matchesTelegramHomeMedia
     }
 
     val filteredList = when (selectedSort) {
