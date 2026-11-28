@@ -172,10 +172,10 @@ class CatalogRefreshWorker(
 
         // Telegram uses the same periodic catalog lifecycle; its last successful
         // Room cache is never cleared when the account or a source is unavailable.
+        // Telegram login is app-global, while each NSiO profile keeps its own playlists.
         try {
-            val telegramOwner = com.example.data.telegram.TelegramClientManager.ownerProfileId(applicationContext)
-            if (!telegramOwner.isNullOrBlank()) {
-                refreshed += TelegramCatalogSync.run(applicationContext, database, telegramOwner)
+            database.profileDao().getAllProfilesList().forEach { profile ->
+                refreshed += TelegramCatalogSync.run(applicationContext, database, profile.id)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
