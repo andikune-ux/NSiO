@@ -415,7 +415,9 @@ jobs:
     needs: [lint, unit_tests, dependency_report, build, apk_validation, size_report, release, artifact_cleanup]
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
       - name: Create complete Indonesian summary
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
