@@ -569,12 +569,13 @@ object TelegramClientManager {
     }
 
     @Volatile private var chatsLoading = false
-    private companion object { const val MAX_DIALOG_BATCHES_PER_LIST = 3; const val MAX_HISTORY_PAGES_PER_REQUEST = 3 }
+    private const val MAX_DIALOG_BATCHES_PER_LIST = 3
+    private const val MAX_HISTORY_PAGES_PER_REQUEST = 3
 
     /**
-     * Load every available dialog from Main and Archive.
-     * 100 is only the TDLib page size; loading continues until TDLib returns 404
-     * to indicate that the selected list has been fully loaded.
+     * Load a bounded preview of dialogs from Main and Archive.
+     * Three 100-dialog requests per list prevent a large account from triggering
+     * unbounded catalog discovery. It never searches the public bot directory.
      */
     @Synchronized
     fun loadChats() {
@@ -598,7 +599,7 @@ object TelegramClientManager {
                 chatsLoading = false
                 mutableState.value = mutableState.value.copy(
                     isLoadingChats = false,
-                    message = "Daftar grup dan channel Telegram selesai dimuat: ${mutableState.value.chats.size} dialog."
+                    message = "Pemuatan awal dibatasi: maksimal 300 dialog utama dan 300 arsip. ${mutableState.value.chats.size} sumber ditemukan."
                 )
                 return
             }
@@ -1113,7 +1114,7 @@ object TelegramClientManager {
             is TdApi.ChatTypePrivate -> {
                 // Do not discover public bots automatically. Retain only bot dialogs
                 // that already contain message history; manual links use the separate resolver.
-                if (chat.lastMessage != null) client?.send(TdApi.GetUser(type.userId)) { result ->
+                if (chat.lastMessage?.isOutgoing == true) client?.send(TdApi.GetUser(type.userId)) { result ->
                     if (result is TdApi.User && result.type is TdApi.UserTypeBot) publishEligibleChat(chat, "Bot")
                 }
             }
