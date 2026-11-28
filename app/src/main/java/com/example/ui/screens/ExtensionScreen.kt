@@ -257,19 +257,8 @@ private fun LinkSourceTab(
         sourcePlaylists.filter { it.sourceType.equals("DRIVE", true) || it.url.contains("drive.google.com", true) }
             .sortedBy { it.name.lowercase() }
     }
-    val telegramSources = remember(sourcePlaylists) { sourcePlaylists.filter { it.sourceType.startsWith("TELEGRAM", true) }.sortedBy { it.name.lowercase() } }
-    val telegramState by com.example.data.telegram.TelegramClientManager.state.collectAsState()
-    var telegramUrlInput by remember { mutableStateOf("") }
-    var telegramNameInput by remember { mutableStateOf("") }
-    var telegramFeedback by remember { mutableStateOf<String?>(null) }
-    var isAddingTelegram by remember { mutableStateOf(false) }
-    var resolvedTelegramChatId by remember { mutableStateOf<Long?>(null) }
-    var resolvedTelegramUrl by remember { mutableStateOf("") }
-    var resolvedTelegramName by remember { mutableStateOf("") }
     val refreshingDriveIds by viewModel.refreshingDrivePlaylistIds.collectAsState()
     val isRefreshingAllDrive by viewModel.isRefreshingAllDriveSources.collectAsState()
-    val refreshingTelegramIds by viewModel.refreshingTelegramPlaylistIds.collectAsState()
-    val isRefreshingAllTelegram by viewModel.isRefreshingAllTelegramSources.collectAsState()
     var urlInput by remember { mutableStateOf("") }
     var playlistNameInput by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
