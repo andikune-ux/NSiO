@@ -117,6 +117,13 @@ fun SourceManagementScreen(
     val pendingCloudStreamDetail by viewModel.pendingCloudStreamDetail.collectAsState()
     var showServerPinDialog by remember { mutableStateOf(false) }
 
+    LaunchedEffect(selectedTabIndex, isTelegramUnlocked) {
+        if (selectedTabIndex == 2 && !isTelegramUnlocked) {
+            selectedTabIndex = 0
+            showServerPinDialog = true
+        }
+    }
+
     LaunchedEffect(pendingCloudStreamDetail?.id) {
         if (pendingCloudStreamDetail != null) selectedTabIndex = 3
     }
