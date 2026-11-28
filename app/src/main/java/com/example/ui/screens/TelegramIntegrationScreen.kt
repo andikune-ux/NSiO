@@ -73,6 +73,19 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         }
     }
 
+    LaunchedEffect(state.stage) {
+        val milestone = when (state.stage) {
+            TelegramClientManager.AuthStage.INITIALIZING -> state.message
+            TelegramClientManager.AuthStage.WAITING_PHONE -> "Telegram siap menerima nomor telepon."
+            TelegramClientManager.AuthStage.WAITING_CODE -> "Kode verifikasi Telegram diminta."
+            TelegramClientManager.AuthStage.WAITING_PASSWORD -> "Telegram meminta verifikasi dua langkah."
+            TelegramClientManager.AuthStage.READY -> "Akun Telegram berhasil terhubung."
+            TelegramClientManager.AuthStage.ERROR -> state.message
+            TelegramClientManager.AuthStage.NOT_CONFIGURED -> null
+        }
+        milestone?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
+
     LaunchedEffect(credentialStore) {
         runCatching { credentialStore.loadOrThrow() }
             .onSuccess { saved ->
@@ -143,10 +156,10 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Simpan API & Hubungkan") }
                 Text("Status: ${state.message}", fontSize = 11.sp, color = if (state.stage == TelegramClientManager.AuthStage.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                if (state.stage == TelegramClientManager.AuthStage.INITIALIZING) {
+                if (state.stage == TelegramClientManager.AuthStage.INITIALIZING || state.isAuthenticating) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text("Menunggu proses TDLib…", fontSize = 11.sp)
+                        Text(state.message, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 if (state.stage == TelegramClientManager.AuthStage.ERROR || state.stage == TelegramClientManager.AuthStage.NOT_CONFIGURED) {
