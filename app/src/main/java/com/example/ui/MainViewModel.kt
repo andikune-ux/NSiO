@@ -729,6 +729,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_activeProfile.value?.id == profile.id) return@launch
             _activeProfile.value = profile
             TelegramClientManager.selectProfile(getApplication(), profile.id)
+            if (_currentlyPlaying.value?.sourceType?.startsWith("TELEGRAM", true) == true) {
+                player.stop()
+                _currentlyPlaying.value = null
+                _playbackPreparationMessage.value = null
+            }
             _isServerUnlocked.value = false
             _isTelegramUnlocked.value = false
             _settings.value = loadSettingsForProfile(profile.id)
@@ -906,6 +911,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unlockTelegramAccess() {
         _isTelegramUnlocked.value = true
+    }
+
+    fun lockTelegramAccess() {
+        _isTelegramUnlocked.value = false
     }
 
     // --- Firebase Auth & Cloud Firestore Operations ---
