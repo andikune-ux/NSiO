@@ -210,7 +210,7 @@ fun PlaylistSelectionScreen(
             subtitle = "Masukkan PIN NSiO untuk membuka playlist dan media Telegram.",
             expectedPin = settings.serverPin,
             onSuccess = {
-                viewModel.unlockServerAccess()
+                viewModel.unlockTelegramAccess()
                 pendingTelegramFilter?.let(viewModel::selectFilter)
                 pendingTelegramFilter = null
                 showTelegramPinDialog = false
