@@ -560,18 +560,9 @@ object BackupUtils {
                     BackupResult(isSuccess = false, message = "Format file backup tidak dikenali.")
                 }
             }
-            val telegramResult = if (backupType == "PROFILE_BACKUP" && result.isSuccess) {
-                val telegramBackup = root.optJSONObject("telegramBackup")
-                if (telegramBackup != null) {
-                    runCatching { TelegramClientManager.restoreProfileBackup(context, currentProfileId, telegramBackup) }
-                        .fold(
-                            onSuccess = { result.copy(message = result.message + " $it") },
-                            onFailure = { error ->
-                                result.copy(message = result.message + " Sesi Telegram belum pulih: ${error.localizedMessage}.")
-                            }
-                        )
-                } else result
-            } else result
+            // Legacy profile backups may contain Telegram credentials, but restoring a profile
+            // must never replace the application-global Telegram login/session.
+            val telegramResult = result
             val finalResult = if (backupType == "PROFILE_BACKUP" && telegramResult.isSuccess) {
                 val pluginBackup = root.optJSONObject("cloudStreamBackup")
                 if (pluginBackup != null) {
