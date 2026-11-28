@@ -185,6 +185,7 @@ fun SourceManagementScreen(
                             if (index == 2 && !isTelegramUnlocked) {
                                 showServerPinDialog = true
                             } else {
+                                if (selectedTabIndex == 2 && index != 2) viewModel.lockTelegramAccess()
                                 selectedTabIndex = index
                             }
                         },
