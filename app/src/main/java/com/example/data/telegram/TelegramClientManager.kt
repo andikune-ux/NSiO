@@ -382,7 +382,7 @@ object TelegramClientManager {
         if (clientClosing) {
             mutableState.value = mutableState.value.copy(
                 stage = AuthStage.ERROR,
-                message = "TDLib masih menutup database sesi. NSiO menunggu konfirmasi penutupan; jika macet, tutup lalu buka kembali Pengaturan Telegram."
+                message = "TDLib masih menutup database sesi. NSiO menunggu konfirmasi penutupan; jika macet, buka kembali Manajemen Sumber > Integrasi Telegram."
             )
             return
         }
