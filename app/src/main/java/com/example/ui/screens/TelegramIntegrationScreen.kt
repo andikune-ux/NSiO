@@ -171,15 +171,15 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                 when (state.stage) {
                     TelegramClientManager.AuthStage.WAITING_PHONE -> {
                         OutlinedTextField(phone, { phone = it.take(18) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nomor telepon (+62…)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                        Button(onClick = { runCatching { TelegramClientManager.submitPhoneNumber(phone) }.onFailure { feedback = it.localizedMessage } }, enabled = phone.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Kirim kode Telegram") }
+                        Button(onClick = { runCatching { TelegramClientManager.submitPhoneNumber(phone) }.onFailure { feedback = it.localizedMessage } }, enabled = phone.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Kirim kode Telegram") }
                     }
                     TelegramClientManager.AuthStage.WAITING_CODE -> {
                         OutlinedTextField(code, { code = it.filter(Char::isDigit).take(10) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Kode verifikasi") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        Button(onClick = { runCatching { TelegramClientManager.submitCode(code) }.onFailure { feedback = it.localizedMessage } }, enabled = code.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Verifikasi kode") }
+                        Button(onClick = { runCatching { TelegramClientManager.submitCode(code) }.onFailure { feedback = it.localizedMessage } }, enabled = code.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Verifikasi kode") }
                     }
                     TelegramClientManager.AuthStage.WAITING_PASSWORD -> {
                         OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Kata sandi verifikasi dua langkah") }, visualTransformation = PasswordVisualTransformation())
-                        Button(onClick = { runCatching { TelegramClientManager.submitPassword(password) }.onFailure { feedback = it.localizedMessage } }, enabled = password.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Verifikasi 2 langkah") }
+                        Button(onClick = { runCatching { TelegramClientManager.submitPassword(password) }.onFailure { feedback = it.localizedMessage } }, enabled = password.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Verifikasi 2 langkah") }
                     }
                     else -> Unit
                 }
