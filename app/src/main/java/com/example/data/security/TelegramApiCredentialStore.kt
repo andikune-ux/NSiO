@@ -111,26 +111,6 @@ class TelegramApiCredentialStore(context: Context) {
         }
     }
 
-    /** Portable secrets are included only inside the PIN-encrypted profile backup envelope. */
-    fun exportPortableData(): JSONObject? {
-        val credentials = load() ?: return null
-        val databaseKey = loadOrCreateDatabaseEncryptionKey()
-        return JSONObject()
-            .put("apiId", credentials.apiId)
-            .put("apiHash", credentials.apiHash)
-            .put("tdlibDatabaseKey", Base64.encodeToString(databaseKey, Base64.NO_WRAP))
-    }
-
-    /** Re-wraps the portable TDLib key with this installation's Android Keystore key. */
-    fun importPortableData(payload: JSONObject) {
-        val apiId = payload.optString("apiId")
-        val apiHash = payload.optString("apiHash")
-        val databaseKey = Base64.decode(payload.getString("tdlibDatabaseKey"), Base64.NO_WRAP)
-        require(databaseKey.size == 32) { "Kunci database Telegram dalam backup tidak valid." }
-        save(apiId, apiHash)
-        storeDatabaseEncryptionKey(databaseKey)
-    }
-
     private fun storeDatabaseEncryptionKey(key: ByteArray) {
         require(key.size == 32) { "Kunci database Telegram harus 256-bit." }
         val cipher = Cipher.getInstance(TRANSFORMATION)
