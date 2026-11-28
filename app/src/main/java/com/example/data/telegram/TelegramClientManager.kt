@@ -4,26 +4,17 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import com.example.data.security.TelegramApiCredentialStore
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -59,8 +50,6 @@ object TelegramClientManager {
         val isLoadingChats: Boolean = false
     )
 
-    private const val MAX_TELEGRAM_BACKUP_ZIP_BYTES = 28 * 1024 * 1024
-    private const val MAX_TELEGRAM_BACKUP_EXPANDED_BYTES = 128L * 1024L * 1024L
     private val mutableState = MutableStateFlow(State())
     val state: StateFlow<State> = mutableState.asStateFlow()
     @Volatile private var client: Client? = null
