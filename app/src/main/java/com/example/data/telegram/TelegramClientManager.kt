@@ -1114,7 +1114,7 @@ object TelegramClientManager {
             is TdApi.ChatTypePrivate -> {
                 // Do not discover public bots automatically. Retain only bot dialogs
                 // that already contain message history; manual links use the separate resolver.
-                if (chat.lastMessage?.isOutgoing == true) client?.send(TdApi.GetUser(type.userId)) { result ->
+                if (chat.lastMessage != null) client?.send(TdApi.GetUser(type.userId)) { result ->
                     if (result is TdApi.User && result.type is TdApi.UserTypeBot) publishEligibleChat(chat, "Bot")
                 }
             }
