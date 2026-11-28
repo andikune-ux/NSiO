@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.data.security.TelegramApiCredentialStore
 import com.example.data.telegram.TelegramClientManager
 import com.example.ui.MainViewModel
@@ -57,6 +59,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
+    var sourceFilter by remember { mutableStateOf("Semua") }
     var telegramUrl by remember { mutableStateOf("") }
     var isResolvingLink by remember { mutableStateOf(false) }
     var selectedChats by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -111,8 +114,17 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         playlists.filter { it.sourceType.startsWith("TELEGRAM", true) }
             .sortedBy { it.name.lowercase() }
     }
-    val visibleChats = remember(state.chats, search) {
-        state.chats.filter { it.title.contains(search.trim(), ignoreCase = true) }
+    val visibleChats = remember(state.chats, search, sourceFilter) {
+        state.chats.filter { chat ->
+            val matchesSearch = chat.title.contains(search.trim(), ignoreCase = true)
+            val matchesFilter = when (sourceFilter) {
+                "Grup" -> chat.kind == "Grup" && !chat.isArchived
+                "Channel" -> chat.kind == "Channel" && !chat.isArchived
+                "Arsip" -> chat.isArchived
+                else -> chat.kind == "Grup" || chat.kind == "Channel" || chat.kind == "Bot"
+            }
+            matchesSearch && matchesFilter
+        }
     }
 
     LazyColumn(
@@ -253,8 +265,13 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Channel & grup Telegram", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Cari channel atau grup") })
+                    Text("Sumber Telegram", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Cari grup, channel, atau bot yang pernah berinteraksi") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Semua", "Grup", "Channel", "Arsip").forEach { filter ->
+                            FilterChip(selected = sourceFilter == filter, onClick = { sourceFilter = filter }, label = { Text(filter, fontSize = 11.sp) })
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${visibleChats.size} sumber ditemukan", modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { TelegramClientManager.loadChats() }) { Text("Refresh") }
@@ -262,6 +279,12 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                 }
             }
             items(visibleChats, key = { it.id }) { chat ->
+                var avatarUri by remember(chat.id, chat.photoPath) { mutableStateOf(chat.photoPath) }
+                LaunchedEffect(chat.id, chat.photoFileId) {
+                    if (avatarUri.isBlank() && chat.photoFileId > 0) TelegramClientManager.downloadChatPhoto(chat.id) { path ->
+                        if (!path.isNullOrBlank()) avatarUri = android.net.Uri.fromFile(java.io.File(path)).toString()
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable {
                         selectedChats = if (chat.id in selectedChats) selectedChats - chat.id else selectedChats + chat.id
@@ -272,6 +295,9 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     ).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (avatarUri.isNotBlank()) AsyncImage(model = avatarUri, contentDescription = chat.title, modifier = Modifier.size(42.dp))
+                    else androidx.compose.material3.Icon(imageVector = androidx.compose.material.icons.Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp).padding(8.dp))
+                    Spacer(Modifier.size(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(chat.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(chat.kind + if (chat.isArchived) " • Arsip" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
