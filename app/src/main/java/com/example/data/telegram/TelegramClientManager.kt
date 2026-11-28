@@ -92,12 +92,15 @@ object TelegramClientManager {
                 stage = AuthStage.ERROR,
                 message = "Inisialisasi Telegram melewati batas waktu pada tahap $phase. Database sesi dan kunci tetap dipertahankan. NSiO sedang menutup koneksi TDLib dengan aman sebelum percobaan ulang."
             )
-            closeClientForLifecycle {
-                mutableState.value = mutableState.value.copy(
-                    stage = AuthStage.ERROR,
-                    message = "Inisialisasi Telegram melewati batas waktu pada tahap $phase. Koneksi TDLib lama sudah ditutup; coba Hubungkan Telegram kembali."
-                )
-            }
+            closeClientForLifecycle(
+                allowRecoveryOnFailure = true,
+                onClosed = {
+                    mutableState.value = mutableState.value.copy(
+                        stage = AuthStage.ERROR,
+                        message = "Inisialisasi Telegram melewati batas waktu pada tahap $phase. Koneksi TDLib lama sudah ditutup; ketuk Coba hubungkan kembali. Sesi tidak dihapus."
+                    )
+                }
+            )
         }
         initializationTimeout = timeout
         initializationHandler.postDelayed(timeout, 30_000L)
@@ -109,43 +112,86 @@ object TelegramClientManager {
      * acknowledgement causes "file is already in use" and can strand initialization.
      */
     @Synchronized
-    private fun closeClientForLifecycle(onClosed: (() -> Unit)? = null) {
+    private fun closeClientForLifecycle(
+        onClosed: (() -> Unit)? = null,
+        allowRecoveryOnFailure: Boolean = true
+    ) {
         val closingClient = client
         if (closingClient == null) {
-            if (!clientClosing) onClosed?.invoke()
+            if (clientClosing) {
+                // Stale closing guard with no client reference would deadlock all reconnects.
+                clientClosing = false
+            }
+            onClosed?.invoke()
             return
         }
         if (clientClosing) {
             mutableState.value = mutableState.value.copy(
                 stage = AuthStage.ERROR,
-                message = "TDLib masih menutup database sesi. NSiO belum akan membuka instance baru agar td.binlog tidak terkunci ganda."
+                message = "TDLib masih menutup database sesi. NSiO belum akan membuka instance baru agar td.binlog tidak terkunci ganda. Ketuk Coba hubungkan kembali jika proses ini tidak selesai."
             )
             return
         }
         clientClosing = true
         clientGeneration++
+        val closingGeneration = clientGeneration
         try {
             closingClient.send(TdApi.Close()) { result ->
                 synchronized(this) {
-                    if (result is TdApi.Ok) {
-                        if (client === closingClient) client = null
-                        clientClosing = false
-                        onClosed?.invoke()
-                    } else {
-                        // Keep the reference and the closing guard: opening another client
-                        // could collide with the still-held database lock.
-                        mutableState.value = mutableState.value.copy(
-                            stage = AuthStage.ERROR,
-                            message = "TDLib belum mengonfirmasi penutupan database sesi. Database dan kunci dipertahankan; jangan coba login ulang atau hapus data."
-                        )
+                    if (closingGeneration != clientGeneration && client !== closingClient) return@synchronized
+                    when (result) {
+                        is TdApi.Ok -> {
+                            if (client === closingClient) client = null
+                            clientClosing = false
+                            onClosed?.invoke()
+                        }
+                        is TdApi.Error -> {
+                            if (allowRecoveryOnFailure) {
+                                if (client === closingClient) client = null
+                                clientClosing = false
+                                mutableState.value = mutableState.value.copy(
+                                    stage = AuthStage.ERROR,
+                                    message = "TDLib gagal mengonfirmasi penutupan database (${result.code}): ${result.message}. Sesi tidak dihapus; coba hubungkan kembali."
+                                )
+                            } else {
+                                mutableState.value = mutableState.value.copy(
+                                    stage = AuthStage.ERROR,
+                                    message = "TDLib belum mengonfirmasi penutupan database sesi. Database dan kunci dipertahankan; jangan coba login ulang atau hapus data."
+                                )
+                            }
+                        }
+                        else -> {
+                            if (allowRecoveryOnFailure) {
+                                if (client === closingClient) client = null
+                                clientClosing = false
+                                mutableState.value = mutableState.value.copy(
+                                    stage = AuthStage.ERROR,
+                                    message = "TDLib memberi respons tidak dikenal saat menutup database. Sesi tidak dihapus; coba hubungkan kembali."
+                                )
+                            } else {
+                                mutableState.value = mutableState.value.copy(
+                                    stage = AuthStage.ERROR,
+                                    message = "TDLib belum mengonfirmasi penutupan database sesi. Database dan kunci dipertahankan; jangan coba login ulang atau hapus data."
+                                )
+                            }
+                        }
                     }
                 }
             }
         } catch (error: Exception) {
-            mutableState.value = mutableState.value.copy(
-                stage = AuthStage.ERROR,
-                message = "Gagal meminta TDLib menutup database: ${error.localizedMessage ?: error.javaClass.simpleName}. Database dan kunci dipertahankan."
-            )
+            if (allowRecoveryOnFailure) {
+                if (client === closingClient) client = null
+                clientClosing = false
+                mutableState.value = mutableState.value.copy(
+                    stage = AuthStage.ERROR,
+                    message = "Gagal meminta TDLib menutup database: ${error.localizedMessage ?: error.javaClass.simpleName}. Sesi tidak dihapus; coba hubungkan kembali."
+                )
+            } else {
+                mutableState.value = mutableState.value.copy(
+                    stage = AuthStage.ERROR,
+                    message = "Gagal meminta TDLib menutup database: ${error.localizedMessage ?: error.javaClass.simpleName}. Database dan kunci dipertahankan."
+                )
+            }
         }
     }
 
@@ -261,10 +307,13 @@ object TelegramClientManager {
     fun initialize(context: Context, profileId: String) {
         val app = context.applicationContext
         appContext = app
+        if (clientClosing && client == null) {
+            clientClosing = false
+        }
         if (clientClosing) {
             mutableState.value = mutableState.value.copy(
                 stage = AuthStage.ERROR,
-                message = "TDLib masih menutup database sesi sebelumnya. Tunggu sampai penutupan selesai sebelum menghubungkan kembali."
+                message = "TDLib masih menutup database sesi sebelumnya. Ketuk Coba hubungkan kembali untuk pemulihan aman; sesi tidak dihapus."
             )
             return
         }
@@ -375,6 +424,7 @@ object TelegramClientManager {
      */
     @Synchronized
     fun retryInitialization(context: Context, profileId: String) {
+        val app = context.applicationContext
         if (profileId.isBlank()) {
             mutableState.value = mutableState.value.copy(
                 stage = AuthStage.ERROR,
@@ -387,22 +437,37 @@ object TelegramClientManager {
             else -> Unit
         }
         clearInitializationTimeout()
+        appContext = app
+
+        if (clientClosing && client == null) {
+            // Recover from stale close guards that can strand reconnect after failed Close/timeout.
+            clientClosing = false
+        }
+
         if (clientClosing) {
             mutableState.value = mutableState.value.copy(
                 stage = AuthStage.ERROR,
-                message = "TDLib masih menutup database sesi. Tunggu konfirmasi penutupan sebelum mencoba kembali."
+                message = "TDLib masih menutup database sesi. NSiO menunggu konfirmasi penutupan; jika macet, tutup lalu buka kembali Pengaturan Telegram."
             )
             return
         }
+
         if (client != null) {
-            closeClientForLifecycle {
-                activeProfileId = profileId
-                initialize(context, profileId)
-            }
+            mutableState.value = mutableState.value.copy(
+                stage = AuthStage.INITIALIZING,
+                message = "Menutup koneksi TDLib lama sebelum mencoba menghubungkan kembali…"
+            )
+            closeClientForLifecycle(
+                allowRecoveryOnFailure = true,
+                onClosed = {
+                    activeProfileId = profileId
+                    initialize(app, profileId)
+                }
+            )
             return
         }
         activeProfileId = profileId
-        initialize(context, profileId)
+        initialize(app, profileId)
     }
 
     private var pendingApiId: Int = 0
@@ -480,8 +545,19 @@ object TelegramClientManager {
             }
             is TdApi.AuthorizationStateClosed -> {
                 clearInitializationTimeout()
+                val wasClosing = clientClosing
                 client = null
-                mutableState.value = mutableState.value.copy(stage = AuthStage.NOT_CONFIGURED, message = "Sesi Telegram ditutup.")
+                clientClosing = false
+                val hasCredentials = runCatching { appContext?.let { TelegramApiCredentialStore(it).load() } }.getOrNull() != null
+                mutableState.value = mutableState.value.copy(
+                    stage = if (hasCredentials) AuthStage.ERROR else AuthStage.NOT_CONFIGURED,
+                    message = if (hasCredentials) {
+                        if (wasClosing) "Koneksi TDLib ditutup sebelum siap. Sesi dan kunci tetap dipertahankan; ketuk Coba hubungkan kembali."
+                        else "Sesi Telegram terputus. Sesi dan kunci tetap dipertahankan; ketuk Coba hubungkan kembali."
+                    } else {
+                        "Sesi Telegram ditutup."
+                    }
+                )
             }
             else -> mutableState.value = mutableState.value.copy(stage = AuthStage.INITIALIZING, message = auth.javaClass.simpleName)
         }
@@ -1368,12 +1444,15 @@ object TelegramClientManager {
                         stage = AuthStage.INITIALIZING,
                         message = "Telegram berhasil keluar. Menutup database sesi dengan aman…"
                     )
-                    closeClientForLifecycle {
-                        mutableState.value = State(
-                            stage = AuthStage.NOT_CONFIGURED,
-                            message = "Sesi Telegram telah diakhiri."
-                        )
-                    }
+                    closeClientForLifecycle(
+                        allowRecoveryOnFailure = true,
+                        onClosed = {
+                            mutableState.value = State(
+                                stage = AuthStage.NOT_CONFIGURED,
+                                message = "Sesi Telegram telah diakhiri."
+                            )
+                        }
+                    )
                 }
             }
         }

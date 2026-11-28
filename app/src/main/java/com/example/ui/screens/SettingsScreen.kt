@@ -411,17 +411,46 @@ fun SettingsScreen(
                     when (telegramState.stage) {
                         com.example.data.telegram.TelegramClientManager.AuthStage.NOT_CONFIGURED,
                         com.example.data.telegram.TelegramClientManager.AuthStage.ERROR -> {
+                            val buttonLabel = if (telegramState.stage == com.example.data.telegram.TelegramClientManager.AuthStage.ERROR) {
+                                "Coba hubungkan kembali"
+                            } else {
+                                "Hubungkan Telegram"
+                            }
                             Button(
                                 onClick = {
-                                    runCatching { com.example.data.telegram.TelegramClientManager.initialize(context, activeProfile?.id.orEmpty()) }
-                                        .onFailure { telegramCredentialMessage = it.localizedMessage }
+                                    telegramCredentialMessage = null
+                                    runCatching {
+                                        if (telegramState.stage == com.example.data.telegram.TelegramClientManager.AuthStage.ERROR) {
+                                            com.example.data.telegram.TelegramClientManager.retryInitialization(context, activeProfile?.id.orEmpty())
+                                        } else {
+                                            com.example.data.telegram.TelegramClientManager.initialize(context, activeProfile?.id.orEmpty())
+                                        }
+                                    }.onFailure { telegramCredentialMessage = it.localizedMessage }
                                 },
                                 enabled = telegramCredentialsSaved,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                            ) { Text("Hubungkan Telegram", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            ) { Text(buttonLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         }
                         com.example.data.telegram.TelegramClientManager.AuthStage.INITIALIZING -> {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        telegramState.message.ifBlank { "Menghubungkan Telegram…" },
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "Sesi dan kunci tidak dihapus. Jika terlalu lama, tunggu lalu coba hubungkan kembali.",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                         com.example.data.telegram.TelegramClientManager.AuthStage.WAITING_PHONE -> {
                             OutlinedTextField(
