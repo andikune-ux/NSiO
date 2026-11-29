@@ -113,7 +113,20 @@ object TelegramCatalogSync {
             for ((sourceIndex, storedPlaylist) in playlists.withIndex()) {
                 var playlist = storedPlaylist
                 var batchesProcessed = 0
-                val chatId = playlist.url.removePrefix("telegram://chat/").toLongOrNull() ?: continue
+                val chatId = playlist.url.trim()
+                    .removePrefix("telegram://chat/")
+                    .substringBefore('/')
+                    .substringBefore('?')
+                    .toLongOrNull()
+                if (chatId == null) {
+                    failures += "Playlist '${playlist.name}': ID chat Telegram tidak valid (${playlist.url}). Sumber tidak dihapus."
+                    mutableProgress.value = mutableProgress.value.copy(
+                        activeSource = playlist.name,
+                        completedSources = sourceIndex + 1,
+                        status = "ID chat sumber '${playlist.name}' tidak valid; data lama dipertahankan."
+                    )
+                    continue
+                }
 
                 // Refresh the source's canonical Telegram identity before scanning media.
                 val sourceChat = kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.TelegramChat?> { continuation ->
