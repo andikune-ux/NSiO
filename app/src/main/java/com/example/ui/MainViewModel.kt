@@ -1554,6 +1554,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val profileItems = mediaDao.getMediaListForProfile(playlist.profileId)
                 .filter { it.playlistId == playlist.id }
+            val isTelegramPlaylist = playlist.sourceType.startsWith("TELEGRAM", true)
+            if (isTelegramPlaylist) {
+                val app = getApplication<Application>()
+                val chatId = playlist.url.removePrefix("telegram://chat/").toLongOrNull()
+                val thumbnailDirectory = File(app.cacheDir, "telegram/thumbnails").canonicalFile
+                profileItems.forEach { item ->
+                    val thumbnail = runCatching { Uri.parse(item.thumbnailUrl) }.getOrNull()
+                    val file = thumbnail?.takeIf { it.scheme == "file" }?.path?.let(::File)
+                    val canonical = file?.let { runCatching { it.canonicalFile }.getOrNull() }
+                    if (canonical != null && canonical.isFile &&
+                        canonical.parentFile == thumbnailDirectory &&
+                        mediaDao.countReferencesOutsidePlaylist(item.thumbnailUrl, playlist.id) == 0
+                    ) {
+                        runCatching { canonical.delete() }
+                    }
+                }
+                val otherPlaylists = sourcePlaylistDao.getForProfile(playlist.profileId)
+                    .filterNot { it.id == playlist.id }
+                val avatarStillUsed = otherPlaylists.any { it.thumbnailUrl == playlist.thumbnailUrl }
+                if (!avatarStillUsed) {
+                    val avatar = runCatching { Uri.parse(playlist.thumbnailUrl) }.getOrNull()
+                    val avatarFile = avatar?.takeIf { it.scheme == "file" }?.path?.let(::File)
+                    val canonicalAvatar = avatarFile?.let { runCatching { it.canonicalFile }.getOrNull() }
+                    val avatarDirectory = File(app.cacheDir, "telegram/profiles").canonicalFile
+                    if (canonicalAvatar != null && canonicalAvatar.isFile &&
+                        canonicalAvatar.parentFile == avatarDirectory
+                    ) runCatching { canonicalAvatar.delete() }
+                }
+                chatId?.let { id ->
+                    app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                        .edit().remove("last_seen_message_$id").commit()
+                    app.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
+                        .edit().remove(id.toString()).commit()
+                }
+            }
             val user = authManager.currentUser
             val warnings = mutableListOf<String>()
             var cloudMetadataDeleted = false
