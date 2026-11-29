@@ -989,6 +989,12 @@ object TelegramClientManager {
      * Streams media one history page at a time. The caller acknowledges a page only after
      * persisting it, so large histories do not have to remain in memory before import starts.
      */
+    /**
+     * Reads the complete accessible chat history in 100-message pages.
+     * A page is acknowledged only after its metadata has been persisted. There is
+     * deliberately no page-count ceiling: large channels continue until TDLib
+     * returns an empty page or the oldest accessible message is reached.
+     */
     fun loadAllChatMedia(
         chatId: Long,
         onPage: (List<TelegramMedia>, acknowledge: () -> Unit) -> Unit,
@@ -1001,7 +1007,7 @@ object TelegramClientManager {
         }
         var cursorMessageId = 0L
         var completed = false
-        var loadedPages = 0
+        var loadedMessages = 0L
 
         fun finish(failure: String? = null) {
             if (completed) return
@@ -1011,35 +1017,37 @@ object TelegramClientManager {
 
         fun loadPage() {
             if (completed) return
-            if (loadedPages >= MAX_HISTORY_PAGES_PER_REQUEST) {
-                finish("Batas pemuatan awal tercapai (300 pesan terbaru). Gunakan link postingan tertentu untuk membuka konten yang lebih lama.")
+            if (client !== activeClient || mutableState.value.stage != AuthStage.READY) {
+                finish("Koneksi Telegram terputus sebelum seluruh riwayat selesai diperiksa.")
                 return
             }
             activeClient.send(TdApi.GetChatHistory(chatId, cursorMessageId, if (cursorMessageId == 0L) 0 else -1, 100, false)) { result ->
                 when (result) {
                     is TdApi.Messages -> {
-                        loadedPages++
                         val messages = result.messages
                         if (messages.isEmpty()) {
                             finish()
                             return@send
                         }
-                        val page = messages.mapNotNull { extractMedia(chatId, it) }
+                        loadedMessages += messages.size
                         val oldestId = messages.minOfOrNull { it.id } ?: 0L
-                        val reachedEnd = oldestId <= 0L || oldestId == cursorMessageId
+                        if (oldestId <= 0L || (cursorMessageId != 0L && oldestId >= cursorMessageId)) {
+                            finish("Telegram tidak memberikan cursor riwayat yang bergerak maju; sinkronisasi dihentikan agar tidak mengulang halaman yang sama.")
+                            return@send
+                        }
+                        val page = messages.mapNotNull { extractMedia(chatId, it) }
                         val acknowledged = java.util.concurrent.atomic.AtomicBoolean(false)
                         val acknowledge = {
                             if (acknowledged.compareAndSet(false, true) && !completed) {
-                                if (reachedEnd) finish() else {
-                                    cursorMessageId = oldestId
-                                    loadPage()
-                                }
+                                cursorMessageId = oldestId
+                                if (messages.size < 100) finish()
+                                else loadPage()
                             }
                         }
                         if (page.isEmpty()) acknowledge() else onPage(page, acknowledge)
                     }
-                    is TdApi.Error -> finish("Gagal membaca riwayat Telegram: ${result.message}")
-                    else -> finish("Telegram tidak mengembalikan riwayat pesan.")
+                    is TdApi.Error -> finish("Gagal membaca riwayat Telegram setelah " + loadedMessages + " pesan: " + result.message)
+                    else -> finish("Telegram memberikan respons riwayat yang tidak dikenal setelah " + loadedMessages + " pesan.")
                 }
             }
         }
