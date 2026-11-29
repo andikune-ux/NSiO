@@ -86,6 +86,10 @@ internal class TelegramTdlibDataSource(
                 throw IOException("Tidak dapat membaca metadata file Telegram.", error)
             }
             totalLength = metadataSize.takeIf { it > 0L } ?: C.LENGTH_UNSET.toLong()
+            android.util.Log.d(
+                "NSiO.Telegram",
+                "Playback source ready: chatId=$chatId messageId=$messageId fileId=$fileId size=$metadataSize start=$position"
+            )
             if (totalLength != C.LENGTH_UNSET.toLong() && position > totalLength) {
                 throw IOException("Posisi baca melewati ukuran file Telegram.")
             }
@@ -154,7 +158,11 @@ internal class TelegramTdlibDataSource(
                 chunkLength = 0
                 return
             }
-            throw IOException("TDLib mengembalikan rentang kosong sebelum akhir file (fileId=$fileId, byte=$position).")
+            android.util.Log.e(
+                "NSiO.Telegram",
+                "TDLib returned an empty non-EOF range: fileId=$fileId, byte=$position, totalLength=$totalLength"
+            )
+            throw IOException("TDLib mengembalikan rentang kosong sebelum akhir file (fileId=$fileId, byte=$position, totalLength=$totalLength).")
         }
         chunkPosition = 0
         chunkLength = chunk.size

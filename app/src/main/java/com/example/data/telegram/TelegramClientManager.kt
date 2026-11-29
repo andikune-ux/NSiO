@@ -1644,7 +1644,13 @@ object TelegramClientManager {
             if (hasRequestedBytes || confirmedEof) return latest
             if (cacheCleanupInProgress) throw java.io.IOException("Cache Telegram sedang dibersihkan.")
             if (System.nanoTime() >= deadline) {
-                throw java.io.IOException("Telegram belum menyediakan rentang: fileId=$fileId, offset=$offset, limit=$limit, downloadOffset=${local.downloadOffset}, prefix=${local.downloadedPrefixSize}.")
+                val pathExists = path?.isFile == true
+                val pathLength = if (pathExists) path!!.length() else 0L
+                val detail = "fileId=$fileId, offset=$offset, limit=$limit, downloadOffset=${local.downloadOffset}, " +
+                    "prefix=${local.downloadedPrefixSize}, pathExists=$pathExists, pathLength=$pathLength, " +
+                    "downloading=${local.isDownloadingActive}, completed=${local.isDownloadingCompleted}, fileSize=${latest.size}"
+                android.util.Log.e("NSiO.Telegram", "TDLib range timeout: $detail")
+                throw java.io.IOException("Telegram belum menyediakan rentang byte yang diminta ($detail).")
             }
             try {
                 Thread.sleep(100L)
