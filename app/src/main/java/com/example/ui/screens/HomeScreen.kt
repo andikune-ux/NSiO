@@ -289,14 +289,8 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(activeProfile?.id, telegramConnection.stage) {
-        if (activeProfile != null && telegramConnection.stage == TelegramClientManager.AuthStage.READY) {
-            while (true) {
-                viewModel.syncTelegramPlaylists()
-                delay(30 * 60 * 1000L)
-            }
-        }
-    }
+    // Telegram history is loaded only when a user opens a configured source picker.
+    // Global and per-source refresh remain explicit actions in Telegram management.
 
     LaunchedEffect(activeProfile?.id, selectedFilter) {
         val selectedCloudStreamPluginId = selectedFilter
