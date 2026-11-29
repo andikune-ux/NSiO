@@ -161,6 +161,7 @@ object BackupAmanManager {
         media: List<MediaItem>,
         restoreJson: String
     ): String {
+        val backupMedia = media.filterNot { BackupUtils.isTelegramMediaForBackup(it) }
         val sb = StringBuilder()
         sb.appendLine(LINE)
         sb.appendLine("BACKUP AMAN - NSiO")
@@ -188,7 +189,7 @@ object BackupAmanManager {
                 sb.appendLine("- Kolom Grid HP: ${s.gridColumnsPhone}")
                 sb.appendLine("- Kolom Grid TV: ${s.gridColumnsTv}")
             }
-            sb.appendLine("- Jumlah Media : ${media.count { it.profileId == p.id }}")
+            sb.appendLine("- Jumlah Media : ${backupMedia.count { it.profileId == p.id }}")
             sb.appendLine()
         }
 
@@ -196,7 +197,7 @@ object BackupAmanManager {
         sb.appendLine("RINGKASAN DATA")
         sb.appendLine(LINE)
         sb.appendLine("- Total Profil : ${profiles.size}")
-        sb.appendLine("- Total Media  : ${media.size}")
+        sb.appendLine("- Total Media  : ${backupMedia.size}")
         sb.appendLine()
 
         sb.appendLine(LINE)
