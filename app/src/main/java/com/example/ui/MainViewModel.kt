@@ -2857,6 +2857,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             var acquiredLane: Semaphore? = null
+            var metadataResult: kotlinx.coroutines.CompletableDeferred<TelegramClientManager.TelegramMedia?>? = null
             try {
                 if (resumePlayback) {
                     // Playback gets its own permit, independent of catalogue enrichment.
@@ -2873,15 +2874,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                val metadataResult = kotlinx.coroutines.CompletableDeferred<TelegramClientManager.TelegramMedia?>()
+                val resultSignal = kotlinx.coroutines.CompletableDeferred<TelegramClientManager.TelegramMedia?>()
+                metadataResult = resultSignal
                 // TDLib itself doesn't expose cancellation for GetMessage. On timeout we
                 // cancel delivery, so a late response cannot mutate the local catalogue.
                 TelegramClientManager.refreshMediaMessage(
                     chatId,
                     messageId,
-                    shouldDeliver = { metadataResult.isActive }
+                    shouldDeliver = { resultSignal.isActive }
                 ) { refreshed ->
-                    metadataResult.complete(refreshed)
+                    resultSignal.complete(refreshed)
                 }
 
                 // If Play is pressed while a background lookup is already running,
@@ -2890,22 +2892,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val timedResult = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                     val result = if (acquiredLane === telegramMetadataBackgroundSlots) {
                         select<TelegramClientManager.TelegramMedia?> {
-                            metadataResult.onAwait { it }
+                            resultSignal.onAwait { it }
                             request.promoteToPlayback.onAwait {
                                 telegramMetadataBackgroundSlots.release()
                                 acquiredLane = null
                                 telegramPlaybackMetadataSlots.acquire()
                                 acquiredLane = telegramPlaybackMetadataSlots
-                                metadataResult.await()
+                                resultSignal.await()
                             }
                         }
                     } else {
-                        metadataResult.await()
+                        resultSignal.await()
                     }
                     Pair(true, result)
                 }
                 if (timedResult == null) {
-                    metadataResult.cancel()
+                    resultSignal.cancel()
                     if (request.resumePlayback.get()) {
                         failTelegramPlaybackPreparation(
                             item.id,
@@ -3037,6 +3039,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } finally {
+                // Also suppress late TDLib callbacks if this ViewModel job is cancelled
+                // while waiting for a priority permit or during application shutdown.
+                metadataResult?.cancel()
                 acquiredLane?.release()
                 telegramMetadataRecoveryInFlight.remove(item.id, request)
             }
