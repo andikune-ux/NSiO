@@ -19,7 +19,7 @@ internal class TelegramTdlibDataSource(
     private val fileSizeProvider: (Int) -> Long = { id ->
         val file = TelegramClientManager.getFileBlocking(id)
         val local = file.local
-        val localPath = local.path.takeIf { it.isNotBlank() }?.let(::java.io.File)
+        val localPath = local.path.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
         TelegramPlaybackDiagnostics.record(
             "Status file lokal TDLib",
             "fileId=$id; fileSize=${file.size}; pathExists=${localPath?.isFile == true}; pathLength=${localPath?.takeIf { it.isFile }?.length() ?: 0L}; downloadOffset=${local.downloadOffset}; downloadedPrefixSize=${local.downloadedPrefixSize}; downloading=${local.isDownloadingActive}; completed=${local.isDownloadingCompleted}"
