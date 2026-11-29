@@ -105,6 +105,18 @@ internal object DriveMediaCache {
         }
     }
 
+    /** Fully release and remove Telegram cache files during an account reset. */
+    fun resetTelegram(context: Context): Boolean = synchronized(this) {
+        if (activeReaders > 0 || maintenanceInProgress) return@synchronized false
+        val activeCache = telegramInstance
+        if (activeCache != null) {
+            if (runCatching { activeCache.release() }.isFailure) return@synchronized false
+            telegramInstance = null
+        }
+        val directory = File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY)
+        !directory.exists() || directory.deleteRecursively()
+    }
+
     fun get(context: Context): Cache {
         return instance ?: synchronized(this) {
             instance ?: SimpleCache(
