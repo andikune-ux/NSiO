@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.security.TelegramApiCredentialStore
+import com.example.data.security.TelegramPinStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,7 @@ object TelegramAccountReset {
 
                         val credentialStore = TelegramApiCredentialStore(app)
                         credentialStore.clearAll()
+                        TelegramPinStore.clear(app)
 
                         val telegramDirectories = listOf(
                             File(app.filesDir, "telegram"),
