@@ -11,6 +11,7 @@ import coil.disk.DiskCache
 import com.lagradost.cloudstream3.setCloudstreamHttpClient
 import com.lagradost.nicehttp.addGenericDns
 import com.example.data.work.CatalogRefreshScheduler
+import com.example.player.TelegramPlaybackDiagnostics
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -64,6 +65,7 @@ class NSiOApplication : Application(), ImageLoaderFactory {
                 .build()
         )
         CrashLogStore.install(this)
+        TelegramPlaybackDiagnostics.initialize(this)
 
         // WorkManager's AndroidX Startup initializer normally runs before Application.onCreate.
         // Explicitly initialize as a fallback for hosts/tests where that provider is not run.
