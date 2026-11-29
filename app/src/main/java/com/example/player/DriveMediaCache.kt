@@ -26,6 +26,7 @@ internal object DriveMediaCache {
     private var telegramInstance: SimpleCache? = null
     private var activeReaders: Int = 0
     private var maintenanceInProgress: Boolean = false
+    private val pendingTelegramCacheKeys = linkedSetOf<String>()
 
     @Synchronized
     internal fun beginMaintenance(): Boolean {
@@ -37,6 +38,7 @@ internal object DriveMediaCache {
     @Synchronized
     internal fun endMaintenance() {
         maintenanceInProgress = false
+        clearPendingTelegramCacheKeysLocked()
     }
 
     @Synchronized
@@ -57,7 +59,10 @@ internal object DriveMediaCache {
     }
 
     @Synchronized
-    internal fun releaseRead() { activeReaders = (activeReaders - 1).coerceAtLeast(0) }
+    internal fun releaseRead() {
+        activeReaders = (activeReaders - 1).coerceAtLeast(0)
+        if (activeReaders == 0) clearPendingTelegramCacheKeysLocked()
+    }
 
     /**
      * Evict cached media entries without deleting the cache database directory
@@ -79,9 +84,29 @@ internal object DriveMediaCache {
 
     /** Remove only one Telegram media cache key after playback has stopped. */
     fun removeTelegramCacheKey(cacheKey: String): Boolean = synchronized(this) {
-        if (activeReaders > 0 || maintenanceInProgress) return@synchronized false
+        if (activeReaders > 0 || maintenanceInProgress) {
+            pendingTelegramCacheKeys.add(cacheKey)
+            return@synchronized false
+        }
         val activeCache = telegramInstance ?: return@synchronized true
-        runCatching { activeCache.removeResource(cacheKey) }.isSuccess
+        val removed = runCatching { activeCache.removeResource(cacheKey) }.isSuccess
+        if (removed) pendingTelegramCacheKeys.remove(cacheKey)
+        else pendingTelegramCacheKeys.add(cacheKey)
+        removed
+    }
+
+    private fun clearPendingTelegramCacheKeysLocked() {
+        if (activeReaders > 0 || maintenanceInProgress || pendingTelegramCacheKeys.isEmpty()) return
+        val activeCache = telegramInstance
+        if (activeCache == null) {
+            pendingTelegramCacheKeys.clear()
+            return
+        }
+        pendingTelegramCacheKeys.toList().forEach { key ->
+            if (runCatching { activeCache.removeResource(key) }.isSuccess) {
+                pendingTelegramCacheKeys.remove(key)
+            }
+        }
     }
 
     /**
