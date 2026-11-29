@@ -299,9 +299,12 @@ object TelegramCatalogSync {
                     val thumbnailMissing = savedItem.thumbnailUrl.isBlank() ||
                         (thumbnailUri?.scheme == "file" &&
                             thumbnailUri.path?.let(::File)?.isFile != true)
+                    val legacyFilenameTitle = savedItem.title.substringAfterLast('.').lowercase() in
+                        setOf("mp4", "mkv", "webm", "mov", "avi", "m4v")
                     val genericTitle = savedItem.title.isBlank() ||
                         savedItem.title.equals("Video Telegram", true) ||
-                        savedItem.title.equals("Foto Telegram", true)
+                        savedItem.title.equals("Foto Telegram", true) ||
+                        legacyFilenameTitle
                     val streamReferenceMissing = !savedItem.url.startsWith("telegram://media/", true)
                     if (!thumbnailMissing && !genericTitle && !streamReferenceMissing) continue
                     if (savedItem.availabilityStatus == "UNAVAILABLE") continue
