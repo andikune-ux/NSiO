@@ -33,7 +33,7 @@ class TelegramMessageIdentityTest {
             itemId = "legacy-restored-item",
             extraInfo = "",
             mediaUrl = "telegram://media/-100123456/987654/321.mp4",
-            sourceUrl = "telegram://chat/-100123456"
+            sourceUrl = ""
         )
         assertEquals(TelegramMessageIdentity(-100123456L, 987654L), identity)
     }
