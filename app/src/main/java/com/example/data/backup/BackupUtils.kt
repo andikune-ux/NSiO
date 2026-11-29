@@ -444,9 +444,19 @@ object BackupUtils {
                 val mediaArr = root.optJSONArray("mediaItems")
                 if (mediaArr != null) {
                     val restoredItems = mutableListOf<MediaItem>()
-                    val existingTelegramPlaylistIds = database.sourcePlaylistDao().getAll()
-                        .filter(::isTelegramPlaylistForBackup)
-                        .mapTo(hashSetOf()) { it.id }
+                    val existingTelegramPlaylistIds = buildSet {
+                        database.sourcePlaylistDao().getAll()
+                            .filter(::isTelegramPlaylistForBackup)
+                            .forEach { add(it.id) }
+                        root.optJSONArray("sourcePlaylists")?.let { playlists ->
+                            for (index in 0 until playlists.length()) {
+                                val playlist = playlists.optJSONObject(index) ?: continue
+                                if (isTelegramSourceReference(playlist.optString("sourceType"), playlist.optString("url"))) {
+                                    playlist.optString("id").takeIf(String::isNotBlank)?.let(::add)
+                                }
+                            }
+                        }
+                    }
                     for (i in 0 until mediaArr.length()) {
                         val m = mediaArr.getJSONObject(i)
                         val restoredItem = MediaItem(
