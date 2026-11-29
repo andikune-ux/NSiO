@@ -1558,6 +1558,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val profileItems = mediaDao.getMediaListForProfile(playlist.profileId)
                 .filter { it.playlistId == playlist.id }
+            val localCleanupWarnings = mutableListOf<String>()
             val isTelegramPlaylist = playlist.sourceType.startsWith("TELEGRAM", true)
             if (isTelegramPlaylist) {
                 val app = getApplication<Application>()
@@ -1575,7 +1576,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         canonical.parentFile?.let { it in thumbnailDirectories } == true &&
                         mediaDao.countThumbnailReferencesOutsidePlaylist(item.thumbnailUrl, playlist.id) == 0
                     ) {
-                        runCatching { canonical.delete() }
+                        if (!canonical.delete() && canonical.exists()) localCleanupWarnings += "thumbnail ${canonical.name} gagal dihapus"
                     }
                     // Also remove a partially written thumbnail whose DB URL was never committed.
                     thumbnailDirectories.forEach { directory ->
@@ -1583,7 +1584,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (expectedThumbnail != null && expectedThumbnail.isFile &&
                             expectedThumbnail.parentFile == directory &&
                             mediaDao.countThumbnailReferencesOutsidePlaylist(Uri.fromFile(expectedThumbnail).toString(), playlist.id) == 0
-                        ) runCatching { expectedThumbnail.delete() }
+                        ) {
+                            if (!expectedThumbnail.delete() && expectedThumbnail.exists()) {
+                                localCleanupWarnings += "thumbnail ${expectedThumbnail.name} gagal dihapus"
+                            }
+                        }
                     }
 
                     // Remove only legacy Telegram-imported video bodies owned by this playlist.
@@ -1595,7 +1600,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         canonicalMedia.parentFile == importedDirectory &&
                         mediaDao.countReferencesOutsidePlaylist(item.url, playlist.id) == 0
                     ) {
-                        runCatching { canonicalMedia.delete() }
+                        if (!canonicalMedia.delete() && canonicalMedia.exists()) localCleanupWarnings += "file impor ${canonicalMedia.name} gagal dihapus"
                     }
                 }
                 val otherPlaylists = sourcePlaylistDao.getAll()
@@ -1611,7 +1616,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val canonicalAvatar = avatarFile?.let { runCatching { it.canonicalFile }.getOrNull() }
                     if (canonicalAvatar != null && canonicalAvatar.isFile &&
                         canonicalAvatar.parentFile?.let { it in avatarDirectories } == true
-                    ) runCatching { canonicalAvatar.delete() }
+                    ) {
+                        if (!canonicalAvatar.delete() && canonicalAvatar.exists()) {
+                            localCleanupWarnings += "avatar ${canonicalAvatar.name} gagal dihapus"
+                        }
+                    }
                 }
                 // Remove orphaned cached avatar variants for this chat only when no other
                 // playlist (including another profile) still points at the same file.
@@ -1620,7 +1629,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     avatarDirectories.forEach { directory ->
                         directory.listFiles()?.filter { it.isFile && it.name.startsWith("$sourceId.") }?.forEach { file ->
                             val url = Uri.fromFile(file).toString()
-                            if (url !in otherAvatarUrls) runCatching { file.delete() }
+                            if (url !in otherAvatarUrls && !file.delete() && file.exists()) {
+                                localCleanupWarnings += "avatar ${file.name} gagal dihapus"
+                            }
                         }
                     }
                 }
@@ -1629,15 +1640,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (!sourceStillUsed) {
                     chatId?.let { id ->
-                        app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-                            .edit().remove("last_seen_message_$id").commit()
-                        app.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
-                            .edit().remove(id.toString()).commit()
+                        if (!app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                                .edit().remove("last_seen_message_$id").commit()
+                        ) localCleanupWarnings += "checkpoint sumber Telegram gagal dibersihkan"
+                        if (!app.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
+                                .edit().remove(id.toString()).commit()
+                        ) localCleanupWarnings += "metadata avatar sumber gagal dibersihkan"
                     }
                 }
             }
             val user = authManager.currentUser
-            val warnings = mutableListOf<String>()
+            val warnings = mutableListOf<String>().apply { addAll(localCleanupWarnings) }
             var cloudMetadataDeleted = false
 
             if (user != null) {
@@ -1667,8 +1680,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-            mediaDao.clearPlaylist(playlist.id)
-            sourcePlaylistDao.delete(playlist)
+            database.withTransaction {
+                mediaDao.clearPlaylist(playlist.id)
+                sourcePlaylistDao.delete(playlist)
+            }
             if (_selectedFilter.value == "PLAYLIST:${playlist.id}" || _selectedFilter.value == "TELEGRAM_SOURCE:${playlist.id}") selectFilter("ALL")
 
             showStatus(
