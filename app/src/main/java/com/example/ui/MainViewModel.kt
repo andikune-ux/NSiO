@@ -1648,6 +1648,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val sourceStillUsed = otherPlaylists.any {
                     it.url == playlist.url && it.sourceType.startsWith("TELEGRAM", true)
                 }
+                // Per-playlist sync checkpoints are no longer needed once this playlist is removed.
+                if (!app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                        .edit()
+                        .remove("last_seen_message_v3_${playlist.id}")
+                        .remove("history_backfill_complete_v3_${playlist.id}")
+                        .commit()
+                ) localCleanupWarnings += "checkpoint playlist Telegram gagal dibersihkan"
                 if (!sourceStillUsed) {
                     chatId?.let { id ->
                         val sourceDownloads = database.downloadDao().getTelegramDownloads().filter { download ->
