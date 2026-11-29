@@ -13,6 +13,25 @@ class TelegramPlaybackFormatTest {
     }
 
     @Test
+    fun recognizesVideoDocumentsWithGenericMimeFromFilename() {
+        assertEquals("video/mp4", telegramDocumentMimeType("application/octet-stream", "clip.mp4"))
+        assertEquals("video/x-matroska", telegramDocumentMimeType("application/octet-stream", "movie.mkv"))
+        assertEquals("video/webm", telegramDocumentMimeType("", "clip.webm"))
+        assertEquals("video/x-msvideo", telegramDocumentMimeType("binary/octet-stream", "recording.avi"))
+    }
+
+    @Test
+    fun recognizesImageDocumentsWithGenericMimeFromFilename() {
+        assertEquals("image/jpeg", telegramDocumentMimeType("application/octet-stream", "photo.jpg"))
+        assertEquals("image/png", telegramDocumentMimeType("", "image.png"))
+    }
+
+    @Test
+    fun doesNotOverrideExplicitNonMediaMimeOrUnknownExtensions() {
+        assertNull(telegramDocumentMimeType("application/pdf", "renamed.mp4"))
+        assertNull(telegramDocumentMimeType("application/octet-stream", "archive.zip"))
+    }
+    @Test
     fun leavesUnknownContainersForExtractorSniffing() {
         assertEquals(TelegramPlaybackFormat("bin", null), resolveTelegramPlaybackFormat("application/octet-stream"))
         assertNull(telegramPlaybackMimeType("application/octet-stream", "telegram://media/1/2/3.bin"))

@@ -193,7 +193,7 @@ object TelegramCatalogSync {
                 // The old importer could leave a checkpoint after a partial/limited scan.
                 // Use an explicit completion marker so even a partially populated playlist
                 // receives one complete history backfill. Stable message IDs prevent duplicates.
-                val backfillCompleteKey = "history_backfill_complete_$chatId"
+                val backfillCompleteKey = "history_backfill_complete_v2_$chatId"
                 val backfillComplete = mediaState.getBoolean(backfillCompleteKey, false)
                 val initialBackfill = !backfillComplete
                 val scanCheckpoint = if (initialBackfill) 0L else previousCheckpoint
