@@ -597,6 +597,46 @@ object TelegramClientManager {
      * unbounded catalog discovery. It never searches the public bot directory.
      */
     @Synchronized
+    /**
+     * Seed a bounded snapshot of already-loaded dialog IDs, then fetch their Chat objects.
+     * TDLib updates remain authoritative; this snapshot makes existing persisted dialogs
+     * visible immediately even when the initial update stream arrives late.
+     */
+    private fun seedLoadedChatList(chatList: TdApi.ChatList, limit: Int, onComplete: () -> Unit) {
+        val activeClient = client ?: run { onComplete(); return }
+        activeClient.send(TdApi.GetChats(chatList, limit.coerceIn(1, 1000))) { result ->
+            if (result !is TdApi.Chats || result.chatIds.isEmpty()) { onComplete(); return@send }
+            val ids = result.chatIds.distinct()
+            val lock = Any()
+            val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+            var cursor = 0
+            var inFlight = 0
+            lateinit var pump: () -> Unit
+            pump = {
+                val batch = synchronized(lock) {
+                    buildList {
+                        while (inFlight < 12 && cursor < ids.size) {
+                            add(ids[cursor++])
+                            inFlight++
+                        }
+                    }
+                }
+                if (batch.isEmpty()) {
+                    val done = synchronized(lock) { cursor >= ids.size && inFlight == 0 }
+                    if (done && completed.compareAndSet(false, true)) onComplete()
+                } else {
+                    batch.forEach { chatId ->
+                        activeClient.send(TdApi.GetChat(chatId)) { chatResult ->
+                            if (client === activeClient && chatResult is TdApi.Chat) upsertChat(chatResult)
+                            synchronized(lock) { inFlight-- }
+                            pump()
+                        }
+                    }
+                }
+            }
+            pump()
+        }
+    }
     fun loadChats() {
         val activeClient = client ?: return
         if (chatsLoading) return
@@ -616,11 +656,15 @@ object TelegramClientManager {
 
         fun loadList(index: Int) {
             if (index >= lists.size) {
-                chatsLoading = false
-                mutableState.value = mutableState.value.copy(
-                    isLoadingChats = false,
-                    message = "Pemuatan awal dibatasi: maksimal 300 dialog utama dan 300 arsip. ${mutableState.value.chats.size} sumber ditemukan."
-                )
+                seedLoadedChatList(TdApi.ChatListMain(), (mainDialogBatchesLoaded * 100).coerceAtLeast(100)) {
+                    seedLoadedChatList(TdApi.ChatListArchive(), (archiveDialogBatchesLoaded * 100).coerceAtLeast(100)) {
+                        chatsLoading = false
+                        mutableState.value = mutableState.value.copy(
+                            isLoadingChats = false,
+                            message = "Pemuatan awal dibatasi: maksimal 300 dialog utama dan 300 arsip. ${mutableState.value.chats.size} sumber ditemukan."
+                        )
+                    }
+                }
                 return
             }
 
@@ -689,11 +733,15 @@ object TelegramClientManager {
         )
 
         fun finish() {
-            chatsLoading = false
-            mutableState.value = mutableState.value.copy(
-                isLoadingChats = false,
-                message = "Batch tambahan selesai. ${mutableState.value.chats.size} sumber ditemukan."
-            )
+            seedLoadedChatList(TdApi.ChatListMain(), (mainDialogBatchesLoaded * 100).coerceAtLeast(100)) {
+                seedLoadedChatList(TdApi.ChatListArchive(), (archiveDialogBatchesLoaded * 100).coerceAtLeast(100)) {
+                    chatsLoading = false
+                    mutableState.value = mutableState.value.copy(
+                        isLoadingChats = false,
+                        message = "Batch tambahan selesai. ${mutableState.value.chats.size} sumber ditemukan."
+                    )
+                }
+            }
         }
 
         fun loadNext(index: Int) {
