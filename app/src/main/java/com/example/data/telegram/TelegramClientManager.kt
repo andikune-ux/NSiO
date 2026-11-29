@@ -795,16 +795,32 @@ object TelegramClientManager {
             return
         }
         activeClient.send(TdApi.GetChat(chatId)) { result ->
-            if (client !== activeClient) {
+            if (client !== activeClient || result !is TdApi.Chat) {
                 onFinished(null)
                 return@send
             }
-            if (result is TdApi.Chat) {
-                upsertChat(result)
-                onFinished(mutableState.value.chats.firstOrNull { it.id == chatId })
-            } else {
-                onFinished(null)
+            val chat = result
+            val inAccountDialogs = chat.positions.any { position ->
+                position.list is TdApi.ChatListMain || position.list is TdApi.ChatListArchive
             }
+            if (inAccountDialogs) upsertChat(chat)
+            val kind = when (val type = chat.type) {
+                is TdApi.ChatTypeSupergroup -> if (type.isChannel) "Channel" else "Grup"
+                is TdApi.ChatTypeBasicGroup -> "Grup"
+                is TdApi.ChatTypePrivate -> if (chatId in verifiedBotChats) "Bot" else
+                    mutableState.value.chats.firstOrNull { it.id == chatId }?.kind ?: "Sumber"
+                else -> "Sumber"
+            }
+            val metadata = TelegramChat(
+                id = chat.id,
+                title = chat.title,
+                kind = kind,
+                unreadCount = chat.unreadCount,
+                photoFileId = chat.photo?.small?.id ?: 0,
+                isArchived = chat.positions.any { it.list is TdApi.ChatListArchive },
+                photoPath = mutableState.value.chats.firstOrNull { it.id == chatId }?.photoPath.orEmpty()
+            )
+            onFinished(metadata)
         }
     }
 
