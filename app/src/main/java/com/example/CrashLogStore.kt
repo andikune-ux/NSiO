@@ -40,7 +40,6 @@ object CrashLogStore {
     fun install(context: Context) {
         if (!installed.compareAndSet(false, true)) return
         val appContext = context.applicationContext
-        val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             val stack = StringWriter().also { writer ->
