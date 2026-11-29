@@ -247,28 +247,44 @@ fun SettingsScreen(
                 subtitle = "Satu PIN untuk membuka integrasi Telegram, playlist, Beranda, dan pemutaran media Telegram."
             ) {
                 Text(
-                    if (telegramPinConfigured) "PIN Telegram aktif. Akses akan terkunci kembali saat meninggalkan menu sumber."
-                    else "Belum ada PIN Telegram. Akses tetap terbuka sampai PIN dibuat.",
+                    if (telegramPinConfigured) "PIN aktif. Jika belum pernah diubah, gunakan PIN bawaan 1234."
+                    else "PIN nonaktif. Saat diaktifkan, PIN bawaan 1234 langsung digunakan sampai Anda menggantinya.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Text("Aktifkan perlindungan PIN", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Switch(
+                        checked = telegramPinConfigured,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                runCatching {
+                                    TelegramPinStore.setEnabled(context, true)
+                                    telegramPinConfigured = true
+                                    viewModel.lockTelegramAccess()
+                                    Toast.makeText(context, "PIN Telegram aktif. PIN bawaan: 1234", Toast.LENGTH_LONG).show()
+                                }.onFailure {
+                                    Toast.makeText(context, it.localizedMessage ?: "Gagal mengaktifkan PIN.", Toast.LENGTH_LONG).show()
+                                }
+                            } else {
+                                showDisableTelegramPinDialog = true
+                            }
+                        }
+                    )
+                }
+                if (telegramPinConfigured) {
                     Button(
                         onClick = {
                             telegramPinDraft = ""
                             telegramPinConfirmation = ""
                             showTelegramPinEditor = true
                         },
-                        modifier = Modifier.weight(1f)
-                    ) { Text(if (telegramPinConfigured) "Ubah PIN" else "Buat PIN") }
-                    if (telegramPinConfigured) {
-                        TextButton(onClick = { showDisableTelegramPinDialog = true }) {
-                            Text("Nonaktifkan", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Ubah PIN") }
                 }
             }
         }
