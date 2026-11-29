@@ -1048,7 +1048,8 @@ object TelegramClientManager {
     fun loadNewChatMedia(
         chatId: Long,
         knownNewestMessageId: Long,
-        onPage: (List<TelegramMedia>, acknowledge: () -> Unit) -> Unit,
+        resumeCursorMessageId: Long = 0L,
+        onPage: (List<TelegramMedia>, oldestMessageId: Long, acknowledge: () -> Unit) -> Unit,
         onFinished: (failure: String?, newestMessageId: Long) -> Unit
     ) {
         val activeClient = client
@@ -1099,6 +1100,8 @@ object TelegramClientManager {
                             messages
                         }
                         val media = newMessages.mapNotNull { extractMedia(chatId, it) }
+                        val reachedResumeCursor = resumeCursorMessageId > 0L &&
+                            messages.any { it.id <= resumeCursorMessageId }
                         val acknowledged = java.util.concurrent.atomic.AtomicBoolean(false)
                         val acknowledge = {
                             if (acknowledged.compareAndSet(false, true) && !completed) {
@@ -1110,7 +1113,9 @@ object TelegramClientManager {
                                 }
                             }
                         }
-                        if (media.isEmpty()) acknowledge() else onPage(media, acknowledge)
+                        // Deliver even empty-media pages so the caller can durably advance
+                        // the scan cursor across text-only messages without losing resume state.
+                        onPage(media, pageOldestId, acknowledge)
                     }
                     is TdApi.Error -> finish("Gagal membaca riwayat setelah $loadedMessages pesan: ${result.message}")
                     else -> finish("Respons riwayat Telegram tidak dikenal setelah $loadedMessages pesan.")
