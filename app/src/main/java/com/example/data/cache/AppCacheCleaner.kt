@@ -27,6 +27,7 @@ object AppCacheCleaner {
         }
         try {
             if (!DriveMediaCache.clear(app)) return@withContext false
+            if (!DriveMediaCache.clearTelegram(app)) return@withContext false
 
         val database = AppDatabase.getInstance(app)
         val importedDir = File(app.filesDir, "telegram/imported")
