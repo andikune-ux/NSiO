@@ -197,6 +197,7 @@ fun PlayerScreen(
             ?: mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36 NetStream/2.0")
     }
     val playbackPreparationMessage by viewModel.playbackPreparationMessage.collectAsState()
+    val telegramPlaybackPreparationFailed by viewModel.telegramPlaybackPreparationFailed.collectAsState()
     // Cast callbacks can outlive a playback-position update; always read the latest state.
     val latestCastPlayerState by rememberUpdatedState(playerState)
     val latestCastMedia by rememberUpdatedState(media)
@@ -2099,7 +2100,7 @@ fun PlayerScreen(
 
         // Show recovery controls for a real player error or sustained Telegram buffering.
         // A paused/stopped player alone must never trigger this overlay.
-        if (playerState.error != null || telegramBufferingTimedOut) {
+        if (playerState.error != null || telegramBufferingTimedOut || telegramPlaybackPreparationFailed) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2163,11 +2164,9 @@ fun PlayerScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            if (playerState.isFallbackAvailable) {
+                            if (playerState.isFallbackAvailable && !media.sourceType.startsWith("TELEGRAM", ignoreCase = true)) {
                                 Button(
-                                    onClick = {
-                                        viewModel.player.playFallback(media.title)
-                                    },
+                                    onClick = { viewModel.player.playFallback(media.title) },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(52.dp)
@@ -2178,11 +2177,7 @@ fun PlayerScreen(
                                     ),
                                     shape = RoundedCornerShape(16.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayCircle,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = "Putar Video Demo (bukan sumber asli)",
@@ -2194,32 +2189,17 @@ fun PlayerScreen(
                                 }
                             }
 
-                            if (media.sourceType.startsWith("TELEGRAM", ignoreCase = true)) {
-                                Button(
-                                    onClick = { viewModel.refreshTelegramSourceAndResume(media) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .liquidGlassTvFocusable(shape = RoundedCornerShape(14.dp)),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = CyanPrimary,
-                                        contentColor = Color.Black
-                                    ),
-                                    shape = RoundedCornerShape(14.dp)
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(modifier = Modifier.width(7.dp))
-                                    Text("Sinkronkan Telegram & Putar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 OutlinedButton(
                                     onClick = {
-                                        viewModel.player.retry()
+                                        if (media.sourceType.startsWith("TELEGRAM", ignoreCase = true)) {
+                                            viewModel.refreshTelegramSourceAndResume(media)
+                                        } else {
+                                            viewModel.player.retry()
+                                        }
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -2235,7 +2215,10 @@ fun PlayerScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Coba Lagi", fontSize = 12.sp)
+                                    Text(
+                                        if (media.sourceType.startsWith("TELEGRAM", ignoreCase = true)) "Pulihkan & Coba Lagi" else "Coba Lagi",
+                                        fontSize = 12.sp
+                                    )
                                 }
 
                                 OutlinedButton(
