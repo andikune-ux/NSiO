@@ -157,78 +157,24 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(
-                modifier = Modifier.fillMaxWidth().background(
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    RoundedCornerShape(18.dp)
-                ).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("Integrasi Telegram", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    "Integrasi ini melekat pada aplikasi NSiO, bukan profil. Pergantian profil tidak akan mengeluarkan akun Telegram atau menghapus sesi.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = apiId,
-                    onValueChange = { apiId = it.filter(Char::isDigit).take(20); credentialsSaved = false },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("API ID") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                OutlinedTextField(
-                    value = apiHash,
-                    onValueChange = { apiHash = it.filter { char -> char in '0'..'9' || char.lowercaseChar() in 'a'..'f' }.take(32); credentialsSaved = false },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("API Hash") },
-                    visualTransformation = PasswordVisualTransformation()
-                )
-                Text("API ID dan API Hash dienkripsi menggunakan Android Keystore dan hanya disimpan di perangkat ini.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(
-                    onClick = {
-                        runCatching {
-                            credentialStore.save(apiId.trim(), apiHash.trim())
-                            credentialsSaved = true
-                            TelegramClientManager.initialize(context, "app-global")
-                        }.onFailure { feedback = it.localizedMessage ?: "Gagal menyimpan kredensial." }
-                    },
-                    enabled = apiId.isNotBlank() && apiHash.length == 32,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Simpan API & Hubungkan") }
-                Text("Status: ${state.message}", fontSize = 11.sp, color = if (state.stage == TelegramClientManager.AuthStage.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                if (state.stage == TelegramClientManager.AuthStage.INITIALIZING || state.isAuthenticating) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(state.message, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Integrasi Telegram", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                if (resetInProgress) { CircularProgressIndicator() } else {
+                    AnimatedContent(targetState = loginStep, transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut()) }, label = "telegram_login_steps") { step ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            when (step) {
+                                0 -> { Text("Hubungkan akun Telegram"); Button(onClick = { loginStep = 1 }, enabled = resetReady, modifier = Modifier.fillMaxWidth()) { Text("Hubungkan Telegram") } }
+                                1 -> { Text("Tahap 1 · API Telegram"); OutlinedTextField(apiId, { apiId = it.filter(Char::isDigit).take(20) }, modifier = Modifier.fillMaxWidth(), label = { Text("API ID") }); OutlinedTextField(apiHash, { apiHash = it.filter { c -> c.isLetterOrDigit() }.take(32) }, modifier = Modifier.fillMaxWidth(), label = { Text("API HASH") }, visualTransformation = PasswordVisualTransformation()); Button(onClick = { runCatching { credentialStore.save(apiId.trim(), apiHash.trim()); credentialsSaved = true; TelegramClientManager.initialize(context, "app-global") }.onFailure { feedback = it.localizedMessage } }, enabled = resetReady && apiId.isNotBlank() && apiHash.length == 32, modifier = Modifier.fillMaxWidth()) { Text("Masuk") } }
+                                2 -> { Text("Tahap 2 · Nomor telepon"); OutlinedTextField(phone, { phone = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nomor + kode negara") }); Button(onClick = { runCatching { TelegramClientManager.submitPhoneNumber(phone) }.onFailure { feedback = it.localizedMessage } }, modifier = Modifier.fillMaxWidth()) { Text("Kirim kode") } }
+                                3 -> { Text("Tahap 3 · Kode login"); OutlinedTextField(code, { code = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("Kode Telegram") }); Button(onClick = { runCatching { TelegramClientManager.submitCode(code) }.onFailure { feedback = it.localizedMessage } }, modifier = Modifier.fillMaxWidth()) { Text("Verifikasi") } }
+                                4 -> { Text("Verifikasi dua langkah"); OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password 2FA") }, visualTransformation = PasswordVisualTransformation()); Button(onClick = { runCatching { TelegramClientManager.submitPassword(password) }.onFailure { feedback = it.localizedMessage } }, modifier = Modifier.fillMaxWidth()) { Text("Masuk") } }
+                                else -> { Text("Telegram terhubung"); Text(state.accountName.ifBlank { "Akun Telegram" }); TextButton(onClick = { showLogoutDialog = true }) { Text("Reset akun / Keluar") } }
+                            }
+                            if (state.stage == TelegramClientManager.AuthStage.INITIALIZING || state.isAuthenticating) Text(state.message, fontSize = 11.sp)
+                            if (feedback != null) Text(feedback!!, color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
+                        }
                     }
                 }
-                if (state.stage == TelegramClientManager.AuthStage.ERROR || state.stage == TelegramClientManager.AuthStage.NOT_CONFIGURED) {
-                    TextButton(
-                        onClick = { runCatching { TelegramClientManager.retryInitialization(context, "app-global") }.onFailure { feedback = it.localizedMessage } },
-                        enabled = credentialsSaved
-                    ) { Text("Coba hubungkan kembali") }
-                }
-                when (state.stage) {
-                    TelegramClientManager.AuthStage.WAITING_PHONE -> {
-                        OutlinedTextField(phone, { phone = it.take(18) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nomor telepon (+62…)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                        Button(onClick = { runCatching { TelegramClientManager.submitPhoneNumber(phone) }.onFailure { feedback = it.localizedMessage } }, enabled = phone.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Kirim kode Telegram") }
-                    }
-                    TelegramClientManager.AuthStage.WAITING_CODE -> {
-                        OutlinedTextField(code, { code = it.filter(Char::isDigit).take(10) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Kode verifikasi") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        Button(onClick = { runCatching { TelegramClientManager.submitCode(code) }.onFailure { feedback = it.localizedMessage } }, enabled = code.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Verifikasi kode") }
-                    }
-                    TelegramClientManager.AuthStage.WAITING_PASSWORD -> {
-                        OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Kata sandi verifikasi dua langkah") }, visualTransformation = PasswordVisualTransformation())
-                        Button(onClick = { runCatching { TelegramClientManager.submitPassword(password) }.onFailure { feedback = it.localizedMessage } }, enabled = password.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Verifikasi 2 langkah") }
-                    }
-                    else -> Unit
-                }
-                feedback?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 10.sp) }
             }
         }
 
@@ -431,11 +377,11 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
             title = { Text("Keluar dari Telegram?") },
-            text = { Text("Sesi Telegram pada perangkat ini akan diakhiri. API ID, API Hash, daftar playlist NSiO, dan data profil tetap disimpan.") },
+            text = { Text("Semua data akun dan folder Telegram, termasuk unduhan Telegram serta playlist sumber Telegram, akan dihapus. Data non-Telegram dan tata letak NSiO dipertahankan.") },
             confirmButton = {
                 TextButton(onClick = {
                     showLogoutDialog = false
-                    TelegramClientManager.logout()
+                    coroutineScope.launch { val ok = TelegramAccountReset.resetAccount(context); if (ok) { loginStep = 0; apiId = ""; apiHash = ""; phone = ""; code = ""; password = ""; credentialsSaved = false; feedback = null } else feedback = "Reset gagal karena TDLib belum tertutup dengan aman." }
                 }) { Text("Keluar", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
