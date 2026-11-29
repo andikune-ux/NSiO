@@ -2759,7 +2759,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * No chat-history scan or video download is performed here.
      */
     fun ensureTelegramMediaMetadata(item: MediaItem) {
-        if (!item.sourceType.equals("TELEGRAM", true) || !telegramMetadataRecoveryInFlight.add(item.id)) return
+        if (!item.sourceType.startsWith("TELEGRAM", true) || !telegramMetadataRecoveryInFlight.add(item.id)) return
         val initialFields = item.extraInfo.split('&').mapNotNull { part ->
             val separator = part.indexOf('=')
             if (separator <= 0) null else part.substring(0, separator) to part.substring(separator + 1)
