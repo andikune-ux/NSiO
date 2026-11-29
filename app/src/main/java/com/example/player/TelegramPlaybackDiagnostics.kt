@@ -29,6 +29,7 @@ object TelegramPlaybackDiagnostics {
     private const val MAX_ENTRIES = 80
     private const val MAX_DETAIL_CHARS = 12_000
     private const val MAX_TOTAL_CHARS = 384 * 1024
+    private val lock = Any()
     private val writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "NSiO-Telegram-Diagnostics").apply { isDaemon = true }
     }
@@ -44,25 +45,27 @@ object TelegramPlaybackDiagnostics {
         val safeDetail = sanitize(detail).take(MAX_DETAIL_CHARS)
         writer.execute {
             runCatching {
-                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val current = readArray(prefs)
-                val next = JSONArray()
-                val entry = JSONObject()
-                    .put("id", "${System.currentTimeMillis()}-${UUID.randomUUID()}")
-                    .put("timestamp", System.currentTimeMillis())
-                    .put("stage", safeStage)
-                    .put("detail", safeDetail)
-                next.put(entry)
-                var total = safeStage.length + safeDetail.length
-                for (index in 0 until current.length()) {
-                    if (next.length() >= MAX_ENTRIES || total >= MAX_TOTAL_CHARS) break
-                    val old = current.optJSONObject(index) ?: continue
-                    val oldSize = old.optString("stage").length + old.optString("detail").length
-                    if (total + oldSize > MAX_TOTAL_CHARS) break
-                    next.put(old)
-                    total += oldSize
+                synchronized(lock) {
+                    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    val current = readArray(prefs)
+                    val next = JSONArray()
+                    val entry = JSONObject()
+                        .put("id", "${System.currentTimeMillis()}-${UUID.randomUUID()}")
+                        .put("timestamp", System.currentTimeMillis())
+                        .put("stage", safeStage)
+                        .put("detail", safeDetail)
+                    next.put(entry)
+                    var total = safeStage.length + safeDetail.length
+                    for (index in 0 until current.length()) {
+                        if (next.length() >= MAX_ENTRIES || total >= MAX_TOTAL_CHARS) break
+                        val old = current.optJSONObject(index) ?: continue
+                        val oldSize = old.optString("stage").length + old.optString("detail").length
+                        if (total + oldSize > MAX_TOTAL_CHARS) break
+                        next.put(old)
+                        total += oldSize
+                    }
+                    prefs.edit().putString(KEY_ENTRIES, next.toString()).commit()
                 }
-                prefs.edit().putString(KEY_ENTRIES, next.toString()).commit()
             }
         }
     }
@@ -86,7 +89,7 @@ object TelegramPlaybackDiagnostics {
         readHistory(context).firstOrNull { it.id == id }
 
     fun delete(context: Context, id: String) {
-        synchronized(this) {
+        synchronized(lock) {
             runCatching {
                 val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 val kept = readHistory(context).filterNot { it.id == id }
