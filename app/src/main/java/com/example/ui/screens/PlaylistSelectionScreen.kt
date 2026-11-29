@@ -171,7 +171,7 @@ fun PlaylistSelectionScreen(
                 if (playlists.isEmpty()) {
                     Text("Belum ada playlist atau sumber tersimpan. Tambahkan sumber melalui Manajemen Sumber.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    playlists.filterNot { it.sourceType.startsWith("TELEGRAM", true) }.forEach { playlist ->
+                    playlists.filterNot { it.sourceType.startsWith("TELEGRAM", true) || it.sourceType.equals("SERVER", ignoreCase = true) }.forEach { playlist ->
                         val filter = "PLAYLIST:${playlist.id}"
                         val active = selectedFilter == filter
                         Row(
