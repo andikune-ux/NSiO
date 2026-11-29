@@ -585,6 +585,8 @@ object TelegramClientManager {
                 val wasClosing = clientClosing
                 val isAccountLogout = pendingAccountResetCallback != null
                 chatsLoading = false
+                // Stop accepting new downloads before draining operations owned by this
+                // TDLib client. The persistent Telegram database/session is untouched.
                 client = null
                 clientClosing = false
                 val hasCredentials = runCatching { appContext?.let { TelegramApiCredentialStore(it).load() } }.getOrNull() != null
@@ -604,6 +606,7 @@ object TelegramClientManager {
                         else -> "Sesi Telegram ditutup."
                     }
                 )
+                failOutstandingDownloadsAfterClientClosed()
                 pendingCloseCallback?.invoke()
                 pendingResetCallback?.invoke(true)
             }
@@ -1885,7 +1888,9 @@ object TelegramClientManager {
 
     private fun registerDownloadCallback(fileId: Int, callback: (String?) -> Unit): Boolean =
         synchronized(cacheCleanupLock) {
-            if (cacheCleanupInProgress) return@synchronized false
+            if (cacheCleanupInProgress || client == null || clientClosing ||
+                mutableState.value.stage != AuthStage.READY
+            ) return@synchronized false
             downloadCallbacks.computeIfAbsent(fileId) { CopyOnWriteArrayList() }.add(callback)
             true
         }
@@ -1914,15 +1919,13 @@ object TelegramClientManager {
                     return@Thread
                 }
                 activeDownloadPermits[fileId] = permit
+                // Transfer ownership to the map before any further race with the close
+                // handler. Only the thread that successfully removes this entry may release it.
+                acquired = false
                 if (!queuedFullDownloads.contains(fileId)) {
-                    activeDownloadPermits.remove(fileId, permit)
-                    permit.release()
-                    acquired = false
+                    if (activeDownloadPermits.remove(fileId, permit)) permit.release()
                     return@Thread
                 }
-                // The callback/update path now owns the permit, including if send() throws
-                // after delivering a synchronous callback.
-                acquired = false
                 activeClient.send(TdApi.DownloadFile(fileId, priority, 0L, 0L, true)) { result ->
                     when (result) {
                         is TdApi.File -> {
@@ -1962,6 +1965,21 @@ object TelegramClientManager {
             isDaemon = true
             start()
         }
+    }
+
+    /**
+     * AuthorizationStateClosed confirms that TDLib has released its client. Fail all
+     * outstanding media callbacks and release each owned semaphore exactly once;
+     * do not clear the persistent Telegram session or database.
+     */
+    private fun failOutstandingDownloadsAfterClientClosed() {
+        val fileIds = buildSet {
+            addAll(downloadCallbacks.keys)
+            addAll(queuedFullDownloads)
+            addAll(activeDownloadPermits.keys)
+        }
+        fileIds.forEach { fileId -> completeDownload(fileId, null) }
+        thumbnailDownloadsInFlight.clear()
     }
 
     private fun completeDownload(fileId: Int, path: String?) {

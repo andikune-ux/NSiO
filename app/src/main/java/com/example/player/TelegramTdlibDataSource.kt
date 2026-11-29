@@ -31,9 +31,21 @@ internal class TelegramTdlibDataSource(
     private var chunk = ByteArray(0)
     private var chunkPosition = 0
     private var chunkLength = 0
+    private val readLifecycleLock = Any()
     private var streamLeaseHeld = false
     @Volatile private var closed = true
-    @Volatile private var activeReadThread: Thread? = null
+    private var activeReadThread: Thread? = null
+
+    /** Release only after the range reader has actually left its critical section. */
+    private fun releaseStreamLeaseIfIdle() {
+        val shouldRelease = synchronized(readLifecycleLock) {
+            if (closed && streamLeaseHeld && activeReadThread == null) {
+                streamLeaseHeld = false
+                true
+            } else false
+        }
+        if (shouldRelease) endStreamLease()
+    }
 
     override fun addTransferListener(transferListener: TransferListener) = Unit
 
@@ -67,10 +79,8 @@ internal class TelegramTdlibDataSource(
             }
             return if (bytesRemaining == Long.MAX_VALUE) C.LENGTH_UNSET.toLong() else bytesRemaining
         } catch (error: Exception) {
-            if (streamLeaseHeld) {
-                streamLeaseHeld = false
-                endStreamLease()
-            }
+            closed = true
+            releaseStreamLeaseIfIdle()
             throw error
         }
     }
@@ -104,9 +114,11 @@ internal class TelegramTdlibDataSource(
             return
         }
         val readingThread = Thread.currentThread()
-        activeReadThread = readingThread
-        chunk = try {
+        synchronized(readLifecycleLock) {
             if (closed) throw IOException("Pembacaan video Telegram sudah dibatalkan.")
+            activeReadThread = readingThread
+        }
+        chunk = try {
             rangeReader(fileId, position, wanted).also {
                 if (closed || Thread.currentThread().isInterrupted) {
                     throw IOException("Pembacaan video Telegram sudah dibatalkan.")
@@ -115,7 +127,10 @@ internal class TelegramTdlibDataSource(
         } catch (error: Exception) {
             throw IOException("Gagal mengambil rentang video Telegram: fileId=$fileId, byte=$position.", error)
         } finally {
-            if (activeReadThread === readingThread) activeReadThread = null
+            synchronized(readLifecycleLock) {
+                if (activeReadThread === readingThread) activeReadThread = null
+            }
+            releaseStreamLeaseIfIdle()
         }
         if (chunk.isEmpty()) {
             if (totalLength != C.LENGTH_UNSET.toLong() && position >= totalLength) {
@@ -135,9 +150,19 @@ internal class TelegramTdlibDataSource(
     override fun close() {
         // Media3 may close from another thread while TDLib is waiting for a byte range.
         // Interrupt only this DataSource's active read; never cancel the shared TDLib file.
-        closed = true
-        activeReadThread?.interrupt()
-        activeReadThread = null
+        var releaseNow = false
+        val readingThread = synchronized(readLifecycleLock) {
+            closed = true
+            activeReadThread.also {
+                if (it == null && streamLeaseHeld) {
+                    streamLeaseHeld = false
+                    releaseNow = true
+                }
+            }
+        }
+        // Interrupt outside the lock. The lease remains held until loadNextChunk's
+        // finally block confirms that the TDLib range read has actually exited.
+        readingThread?.interrupt()
         currentUri = null
         fileId = 0
         position = 0L
@@ -146,10 +171,7 @@ internal class TelegramTdlibDataSource(
         chunk = ByteArray(0)
         chunkPosition = 0
         chunkLength = 0
-        if (streamLeaseHeld) {
-            streamLeaseHeld = false
-            endStreamLease()
-        }
+        if (releaseNow) endStreamLease()
     }
 
     internal class Factory : DataSource.Factory {

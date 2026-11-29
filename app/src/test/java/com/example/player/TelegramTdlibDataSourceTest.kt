@@ -88,17 +88,27 @@ class TelegramTdlibDataSourceTest {
     @Test
     fun closeInterruptsOnlyTheBlockedDataSourceRead() {
         val enteredRangeRead = CountDownLatch(1)
+        val interruptedRangeRead = CountDownLatch(1)
+        val allowRangeReadToExit = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>()
-        var released = 0
+        val releaseCount = java.util.concurrent.atomic.AtomicInteger(0)
         val source = TelegramTdlibDataSource(
             fileSizeProvider = { 1024L },
             rangeReader = { _, _, _ ->
                 enteredRangeRead.countDown()
-                CountDownLatch(1).await()
+                try {
+                    CountDownLatch(1).await()
+                } catch (interrupted: InterruptedException) {
+                    interruptedRangeRead.countDown()
+                    // Simulate a blocking native/TDLib bridge that takes time to unwind
+                    // after interruption. Cache cleanup must still see the lease.
+                    allowRangeReadToExit.await()
+                    throw interrupted
+                }
                 byteArrayOf(1)
             },
             beginStreamLease = { true },
-            endStreamLease = { released++ }
+            endStreamLease = { releaseCount.incrementAndGet() }
         )
         source.open(DataSpec.Builder().setUri(uri).setLength(64L).build())
         val reader = Thread {
@@ -111,10 +121,13 @@ class TelegramTdlibDataSourceTest {
         reader.start()
         assertTrue("Range reader did not start", enteredRangeRead.await(2, TimeUnit.SECONDS))
         source.close()
+        assertTrue("Range reader was not interrupted", interruptedRangeRead.await(2, TimeUnit.SECONDS))
+        assertEquals("Lease must remain active until the read exits", 0, releaseCount.get())
+        allowRangeReadToExit.countDown()
         reader.join(2_000L)
         assertTrue("Closing the DataSource must release its blocked read", !reader.isAlive)
         assertTrue("Blocked read should fail as an IOException", failure.get() is IOException)
-        assertEquals(1, released)
+        assertEquals("Lease must be released exactly once", 1, releaseCount.get())
     }
 
 }
