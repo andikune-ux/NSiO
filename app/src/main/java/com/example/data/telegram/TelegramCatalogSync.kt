@@ -147,6 +147,8 @@ object TelegramCatalogSync {
                             TelegramClientManager.deleteDownloadedFile(sourceChat.photoFileId)
                             avatarUrl = Uri.fromFile(durableAvatar).toString()
                             sourcePhotoState.edit().putInt(chatId.toString(), sourceChat.photoFileId).apply()
+                        } else if (!currentAvatarExists) {
+                            avatarUrl = ""
                         }
                     }
                     val canonicalName = sourceChat.title.trim().ifBlank { playlist.name }
