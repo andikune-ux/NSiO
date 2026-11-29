@@ -25,7 +25,9 @@ object TelegramPinStore {
     }
 
     fun clear(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().clear().commit()
+        check(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().clear().commit()) {
+            "PIN Telegram gagal dihapus dari penyimpanan lokal."
+        }
     }
 }
