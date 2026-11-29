@@ -1572,7 +1572,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val file = thumbnail?.takeIf { it.scheme == "file" }?.path?.let(::File)
                     val canonical = file?.let { runCatching { it.canonicalFile }.getOrNull() }
                     if (canonical != null && canonical.isFile &&
-                        canonical.parentFile in thumbnailDirectories &&
+                        canonical.parentFile?.let { it in thumbnailDirectories } == true &&
                         mediaDao.countReferencesOutsidePlaylist(item.thumbnailUrl, playlist.id) == 0
                     ) {
                         runCatching { canonical.delete() }
@@ -1602,7 +1602,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         File(app.filesDir, "telegram/profiles")
                     ).map { it.canonicalFile }.toSet()
                     if (canonicalAvatar != null && canonicalAvatar.isFile &&
-                        canonicalAvatar.parentFile in avatarDirectories
+                        canonicalAvatar.parentFile?.let { it in avatarDirectories } == true
                     ) runCatching { canonicalAvatar.delete() }
                 }
                 chatId?.let { id ->
