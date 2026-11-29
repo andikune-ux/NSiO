@@ -1316,9 +1316,7 @@ object TelegramClientManager {
                             else returnedMessages.filter { it.id < cursor }
                         when (telegramHistoryPageAction(
                             returnedMessageCount = returnedMessages.size,
-                            usableMessageCount = messages.size,
-                            reachedKnownBoundary = knownNewestMessageId > 0L &&
-                                messages.any { it.id <= knownNewestMessageId }
+                            usableMessageCount = messages.size
                         )) {
                             TelegramHistoryPageAction.COMPLETE -> {
                                 finish()
