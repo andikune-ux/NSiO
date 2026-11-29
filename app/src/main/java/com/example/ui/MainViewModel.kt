@@ -86,6 +86,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val resetReady = runCatching { TelegramAccountReset.resetLegacyAccountOnce(application) }.getOrDefault(false)
             if (resetReady) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    _isTelegramUnlocked.value = !TelegramPinStore.isEnabled(application)
+                }
                 val credentials = runCatching { TelegramApiCredentialStore(application).loadOrThrow() }.getOrNull()
                 if (credentials != null) TelegramClientManager.initialize(application, "app-global")
             }
