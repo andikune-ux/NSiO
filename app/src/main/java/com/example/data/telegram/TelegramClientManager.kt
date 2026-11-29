@@ -1018,16 +1018,15 @@ object TelegramClientManager {
     fun cachedMediaCandidates(chatId: Long): List<TelegramMedia> =
         loadCachedMediaCandidates(chatId)
 
-    fun cachedMediaFileIds(chatId: Long): Set<Int> {
-        val app = appContext ?: return emptySet()
+    fun cachedMediaFileIds(context: Context, chatId: Long): Set<Int> {
+        val app = context.applicationContext
         migrateLegacyCandidateCache(app, chatId)
         return runCatching { TelegramMediaCatalogStore(app).use { it.fileIds(chatId) } }.getOrDefault(emptySet())
     }
 
-    fun cachedMediaFileIdsOutside(chatId: Long): Set<Int> {
-        val app = appContext ?: return emptySet()
-        return runCatching { TelegramMediaCatalogStore(app).use { it.fileIds(chatId, outsideChat = true) } }.getOrDefault(emptySet())
-    }
+    fun cachedMediaFileIdsOutside(context: Context, chatId: Long): Set<Int> =
+        runCatching { TelegramMediaCatalogStore(context.applicationContext).use { it.fileIds(chatId, outsideChat = true) } }
+            .getOrDefault(emptySet())
 
     /** Migrate the previous bounded SharedPreferences catalog once into SQLite. */
     private fun migrateLegacyCandidateCache(context: Context, chatId: Long) {
