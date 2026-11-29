@@ -496,8 +496,18 @@ class CS3IPlayer(
                         // PlaybackException. Try another CloudStream link for any source failure.
                         val causes = generateSequence<Throwable>(error) { it.cause }.toList()
                         val httpError = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-                        val cause = httpError ?: error.cause
+                        // DataSourceException often wraps the useful TDLib/IO failure several
+                        // levels down. Keep the full chain in logcat and surface its deepest cause.
+                        val rootCause = causes.lastOrNull() ?: error
+                        val cause = httpError ?: rootCause
                         val responseCode = httpError?.responseCode
+                        Log.e(
+                            "NSiOPlayer",
+                            "Playback failure chain: " + causes.joinToString(" -> ") {
+                                "${it.javaClass.name}: ${it.message.orEmpty()}"
+                            },
+                            error
+                        )
 
                         // Retry only source/network/parser I/O failures. Decoder, DRM and
                         // renderer failures should be surfaced directly instead of cycling
@@ -545,8 +555,8 @@ class CS3IPlayer(
                             cause is HttpDataSource.HttpDataSourceException ->
                                 describeHttpPlaybackFailure(causes)
                             else -> {
-                                val detail = error.message?.takeIf { it.isNotBlank() }
-                                    ?: cause?.message?.takeIf { it.isNotBlank() }
+                                val detail = cause?.message?.takeIf { it.isNotBlank() }
+                                    ?: error.message?.takeIf { it.isNotBlank() }
                                 if (detail != null) "Format atau sumber video gagal diproses ($causeName): $detail"
                                 else "Format atau sumber video tidak dapat diproses ($causeName, ${error.errorCodeName})."
                             }

@@ -47,7 +47,8 @@ internal object DriveMediaCache {
     ): androidx.media3.datasource.DataSource = ActiveReadDataSource(dataSource)
 
     internal fun hasCachedData(cacheKey: String): Boolean = synchronized(this) {
-        val activeCache = instance ?: return@synchronized false
+        val activeCache = (if (cacheKey.startsWith("telegram:")) telegramInstance else instance)
+            ?: return@synchronized false
         runCatching { activeCache.getCachedSpans(cacheKey).isNotEmpty() }.getOrDefault(false)
     }
 
@@ -113,11 +114,16 @@ internal object DriveMediaCache {
      * Telegram byte ranges are retained only for the currently watched item.
      * The player removes the item's key when playback ends, is stopped, or is replaced.
      */
+    internal fun telegramCacheDirectory(context: Context): File =
+        File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY)
+
     fun getTelegram(context: Context): Cache = synchronized(this) {
         check(!maintenanceInProgress) { "Cache Telegram sedang dibersihkan atau direset." }
         telegramInstance ?: SimpleCache(
-            File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY),
-            androidx.media3.datasource.cache.NoOpCacheEvictor(),
+            telegramCacheDirectory(context),
+            // Telegram's dedicated cache remains in cacheDir and is user-clearable,
+            // but must never grow without a bound like the old global downloads.
+            LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES),
             StandaloneDatabaseProvider(context.applicationContext)
         ).also { telegramInstance = it }
     }

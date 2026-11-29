@@ -71,7 +71,7 @@ internal object TelegramLegacyCacheMigration {
      * were previously verified. Unplayed imports remain as the only safe copy.
      */
     fun clearPreviouslyVerifiedCopies(context: Context): Int {
-        runCatching { DriveMediaCache.get(context.applicationContext) }.onFailure {
+        runCatching { DriveMediaCache.getTelegram(context.applicationContext) }.onFailure {
             Log.w(TAG, "Cache Media3 tidak dapat dibuka untuk verifikasi migrasi Telegram", it)
             return 0
         }
