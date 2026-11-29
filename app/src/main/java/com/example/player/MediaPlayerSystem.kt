@@ -221,6 +221,18 @@ class CS3IPlayer(
     private var lastMediaCacheKey: String? = null
     private var drivePreloadJob: Job? = null
 
+    /** Delete Telegram's watched byte ranges only after Media3 releases active readers. */
+    private fun clearStoppedTelegramCache(cacheKey: String?) {
+        if (cacheKey.isNullOrBlank() || !cacheKey.startsWith("telegram:")) return
+        coroutineScope.launch(Dispatchers.IO) {
+            repeat(40) {
+                if (DriveMediaCache.removeTelegramCacheKey(cacheKey)) return@launch
+                delay(250L)
+            }
+            Log.w("NSiOPlayer", "Telegram cache cleanup deferred because Media3 still has active readers: $cacheKey")
+        }
+    }
+
     companion object {
         private val CLEARKEY_UUID: UUID = UUID.fromString("e2719d58-a985-b3c9-781a-b030af78d30e")
         const val DEFAULT_FALLBACK_URL = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
@@ -427,6 +439,9 @@ class CS3IPlayer(
                                     currentPositionMs = duration,
                                     playbackEnded = true
                                 )
+                                // The user has finished watching this item; do not retain
+                                // Telegram byte ranges as a permanent offline download.
+                                clearStoppedTelegramCache(lastMediaCacheKey)
                             }
                             Player.STATE_IDLE -> {
                                 bufferingStartedAtMs = 0L
@@ -998,6 +1013,7 @@ class CS3IPlayer(
             externalAudioUri = null
             externalAudioName = null
         }
+        val previousPlaybackCacheIdentity = lastMediaCacheKey
         lastUrl = url
         lastTitle = title
         val playbackCacheIdentity = MediaCacheIdentity.forPlayback(url, mediaCacheKey)
@@ -1005,6 +1021,9 @@ class CS3IPlayer(
         // This allows refreshed CloudStream/CDN URLs to reuse prior cached byte ranges.
         lastMediaCacheKey = playbackCacheIdentity
         activeMediaCacheKey = playbackCacheIdentity
+        if (previousPlaybackCacheIdentity != playbackCacheIdentity) {
+            clearStoppedTelegramCache(previousPlaybackCacheIdentity)
+        }
         repeatPointA = null
         repeatPointB = null
         _playerState.value = _playerState.value.copy(repeatA = null, repeatB = null)
@@ -1175,10 +1194,14 @@ class CS3IPlayer(
     }
 
     override fun stop() {
+        val stoppedCacheKey = lastMediaCacheKey
         exoPlayer?.let { player ->
             player.stop()
             player.clearMediaItems()
         }
+        clearStoppedTelegramCache(stoppedCacheKey)
+        lastMediaCacheKey = null
+        activeMediaCacheKey = null
         lastUrl = ""
         lastTitle = ""
         lastPositionMs = 0L
@@ -1484,8 +1507,10 @@ class CS3IPlayer(
 
     override fun release() {
         progressJob?.cancel()
+        val releasedCacheKey = lastMediaCacheKey
         exoPlayer?.release()
         exoPlayer = null
+        clearStoppedTelegramCache(releasedCacheKey)
     }
 }
 
