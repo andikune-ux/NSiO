@@ -8,8 +8,6 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import com.example.data.telegram.TelegramClientManager
 import java.io.IOException
-import java.io.RandomAccessFile
-import kotlin.math.min
 
 /**
  * Media3 upstream for Telegram. Each read asks TDLib for only the next byte range;
@@ -93,42 +91,20 @@ internal class TelegramTdlibDataSource : DataSource {
             chunkLength = 0
             return
         }
-        val file = try {
-            TelegramClientManager.downloadFileRangeBlocking(fileId, position, wanted)
+        chunk = try {
+            TelegramClientManager.readFileRangeBlocking(fileId, position, wanted)
         } catch (error: Exception) {
-            throw IOException("Gagal mengambil bagian video Telegram pada byte $position.", error)
+            throw IOException("Gagal mengambil rentang video Telegram: fileId=$fileId, byte=$position.", error)
         }
-        val local = file.local
-        if (local.path.isBlank()) throw IOException("TDLib belum menyediakan bagian file Telegram.")
-        val localStart = local.downloadOffset
-        val relativeOffset = position - localStart
-        val path = java.io.File(local.path)
-        val availablePrefix = if (local.isDownloadingCompleted) {
-            (path.length() - localStart).coerceAtLeast(0L)
-        } else {
-            local.downloadedPrefixSize.coerceAtLeast(0L)
-        }
-        if (relativeOffset < 0L || relativeOffset >= availablePrefix) {
+        if (chunk.isEmpty()) {
             if (totalLength != C.LENGTH_UNSET.toLong() && position >= totalLength) {
                 chunkLength = 0
                 return
             }
-            throw IOException("Bagian file Telegram belum tersedia (offset $localStart, prefix $availablePrefix).")
-        }
-        // downloadedPrefixSize describes bytes from downloadOffset; the TDLib file
-        // itself is sparse and addressed at absolute offsets. Bound reads by both.
-        val logicalAvailable = availablePrefix - relativeOffset
-        val physicalAvailable = (path.length() - position).coerceAtLeast(0L)
-        val count = min(wanted, min(logicalAvailable, physicalAvailable))
-            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        if (count <= 0) throw IOException("TDLib melaporkan rentang tersedia tetapi file lokal belum dapat dibaca.")
-        chunk = ByteArray(count)
-        RandomAccessFile(path, "r").use { input ->
-            input.seek(position)
-            input.readFully(chunk)
+            throw IOException("TDLib mengembalikan rentang kosong sebelum akhir file (fileId=$fileId, byte=$position).")
         }
         chunkPosition = 0
-        chunkLength = count
+        chunkLength = chunk.size
     }
 
     override fun getUri(): Uri? = currentUri

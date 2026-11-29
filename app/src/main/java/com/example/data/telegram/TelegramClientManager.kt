@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -75,6 +76,8 @@ object TelegramClientManager {
     private val verifiedBotChats = ConcurrentHashMap.newKeySet<Long>()
     private val sourceChatMetadata = ConcurrentHashMap<Long, TelegramChat>()
     private val latestFileUpdates = ConcurrentHashMap<Int, TdApi.File>()
+    // TDLib has one mutable local download window per file; serialize range reads.
+    private val fileRangeLocks = Array(64) { ReentrantLock() }
     private val cacheCleanupLock = Any()
     private val activeDownloadCallbacks = java.util.concurrent.atomic.AtomicInteger(0)
     private val activeMediaStreams = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1481,47 +1484,87 @@ object TelegramClientManager {
      */
     fun getFileBlocking(fileId: Int): TdApi.File = sendBlocking(TdApi.GetFile(fileId))
 
-    fun downloadFileRangeBlocking(fileId: Int, offset: Long, limit: Long): TdApi.File {
+    /**
+     * Read bytes while holding a per-file lock across TDLib request, availability
+     * wait, and local-file copy. This prevents another seek from replacing TDLib's
+     * active local range between checking metadata and reading the file.
+     */
+    fun readFileRangeBlocking(fileId: Int, offset: Long, limit: Long): ByteArray {
         if (cacheCleanupInProgress) throw java.io.IOException("Cache Telegram sedang dibersihkan.")
         require(fileId > 0 && offset >= 0L && limit > 0L) { "Rentang file Telegram tidak valid." }
-
-        // TDLib can retain a completed-file record after its disposable cache file
-        // has been evicted. Delete only that stale local record, then request the range.
-        val current = getFileBlocking(fileId)
-        val localPath = current.local.path
-        if (current.local.isDownloadingCompleted) {
-            val localFile = localPath.takeIf { it.isNotBlank() }?.let(::File)
-            val stale = localFile == null || !localFile.isFile ||
-                (current.size > 0L && localFile.length() < current.size)
-            if (stale) sendBlockingOk(TdApi.DeleteFile(fileId))
+        val rangeLock = fileRangeLocks[(fileId and Int.MAX_VALUE) % fileRangeLocks.size]
+        rangeLock.lock()
+        try {
+            if (cacheCleanupInProgress) throw java.io.IOException("Cache Telegram sedang dibersihkan.")
+            val current = getFileBlocking(fileId)
+            if (current.local.isDownloadingCompleted) {
+                val localFile = current.local.path.takeIf { it.isNotBlank() }?.let(::File)
+                val stale = localFile == null || !localFile.isFile ||
+                    (current.size > 0L && localFile.length() < current.size)
+                if (stale) sendBlockingOk(TdApi.DeleteFile(fileId))
+            }
+            latestFileUpdates.remove(fileId)
+            val requested = sendBlocking(TdApi.DownloadFile(fileId, 32, offset, limit, true))
+            val ready = awaitFileRange(fileId, offset, limit, requested)
+            return copyAvailableFileRange(ready, offset, limit)
+        } finally {
+            rangeLock.unlock()
         }
-
-        latestFileUpdates.remove(fileId)
-        val requested = sendBlocking(TdApi.DownloadFile(fileId, 32, offset, limit, true))
-        return awaitFileRange(fileId, offset, limit, requested)
     }
 
-    /**
-     * DownloadFile acknowledges the request, not necessarily the bytes. Wait for
-     * UpdateFile until the requested offset has at least some readable data.
-     * Media3 asks for the next chunk again after consuming this contiguous prefix.
-     */
+    private fun copyAvailableFileRange(file: TdApi.File, offset: Long, limit: Long): ByteArray {
+        val local = file.local
+        val path = local.path.takeIf { it.isNotBlank() }?.let(::File)
+            ?: throw java.io.IOException("TDLib belum menyediakan lokasi file Telegram.")
+        if (!path.isFile) throw java.io.IOException("File sementara Telegram tidak ditemukan.")
+        if (file.size > 0L && offset >= file.size) return ByteArray(0)
+        val relativeOffset = offset - local.downloadOffset
+        val availablePrefix = if (local.isDownloadingCompleted) {
+            maxOf(local.downloadedPrefixSize.coerceAtLeast(0L), (path.length() - local.downloadOffset).coerceAtLeast(0L))
+        } else {
+            local.downloadedPrefixSize.coerceAtLeast(0L)
+        }
+        if (relativeOffset < 0L || relativeOffset >= availablePrefix) {
+            throw java.io.IOException("Rentang Telegram belum tersedia: posisi=$offset, awal=${local.downloadOffset}, prefix=$availablePrefix.")
+        }
+        val logicalAvailable = availablePrefix - relativeOffset
+        val physicalAvailable = (path.length() - offset).coerceAtLeast(0L)
+        val count = minOf(limit, logicalAvailable, physicalAvailable, Int.MAX_VALUE.toLong()).toInt()
+        if (count <= 0) throw java.io.IOException("TDLib melaporkan rentang tersedia tetapi byte belum dapat dibaca.")
+        return try {
+            java.io.RandomAccessFile(path, "r").use { input ->
+                input.seek(offset)
+                val bytes = ByteArray(count)
+                input.readFully(bytes)
+                bytes
+            }
+        } catch (error: java.io.IOException) {
+            throw java.io.IOException("Gagal membaca rentang Telegram: fileId=${file.id}, offset=$offset, panjang=$count.", error)
+        }
+    }
+
     private fun awaitFileRange(fileId: Int, offset: Long, limit: Long, initial: TdApi.File): TdApi.File {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
         var latest = initial
         while (true) {
             latestFileUpdates[fileId]?.let { latest = it }
             val local = latest.local
-            val path = local.path.takeIf(String::isNotBlank)?.let(::File)
-            val prefixEnd = local.downloadOffset + local.downloadedPrefixSize
+            val path = local.path.takeIf { it.isNotBlank() }?.let(::File)
+            val availablePrefix = if (local.isDownloadingCompleted && path?.isFile == true) {
+                maxOf(local.downloadedPrefixSize.coerceAtLeast(0L), (path.length() - local.downloadOffset).coerceAtLeast(0L))
+            } else {
+                local.downloadedPrefixSize.coerceAtLeast(0L)
+            }
+            val prefixEnd = local.downloadOffset + availablePrefix
             val hasRequestedBytes = path?.isFile == true &&
-                offset >= local.downloadOffset &&
-                offset < prefixEnd &&
+                offset >= local.downloadOffset && offset < prefixEnd &&
                 runCatching { path.length() > offset }.getOrDefault(false)
-            if (hasRequestedBytes || local.isDownloadingCompleted) return latest
+            val confirmedEof = latest.size > 0L && offset >= latest.size &&
+                local.isDownloadingCompleted && path?.isFile == true
+            if (hasRequestedBytes || confirmedEof) return latest
             if (cacheCleanupInProgress) throw java.io.IOException("Cache Telegram sedang dibersihkan.")
             if (System.nanoTime() >= deadline) {
-                throw java.io.IOException("Telegram belum menyediakan data pada byte $offset setelah 45 detik.")
+                throw java.io.IOException("Telegram belum menyediakan rentang: fileId=$fileId, offset=$offset, limit=$limit, downloadOffset=${local.downloadOffset}, prefix=${local.downloadedPrefixSize}.")
             }
             try {
                 Thread.sleep(100L)
