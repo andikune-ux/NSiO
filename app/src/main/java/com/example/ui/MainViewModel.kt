@@ -2945,6 +2945,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .filter { it.sourceType.startsWith("TELEGRAM", true) }
                 fun SourcePlaylist.chatIdOrNull(): Long? =
                     url.trim().removePrefix("telegram://chat/").substringBefore('/').substringBefore('?').toLongOrNull()
+                // If the exact message identity is available, refresh only that message
+                // first. TDLib supplies the current fileId; the recovery routine persists it
+                // before playback is retried, avoiding stale but well-formed local file IDs.
+                if (identity != null) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        showStatus("Memeriksa ulang metadata pesan Telegram sebelum memutar…")
+                        ensureTelegramMediaMetadata(item, resumePlayback = true)
+                    }
+                    return@launch
+                }
                 val playlistById = playlists.singleOrNull { it.id == item.playlistId }
                 val identityMatches = identity?.let { message ->
                     playlists.filter { it.chatIdOrNull() == message.chatId }

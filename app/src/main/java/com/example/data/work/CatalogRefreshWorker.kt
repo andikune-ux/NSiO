@@ -175,8 +175,20 @@ class CatalogRefreshWorker(
         // Room cache is never cleared when the account or a source is unavailable.
         // Telegram login is app-global, while each NSiO profile keeps its own playlists.
         var telegramRefreshDeferred = false
-        try {
-            database.profileDao().getAllProfilesList().forEach { profile ->
+        val telegramProfiles = try {
+            database.profileDao().getAllProfilesList()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            telegramRefreshDeferred = true
+            failures++
+            emptyList()
+        }
+        // Telegram is app-global, but playlist membership is profile-scoped. Isolate
+        // each profile so one malformed playlist/database failure cannot skip later profiles.
+        for (profile in telegramProfiles) {
+            if (isStopped) return@withContext Result.retry()
+            try {
                 val hasTelegramSources = database.sourcePlaylistDao().getForProfile(profile.id)
                     .any { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) }
                 if (hasTelegramSources) {
@@ -187,12 +199,13 @@ class CatalogRefreshWorker(
                         telegramRefreshDeferred = true
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                telegramRefreshDeferred = true
+                failures++
+                // Continue with the next profile; never skip its independent refresh.
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            telegramRefreshDeferred = true
-            failures++
         }
 
         if (telegramRefreshDeferred || (failures > 0 && refreshed == 0)) Result.retry() else Result.success()
