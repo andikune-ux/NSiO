@@ -427,6 +427,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     }
                 }
                     }
+                    }
                     Button(
                         onClick = {
                             val chosen = state.chats.filter { it.id in selectedChats }
@@ -683,5 +684,4 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             }
         )
     }
-}
 }
