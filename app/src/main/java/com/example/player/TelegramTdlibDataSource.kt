@@ -32,6 +32,7 @@ internal class TelegramTdlibDataSource(
     private var chunk = ByteArray(0)
     private var chunkPosition = 0
     private var chunkLength = 0
+    private var rangeRequestCount = 0
     private val readLifecycleLock = Any()
     private var streamLeaseHeld = false
     @Volatile private var closed = true
@@ -60,6 +61,7 @@ internal class TelegramTdlibDataSource(
         try {
             currentUri = dataSpec.uri
             val uri = dataSpec.uri
+            TelegramPlaybackDiagnostics.record("Sumber dibuka", "Skema sumber=telegram; posisi awal=${dataSpec.position} byte; panjang permintaan=${dataSpec.length}")
             if (!uri.scheme.equals("telegram", ignoreCase = true) || !uri.host.equals("media", ignoreCase = true)) {
                 throw IOException("Alamat internal media Telegram tidak valid.")
             }
@@ -169,6 +171,9 @@ internal class TelegramTdlibDataSource(
                 "TDLib returned an empty non-EOF range: fileId=$fileId, byte=$position, totalLength=$totalLength"
             )
             throw IOException("TDLib mengembalikan rentang kosong sebelum akhir file (fileId=$fileId, byte=$position, totalLength=$totalLength).")
+        }
+        if (rangeRequestCount <= 3) {
+            TelegramPlaybackDiagnostics.record("Rentang TDLib diterima", "fileId=$fileId; offset=$position; byte diterima=${chunk.size}; ukuran total=$totalLength")
         }
         chunkPosition = 0
         chunkLength = chunk.size
