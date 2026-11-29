@@ -79,6 +79,7 @@ object TelegramClientManager {
     private val activeDownloadCallbacks = java.util.concurrent.atomic.AtomicInteger(0)
     private val activeMediaStreams = java.util.concurrent.atomic.AtomicInteger(0)
     private val pendingUnreferencedFileCleanup = ConcurrentHashMap.newKeySet<Int>()
+    private val unreferencedFileCleanupRetries = ConcurrentHashMap<Int, Int>()
     @Volatile private var cacheCleanupInProgress = false
     private val initializationHandler = Handler(Looper.getMainLooper())
     @Volatile private var initializationTimeout: Runnable? = null
@@ -1621,9 +1622,13 @@ object TelegramClientManager {
         fun finishOne(fileId: Int, success: Boolean, retryLater: Boolean = false) {
             if (success) {
                 pendingUnreferencedFileCleanup.remove(fileId)
+                unreferencedFileCleanupRetries.remove(fileId)
                 deleted.incrementAndGet()
             } else {
-                if (!retryLater) pendingUnreferencedFileCleanup.add(fileId)
+                if (!retryLater) {
+                    pendingUnreferencedFileCleanup.add(fileId)
+                    unreferencedFileCleanupRetries.compute(fileId) { _, count -> (count ?: 0) + 1 }
+                }
                 failed.incrementAndGet()
             }
             if (completed.incrementAndGet() == targets.size) {
@@ -1631,6 +1636,12 @@ object TelegramClientManager {
                 // from the caller's timeout/cancellation path while DeleteFile is in flight.
                 synchronized(cacheCleanupLock) { cacheCleanupInProgress = false }
                 onFinished(deleted.get(), failed.get())
+                val retryablePending = pendingUnreferencedFileCleanup.any {
+                    (unreferencedFileCleanupRetries[it] ?: 0) in 1..2
+                }
+                if (retryablePending) {
+                    initializationHandler.postDelayed({ retryPendingUnreferencedFileCleanup() }, 15_000L)
+                }
             }
         }
 
