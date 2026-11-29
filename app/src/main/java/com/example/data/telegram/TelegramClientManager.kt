@@ -78,6 +78,7 @@ object TelegramClientManager {
     @Volatile private var closeRequestInFlight: Boolean = false
     @Volatile private var closeRequestToken: Long = 0L
     @Volatile private var pendingLifecycleCloseCallback: (() -> Unit)? = null
+    @Volatile private var pendingAccountResetCallback: ((Boolean) -> Unit)? = null
 
     /**
      * TDLib may fail to emit its first authorization update on damaged runtime/session
@@ -542,6 +543,7 @@ object TelegramClientManager {
                 clientClosing = false
                 val hasCredentials = runCatching { appContext?.let { TelegramApiCredentialStore(it).load() } }.getOrNull() != null
                 val pendingCloseCallback = pendingLifecycleCloseCallback.also { pendingLifecycleCloseCallback = null }
+                val pendingResetCallback = pendingAccountResetCallback.also { pendingAccountResetCallback = null }
                 mutableState.value = mutableState.value.copy(
                     isLoadingChats = false,
                     stage = if (hasCredentials) AuthStage.ERROR else AuthStage.NOT_CONFIGURED,
@@ -553,6 +555,7 @@ object TelegramClientManager {
                     }
                 )
                 pendingCloseCallback?.invoke()
+                pendingResetCallback?.invoke(true)
             }
             else -> mutableState.value = mutableState.value.copy(stage = AuthStage.INITIALIZING, message = auth.javaClass.simpleName)
         }
@@ -1449,48 +1452,113 @@ object TelegramClientManager {
         })
     }
 
-    /** Close TDLib before any account files are removed. */
+    /**
+     * Destroy only this device's TDLib data before NSiO removes Telegram-owned files.
+     * TDLib's Destroy keeps the Telegram cloud session alive; it does not revoke other
+     * devices' sessions. AuthorizationStateClosed is the only success signal.
+     *
+     * A timeout deliberately leaves clientClosing=true. A later tap can resend Destroy
+     * to the same client instead of getting stuck behind a permanent closing flag.
+     */
     @Synchronized
     fun closeForAccountReset(onClosed: (Boolean) -> Unit) {
-        if (clientClosing) { onClosed(false); return }
         val activeClient = client
-        if (activeClient == null) { onClosed(true); return }
-        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
-        val timeout = Runnable { if (completed.compareAndSet(false, true)) onClosed(false) }
-        initializationHandler.postDelayed(timeout, 25_000L)
-        mutableState.value = mutableState.value.copy(isLoadingChats = true, message = "Mengakhiri sesi Telegram lain sebelum reset…")
-        val finishAfterTdlibClosed = {
-            initializationHandler.removeCallbacks(timeout)
-            if (completed.compareAndSet(false, true)) onClosed(true)
+        if (activeClient == null) {
+            onClosed(!clientClosing)
+            return
         }
-        // Also handle TDLib revoking this client while terminating other sessions.
-        pendingLifecycleCloseCallback = finishAfterTdlibClosed
-        // Revoke other active Telegram sessions, then log out this NSiO session.
-        activeClient.send(TdApi.TerminateAllOtherSessions()) { terminateResult ->
-            val terminateWarning = (terminateResult as? TdApi.Error)?.let {
-                "Telegram gagal mengakhiri sesi lain (${it.code}): ${it.message}. "
-            }.orEmpty()
-            pendingAccountResetNotice = terminateWarning
-            mutableState.value = mutableState.value.copy(message = terminateWarning + "Mengakhiri sesi Telegram NSiO…")
-            activeClient.send(TdApi.LogOut()) { logoutResult ->
-                val logoutWarning = (logoutResult as? TdApi.Error)?.let {
-                    "Logout cloud Telegram gagal (${it.code}): ${it.message}. Data lokal tetap akan ditutup dan direset; periksa sesi Telegram dari perangkat lain. "
-                }.orEmpty()
-                pendingAccountResetNotice = terminateWarning + logoutWarning
-                mutableState.value = mutableState.value.copy(message = pendingAccountResetNotice + "Menutup database TDLib lokal…")
+        if (closeRequestInFlight) {
+            onClosed(false)
+            return
+        }
+
+        clearInitializationTimeout()
+        if (!clientClosing) {
+            clientClosing = true
+            clientGeneration++
+        }
+        // A reset supersedes any pending "close then initialize" lifecycle callback.
+        pendingLifecycleCloseCallback = null
+        pendingAccountResetCallback = onClosed
+        closeRequestInFlight = true
+        val resetToken = ++closeRequestToken
+        val resetGeneration = clientGeneration
+
+        mutableState.value = mutableState.value.copy(
+            stage = AuthStage.INITIALIZING,
+            isLoadingChats = true,
+            message = "Menghapus sesi lokal Telegram melalui TDLib…"
+        )
+        closeTimeout?.let(initializationHandler::removeCallbacks)
+        val timeout = Runnable {
+            synchronized(this) {
+                if (resetGeneration != clientGeneration || resetToken != closeRequestToken ||
+                    !clientClosing || client !== activeClient) return@synchronized
+                closeRequestInFlight = false
+                closeTimeout = null
+                val callback = pendingAccountResetCallback.also { pendingAccountResetCallback = null }
+                mutableState.value = mutableState.value.copy(
+                    stage = AuthStage.ERROR,
+                    isLoadingChats = false,
+                    message = "TDLib belum menyelesaikan penghapusan sesi lokal. Database lama tetap ditahan. Tekan Coba Hubungkan Kembali untuk mengulangi penghapusan pada sesi yang sama."
+                )
+                callback?.invoke(false)
+            }
+        }
+        closeTimeout = timeout
+        initializationHandler.postDelayed(timeout, 25_000L)
+
+        try {
+            // Do not call LogOut() or TerminateAllOtherSessions(): reset is local-only.
+            activeClient.send(TdApi.Destroy()) { result ->
                 synchronized(this) {
-                    if (completed.get()) return@synchronized
-                    if (client !== activeClient) {
-                        initializationHandler.removeCallbacks(timeout)
-                        if (completed.compareAndSet(false, true)) onClosed(true)
-                        return@synchronized
+                    if (resetGeneration != clientGeneration || resetToken != closeRequestToken ||
+                        !clientClosing || client !== activeClient) return@synchronized
+                    when (result) {
+                        is TdApi.Ok -> {
+                            mutableState.value = mutableState.value.copy(
+                                stage = AuthStage.INITIALIZING,
+                                message = "TDLib menerima penghapusan data lokal. Menunggu konfirmasi database benar-benar ditutup…"
+                            )
+                        }
+                        is TdApi.Error -> {
+                            closeRequestInFlight = false
+                            closeTimeout?.let(initializationHandler::removeCallbacks)
+                            closeTimeout = null
+                            val callback = pendingAccountResetCallback.also { pendingAccountResetCallback = null }
+                            mutableState.value = mutableState.value.copy(
+                                stage = AuthStage.ERROR,
+                                isLoadingChats = false,
+                                message = "TDLib gagal menghapus sesi lokal (${result.code}): ${result.message}. Database tetap ditahan; tekan Coba Hubungkan Kembali untuk mencoba lagi."
+                            )
+                            callback?.invoke(false)
+                        }
+                        else -> {
+                            closeRequestInFlight = false
+                            closeTimeout?.let(initializationHandler::removeCallbacks)
+                            closeTimeout = null
+                            val callback = pendingAccountResetCallback.also { pendingAccountResetCallback = null }
+                            mutableState.value = mutableState.value.copy(
+                                stage = AuthStage.ERROR,
+                                isLoadingChats = false,
+                                message = "Respons penghapusan TDLib tidak dikenal. Data lama tetap ditahan; tekan Coba Hubungkan Kembali untuk mencoba lagi."
+                            )
+                            callback?.invoke(false)
+                        }
                     }
-                    closeClientForLifecycle(allowRecoveryOnFailure = false, onClosed = {
-                        initializationHandler.removeCallbacks(timeout)
-                        if (completed.compareAndSet(false, true)) onClosed(true)
-                    })
                 }
             }
+        } catch (error: Exception) {
+            closeRequestInFlight = false
+            closeTimeout?.let(initializationHandler::removeCallbacks)
+            closeTimeout = null
+            val callback = pendingAccountResetCallback.also { pendingAccountResetCallback = null }
+            mutableState.value = mutableState.value.copy(
+                stage = AuthStage.ERROR,
+                isLoadingChats = false,
+                message = "Gagal meminta TDLib menghapus sesi lokal: ${error.localizedMessage ?: error.javaClass.simpleName}. Data lama tetap ditahan; tekan Coba Hubungkan Kembali untuk mencoba lagi."
+            )
+            callback?.invoke(false)
         }
     }
 
