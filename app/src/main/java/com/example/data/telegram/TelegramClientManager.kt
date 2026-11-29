@@ -800,8 +800,7 @@ object TelegramClientManager {
             activeClient.send(TdApi.GetChat(chatId), { result ->
                 if (result is TdApi.Chat) {
                     upsertChat(result)
-                    val postId = path.getOrNull(2)?.toLongOrNull()
-                    if (postId != null) loadLinkedMessage(result.id, postId) else loadRecentMedia(result.id)
+                    loadRecentMedia(result.id)
                     onResolved(result.id, "Sumber private ditemukan. Akun Anda memiliki akses.")
                 } else if (result is TdApi.Error) {
                     onResolved(null, "Channel private belum dapat diakses (${result.code}). Pastikan akun sudah bergabung dan memiliki izin melihat pesan.")
@@ -817,9 +816,8 @@ object TelegramClientManager {
         activeClient.send(TdApi.SearchPublicChat(username), { result ->
             if (result is TdApi.Chat) {
                 upsertChat(result)
-                val postId = path.lastOrNull()?.toLongOrNull()
-                if (postId != null) loadLinkedMessage(result.id, postId) else loadRecentMedia(result.id)
-                onResolved(result.id, if (postId != null) "Postingan Telegram ditemukan pada ${result.title}." else "Sumber Telegram ditemukan: ${result.title}.")
+                loadRecentMedia(result.id)
+                onResolved(result.id, "Sumber Telegram ditemukan: ${result.title}.")
             } else if (result is TdApi.Error) {
                 onResolved(null, if (result.code == 400 || result.code == 404)
                     "Sumber tidak ditemukan atau tidak dapat diakses. Periksa link dan izin akun."
@@ -879,34 +877,7 @@ object TelegramClientManager {
         }
     }
 
-    fun loadLinkedMessage(chatId: Long, messageId: Long) {
-        val activeClient = client ?: return
-        mediaHistoryRequestToken++
-        mediaHistoryLoading = false
-        mediaHistoryChatId = chatId
-        mediaHistoryCursorMessageId = messageId
-        mediaHistoryExhausted = true
-        mutableState.value = mutableState.value.copy(
-            media = emptyList(), mediaChatId = chatId, hasMoreMedia = false,
-            isLoadingMedia = true, message = "Memeriksa postingan Telegram…"
-        )
-        activeClient.send(TdApi.GetMessage(chatId, messageId), { result ->
-            if (result is TdApi.Message) {
-                val media = extractMedia(chatId, result)
-                mutableState.value = mutableState.value.copy(
-                    media = listOfNotNull(media),
-                    isLoadingMedia = false,
-                    message = if (media == null) "Postingan ditemukan, tetapi tidak berisi foto/video yang didukung." else "Media dari postingan yang ditautkan."
-                )
-            } else if (result is TdApi.Error) {
-                mutableState.value = mutableState.value.copy(media = emptyList(), isLoadingMedia = false, message = "Postingan tidak dapat diakses: ${result.message}")
-            } else {
-                mutableState.value = mutableState.value.copy(media = emptyList(), isLoadingMedia = false, message = "Telegram tidak mengembalikan postingan tersebut.")
-            }
-        })
-    }
-
-    /** Start a bounded, user-driven preview of the newest media in one chat. */
+    /** Load the newest media in one configured chat for explicit user selection. */
     fun loadRecentMedia(chatId: Long) {
         mediaHistoryRequestToken++
         mediaHistoryLoading = false
@@ -918,7 +889,7 @@ object TelegramClientManager {
             mediaChatId = chatId,
             hasMoreMedia = true,
             isLoadingMedia = false,
-            message = "Menyiapkan postingan terbaru Telegram…"
+            message = "Menyiapkan media Telegram…"
         )
         loadMoreChatMedia(chatId)
     }
@@ -938,7 +909,7 @@ object TelegramClientManager {
         val requestToken = mediaHistoryRequestToken
         mutableState.value = mutableState.value.copy(
             isLoadingMedia = true,
-            message = if (mediaHistoryCursorMessageId == 0L) "Memuat postingan terbaru…" else "Memuat postingan yang lebih lama…"
+            message = if (mediaHistoryCursorMessageId == 0L) "Memuat media terbaru…" else "Memuat media yang lebih lama…"
         )
         var pagesLoaded = 0
         fun finish(message: String) {
@@ -953,7 +924,7 @@ object TelegramClientManager {
         fun loadPage() {
             if (requestToken != mediaHistoryRequestToken) return
             if (pagesLoaded >= MAX_HISTORY_PAGES_PER_REQUEST) {
-                finish("300 pesan diperiksa pada batch ini. Tekan Muat postingan lebih lama untuk melanjutkan.")
+                finish("Batch media selesai diperiksa. Tekan Muat media lainnya untuk melanjutkan.")
                 return
             }
             val cursor = mediaHistoryCursorMessageId
@@ -982,9 +953,9 @@ object TelegramClientManager {
                             mutableState.value = mutableState.value.copy(media = merged)
                         }
                         if (mediaHistoryExhausted) {
-                            finish("Seluruh postingan yang dapat diakses sudah diperiksa.")
+                            finish("Seluruh media yang dapat diakses sudah diperiksa.")
                         } else if (pagesLoaded >= MAX_HISTORY_PAGES_PER_REQUEST) {
-                            finish("Batch selesai. Tekan Muat postingan lebih lama untuk melihat postingan berikutnya.")
+                            finish("Batch selesai. Tekan Muat media lainnya untuk melanjutkan.")
                         } else {
                             loadPage()
                         }
