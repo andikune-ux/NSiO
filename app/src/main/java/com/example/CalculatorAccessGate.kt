@@ -392,6 +392,7 @@ object SecretCodeRegistry {
         Entry("202", "Pengaturan notifikasi", "Membuka pengaturan notifikasi NSiO"),
         Entry("333", "Informasi sistem", "Menampilkan informasi perangkat dan Android"),
         Entry("444", "Diagnostik media player", "Menampilkan status engine, playback, buffering, durasi, posisi, dan error"),
+        Entry("445", "Riwayat Diagnostik Telegram", "Membuka riwayat otomatis proses pemulihan, pembacaan TDLib, dan kegagalan pemutaran Telegram"),
         Entry("456", "Refresh sumber", "Memulai penyegaran sumber playlist"),
         Entry("555", "Informasi jaringan", "Menampilkan status konektivitas"),
         Entry("666", "Informasi izin", "Memeriksa status izin yang dideklarasikan aplikasi"),
