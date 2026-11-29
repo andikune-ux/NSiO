@@ -65,7 +65,7 @@ internal class TelegramMediaCatalogStore(context: Context) :
             mediaItems.forEach { media ->
                 val captionTitle = media.caption.lineSequence().firstOrNull()?.trim()
                     ?.takeIf { it.isNotBlank() }?.take(120)
-                val title = if (!media.isPhoto && captionTitle == null) {
+                val generatedTitle = if (!media.isPhoto && captionTitle == null) {
                     val existingNumber = db.rawQuery(
                         "SELECT number FROM media_title_numbers WHERE chat_id = ? AND message_id = ?",
                         arrayOf(chatId.toString(), media.messageId.toString())
@@ -87,6 +87,20 @@ internal class TelegramMediaCatalogStore(context: Context) :
                     }
                     "${sourceTitle.ifBlank { "Telegram" }} $number"
                 } else captionTitle ?: media.title
+                val existingTitle = db.rawQuery(
+                    "SELECT title FROM media_candidates WHERE chat_id = ? AND message_id = ?",
+                    arrayOf(chatId.toString(), media.messageId.toString())
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else "" }
+                val existingTitleIsGeneric = existingTitle.isBlank() ||
+                    existingTitle.equals("Video Telegram", true) ||
+                    existingTitle.equals("Foto Telegram", true) ||
+                    existingTitle.substringAfterLast('.').lowercase() in setOf("mp4", "mkv", "webm", "mov", "avi", "m4v")
+                val title = when {
+                    !captionTitle.isNullOrBlank() -> captionTitle
+                    !existingTitleIsGeneric -> existingTitle
+                    generatedTitle.isNotBlank() -> generatedTitle
+                    else -> media.title
+                }
                 val values = ContentValues().apply {
                     put("chat_id", chatId)
                     put("message_id", media.messageId)
