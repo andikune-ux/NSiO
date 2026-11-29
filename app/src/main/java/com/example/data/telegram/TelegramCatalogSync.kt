@@ -185,7 +185,7 @@ object TelegramCatalogSync {
                 }
 
                 val existing = database.mediaDao().getPlaylistItems(playlist.id).associateBy { it.id }.toMutableMap()
-                val pages = Channel<Triple<List<TelegramClientManager.TelegramMedia>, Long, () -> Unit>>(capacity = 1)
+                val pages = Channel<Triple<List<TelegramClientManager.TelegramMedia>, Long, (String?) -> Unit>>(capacity = 1)
                 val scanFinished = CompletableDeferred<Pair<String?, Long>>()
                 val mediaState = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                 // Checkpoints belong to a playlist, not only to a Telegram chat.
@@ -204,7 +204,9 @@ object TelegramCatalogSync {
                     chatId,
                     scanCheckpoint,
                     { page, oldestMessageId, acknowledge ->
-                        if (pages.trySend(Triple(page, oldestMessageId, acknowledge)).isFailure) acknowledge()
+                        if (pages.trySend(Triple(page, oldestMessageId, acknowledge)).isFailure) {
+                            acknowledge("Antrean penyimpanan halaman Telegram tidak dapat menerima data.")
+                        }
                     },
                     { failure, newestMessageId ->
                         scanFinished.complete(failure to newestMessageId)
@@ -363,6 +365,7 @@ object TelegramCatalogSync {
 
                 try {
                     for ((page, oldestMessageId, acknowledge) in pages) {
+                        var pagePersistenceFailure: String? = null
                         try {
                             // Candidate metadata is durable and remains separate from playlist membership.
                             TelegramClientManager.cacheDiscoveredMedia(chatId, page)
@@ -464,6 +467,9 @@ object TelegramCatalogSync {
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
+                                    if (pagePersistenceFailure == null) {
+                                        pagePersistenceFailure = "Pesan ${media.messageId}: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                                    }
                                     Log.w(TAG, "Gagal mengimpor/memperbaiki pesan ${media.messageId} dari chat $chatId", error)
                                 }
                             }
@@ -480,8 +486,15 @@ object TelegramCatalogSync {
                                 playlist.id,
                                 database.mediaDao().countForPlaylist(playlist.id)
                             )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            if (pagePersistenceFailure == null) {
+                                pagePersistenceFailure = error.localizedMessage ?: error.javaClass.simpleName
+                            }
+                            throw error
                         } finally {
-                            acknowledge()
+                            acknowledge(pagePersistenceFailure)
                         }
                     }
                     val (scanFailure, newestMessageId) = scanFinished.await()
