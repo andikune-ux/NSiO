@@ -27,8 +27,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -89,7 +93,11 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinConfirmation by remember { mutableStateOf("") }
-    var previewChatId by remember { mutableStateOf<Long?>(null) }
+    var mediaPickerChatId by remember { mutableStateOf<Long?>(null) }
+    var selectedMediaIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingDeletePlaylist by remember { mutableStateOf<com.example.data.model.SourcePlaylist?>(null) }
+    val refreshingTelegramIds by viewModel.refreshingTelegramPlaylistIds.collectAsState()
+    val refreshingAllTelegram by viewModel.isRefreshingAllTelegramSources.collectAsState()
 
     LaunchedEffect(state.message) {
         if (state.message.startsWith("Memuat daftar") ||
@@ -357,63 +365,87 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                         Text(if (chat.id in selectedChats) "Dipilih" else "Pilih", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                         TextButton(
                             onClick = {
-                                previewChatId = chat.id
+                                mediaPickerChatId = chat.id
+                                selectedMediaIds = emptySet()
                                 TelegramClientManager.loadRecentMedia(chat.id)
                             },
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                        ) { Text("Pratinjau", fontSize = 10.sp) }
+                        ) { Text("Pilih media", fontSize = 10.sp) }
                     }
                 }
             }
-            if (previewChatId != null && state.mediaChatId == previewChatId) {
-                item(key = "telegram-media-preview") {
+            if (mediaPickerChatId != null && state.mediaChatId == mediaPickerChatId) {
+                item(key = "telegram-media-picker") {
                     Column(
                         modifier = Modifier.fillMaxWidth().background(
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f), RoundedCornerShape(14.dp)
                         ).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            "Pratinjau postingan • ${state.media.size} media",
+                            "Pilih foto & video • ${state.media.size} ditemukan",
                             fontSize = 12.sp, fontWeight = FontWeight.Bold
                         )
-                        Text(state.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        state.media.take(30).asReversed().forEach { media ->
+                        Text("Tandai media yang ingin dimasukkan ke playlist sumber ini. Isi percakapan dan postingan teks tidak ditampilkan.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                val allIds = state.media.map { it.messageId }.toSet()
+                                selectedMediaIds = if (selectedMediaIds.containsAll(allIds)) emptySet() else allIds
+                            }) { Text(if (state.media.isNotEmpty() && selectedMediaIds.containsAll(state.media.map { it.messageId })) "Batal pilih semua" else "Pilih semua") }
+                            Text("${selectedMediaIds.size} dipilih", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                        state.media.forEach { media ->
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
+                                    .clickable {
+                                        selectedMediaIds = if (media.messageId in selectedMediaIds) selectedMediaIds - media.messageId else selectedMediaIds + media.messageId
+                                    }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    media.caption.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }
-                                        ?: media.title,
-                                    modifier = Modifier.weight(1f),
-                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface
-                                )
-                                TextButton(
-                                    onClick = {
-                                        val sourceName = state.chats.firstOrNull { it.id == media.chatId }?.title
-                                            ?: "Telegram ${media.chatId}"
-                                        viewModel.addTelegramMediaToPlaylist(
-                                            media,
-                                            "telegram://chat/${media.chatId}",
-                                            sourceName
-                                        )
+                                Checkbox(
+                                    checked = media.messageId in selectedMediaIds,
+                                    onCheckedChange = { checked ->
+                                        selectedMediaIds = if (checked) selectedMediaIds + media.messageId else selectedMediaIds - media.messageId
                                     }
-                                ) { Text("Simpan", fontSize = 10.sp) }
+                                )
+                                androidx.compose.material3.Icon(
+                                    imageVector = Icons.Default.Language,
+                                    contentDescription = if (media.isPhoto) "Foto" else "Video",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                                    Text(if (media.isPhoto) "Foto Telegram" else "Video Telegram", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(media.title.ifBlank { "Media ${media.messageId}" }, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                                Text(if (media.isPhoto) "FOTO" else "VIDEO", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         if (state.isLoadingMedia) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Text("Memuat riwayat…", fontSize = 10.sp)
+                                Text(state.message, fontSize = 10.sp)
                             }
                         }
+                        Button(
+                            onClick = {
+                                val selected = state.media.filter { it.messageId in selectedMediaIds }
+                                val source = state.chats.firstOrNull { it.id == mediaPickerChatId }
+                                viewModel.addTelegramMediaBatchToPlaylist(
+                                    selected,
+                                    "telegram://chat/${mediaPickerChatId}",
+                                    source?.title ?: "Telegram ${mediaPickerChatId}"
+                                ) { _, _ -> selectedMediaIds = emptySet() }
+                            },
+                            enabled = selectedMediaIds.isNotEmpty() && !state.isLoadingMedia,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Tambahkan ${selectedMediaIds.size} media ke playlist") }
                         if (state.hasMoreMedia) {
                             TextButton(
-                                onClick = { TelegramClientManager.loadMoreChatMedia(previewChatId!!) },
+                                onClick = { TelegramClientManager.loadMoreChatMedia(mediaPickerChatId!!) },
                                 enabled = !state.isLoadingMedia
-                            ) { Text("Muat postingan lebih lama") }
+                            ) { Text("Muat media lainnya") }
                         }
                     }
                 }
@@ -434,21 +466,57 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
 
         item {
             Spacer(Modifier.height(4.dp))
-            Text("Playlist Telegram tersimpan (${telegramPlaylists.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Playlist Telegram tersimpan (${telegramPlaylists.size})", modifier = Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { viewModel.refreshAllTelegramPlaylists() }, enabled = !refreshingAllTelegram) {
+                    if (refreshingAllTelegram) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    else androidx.compose.material3.Icon(Icons.Default.Refresh, contentDescription = "Refresh semua sumber")
+                    Text("Refresh semua", fontSize = 10.sp)
+                }
+            }
         }
         items(telegramPlaylists, key = { it.id }) { playlist ->
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth().background(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(12.dp)
-                ).padding(12.dp)
+                ).padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(playlist.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("${playlist.itemCount} media", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (playlist.thumbnailUrl.isNotBlank()) {
+                    AsyncImage(model = playlist.thumbnailUrl, contentDescription = "Avatar ${playlist.name}", modifier = Modifier.size(38.dp).clip(RoundedCornerShape(50)))
+                } else {
+                    androidx.compose.material3.Icon(Icons.Default.Language, contentDescription = "Sumber Telegram", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                }
+                Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(playlist.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("${playlist.itemCount} media • ${playlist.sourceType.removePrefix("TELEGRAM_").lowercase().replaceFirstChar { it.uppercase() }}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = { viewModel.refreshTelegramPlaylist(playlist.id) }, enabled = playlist.id !in refreshingTelegramIds && !refreshingAllTelegram) {
+                    if (playlist.id in refreshingTelegramIds) CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+                    else androidx.compose.material3.Icon(Icons.Default.Refresh, contentDescription = "Refresh ${playlist.name}")
+                }
+                IconButton(onClick = { pendingDeletePlaylist = playlist }) {
+                    androidx.compose.material3.Icon(Icons.Default.Delete, contentDescription = "Hapus ${playlist.name}", tint = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
     }
 
+    pendingDeletePlaylist?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePlaylist = null },
+            title = { Text("Hapus sumber Telegram?") },
+            text = { Text("Sumber '${playlist.name}' dan semua media Telegram yang tersimpan di playlist ini akan dihapus dari NSiO. Grup/channel Telegram di server tidak akan dihapus.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeletePlaylist = null
+                    viewModel.deleteSourcePlaylist(playlist)
+                }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeletePlaylist = null }) { Text("Batal") } }
+        )
+    }
     if (showPinSetupDialog) {
         AlertDialog(
             onDismissRequest = { showPinSetupDialog = false },
