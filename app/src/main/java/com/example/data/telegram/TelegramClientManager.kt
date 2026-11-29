@@ -1453,12 +1453,12 @@ object TelegramClientManager {
     }
 
     /**
-     * Destroy only this device's TDLib data before NSiO removes Telegram-owned files.
-     * TDLib's Destroy keeps the Telegram cloud session alive; it does not revoke other
-     * devices' sessions. AuthorizationStateClosed is the only success signal.
+     * Log out only the current NSiO TDLib session before local Telegram cleanup.
+     * TdApi.LogOut ends this device's Telegram session; sessions on other devices remain active.
+     * AuthorizationStateClosed is the only success signal before local files are removed.
      *
-     * A timeout deliberately leaves clientClosing=true. A later tap can resend Destroy
-     * to the same client instead of getting stuck behind a permanent closing flag.
+     * A timeout deliberately leaves clientClosing=true. A later tap can retry the logout
+     * on the same client instead of starting a second TDLib database owner.
      */
     @Synchronized
     fun closeForAccountReset(onClosed: (Boolean) -> Unit) {
@@ -1487,7 +1487,7 @@ object TelegramClientManager {
         mutableState.value = mutableState.value.copy(
             stage = AuthStage.INITIALIZING,
             isLoadingChats = true,
-            message = "Menghapus sesi lokal Telegram melalui TDLib…"
+            message = "Mengakhiri sesi Telegram NSiO melalui server…"
         )
         closeTimeout?.let(initializationHandler::removeCallbacks)
         val timeout = Runnable {
@@ -1500,7 +1500,7 @@ object TelegramClientManager {
                 mutableState.value = mutableState.value.copy(
                     stage = AuthStage.ERROR,
                     isLoadingChats = false,
-                    message = "TDLib belum menyelesaikan penghapusan sesi lokal. Database lama tetap ditahan. Tekan Coba Hubungkan Kembali untuk mengulangi penghapusan pada sesi yang sama."
+                    message = "Telegram belum mengonfirmasi logout sesi NSiO. Data lokal tetap dipertahankan; periksa koneksi lalu coba lagi."
                 )
                 callback?.invoke(false)
             }
@@ -1509,8 +1509,8 @@ object TelegramClientManager {
         initializationHandler.postDelayed(timeout, 25_000L)
 
         try {
-            // Do not call LogOut() or TerminateAllOtherSessions(): reset is local-only.
-            activeClient.send(TdApi.Destroy()) { result ->
+            // End only the current NSiO session. Other Telegram devices remain logged in.
+            activeClient.send(TdApi.LogOut()) { result ->
                 synchronized(this) {
                     if (resetGeneration != clientGeneration || resetToken != closeRequestToken ||
                         !clientClosing || client !== activeClient) return@synchronized
@@ -1518,7 +1518,7 @@ object TelegramClientManager {
                         is TdApi.Ok -> {
                             mutableState.value = mutableState.value.copy(
                                 stage = AuthStage.INITIALIZING,
-                                message = "TDLib menerima penghapusan data lokal. Menunggu konfirmasi database benar-benar ditutup…"
+                                message = "Server menerima logout sesi NSiO. Menunggu TDLib mengonfirmasi database ditutup…"
                             )
                         }
                         is TdApi.Error -> {
@@ -1529,7 +1529,7 @@ object TelegramClientManager {
                             mutableState.value = mutableState.value.copy(
                                 stage = AuthStage.ERROR,
                                 isLoadingChats = false,
-                                message = "TDLib gagal menghapus sesi lokal (${result.code}): ${result.message}. Database tetap ditahan; tekan Coba Hubungkan Kembali untuk mencoba lagi."
+                                message = "Logout Telegram gagal (${result.code}): ${result.message}. Data lokal tetap dipertahankan; coba lagi setelah koneksi pulih."
                             )
                             callback?.invoke(false)
                         }
@@ -1541,7 +1541,7 @@ object TelegramClientManager {
                             mutableState.value = mutableState.value.copy(
                                 stage = AuthStage.ERROR,
                                 isLoadingChats = false,
-                                message = "Respons penghapusan TDLib tidak dikenal. Data lama tetap ditahan; tekan Coba Hubungkan Kembali untuk mencoba lagi."
+                                message = "Respons logout Telegram tidak dikenal. Data lokal tetap dipertahankan."
                             )
                             callback?.invoke(false)
                         }
@@ -1556,7 +1556,7 @@ object TelegramClientManager {
             mutableState.value = mutableState.value.copy(
                 stage = AuthStage.ERROR,
                 isLoadingChats = false,
-                message = "Gagal meminta TDLib menghapus sesi lokal: ${error.localizedMessage ?: error.javaClass.simpleName}. Data lama tetap ditahan; tekan Coba Hubungkan Kembali untuk mencoba lagi."
+                message = "Gagal mengirim permintaan logout Telegram: ${error.localizedMessage ?: error.javaClass.simpleName}. Data lokal tetap dipertahankan."
             )
             callback?.invoke(false)
         }
