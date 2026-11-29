@@ -1259,14 +1259,14 @@ object TelegramClientManager {
     /**
      * Incremental source refresh. The saved newest message ID is the overlap boundary:
      * only messages newer than that boundary are emitted. On the first refresh we
-     * establish a recent-message baseline (one page) instead of walking years of history.
-     * The caller persists the returned newest ID only after every emitted page is committed.
+     * scan the complete accessible history on first import. The caller persists the returned
+     * newest ID only after every emitted page is committed; later refreshes remain incremental.
      */
     /**
      * Incremental media-only refresh. Search is filtered by Telegram itself, and the
-     * stored newest message ID is used as the overlap boundary. On first setup only the
-     * latest result page establishes a baseline; later refreshes walk newer media pages
-     * until that boundary is reached. A short page never means total exhaustion.
+     * stored newest message ID is used as the overlap boundary. On first setup all accessible
+     * media pages are scanned; later refreshes stop at the known boundary. A short page never
+     * means total exhaustion.
      */
     fun loadNewChatMedia(
         chatId: Long,
@@ -1336,7 +1336,6 @@ object TelegramClientManager {
                             if (acknowledged.compareAndSet(false, true) && !completed) {
                                 cursorMessageId = pageOldestId
                                 when {
-                                    knownNewestMessageId == 0L -> finish()
                                     reachedBoundary -> finish()
                                     else -> loadPage()
                                 }
