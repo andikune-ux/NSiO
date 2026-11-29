@@ -45,6 +45,31 @@ class MediaRefreshPolicyTest {
     }
 
     @Test
+    fun playlistRefreshPreservesConfirmedTelegramUnavailableState() {
+        val previous = MediaItem(
+            id = "telegram-row",
+            profileId = "profile-a",
+            title = "Video Telegram",
+            url = "telegram://media/123/456/789.mp4",
+            sourceType = "TELEGRAM",
+            playlistId = "telegram-source",
+            availabilityStatus = "UNAVAILABLE"
+        )
+        val refreshed = previous.copy(
+            title = "Recovered title",
+            availabilityStatus = "AVAILABLE"
+        )
+
+        val result = MediaRefreshPolicy.mergePlaylist(
+            existing = listOf(previous),
+            incoming = listOf(refreshed)
+        ).single()
+
+        assertEquals("telegram-row", result.id)
+        assertEquals("UNAVAILABLE", result.availabilityStatus)
+    }
+
+    @Test
     fun cloudStreamIdentityIsDifferentAcrossProfiles() {
         val first = MediaRefreshPolicy.cloudStreamId("profile-a", "plugin", "provider", "https://example.com/title")
         val second = MediaRefreshPolicy.cloudStreamId("profile-b", "plugin", "provider", "https://example.com/title")
