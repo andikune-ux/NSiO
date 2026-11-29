@@ -78,6 +78,7 @@ object TelegramClientManager {
     private val cacheCleanupLock = Any()
     private val activeDownloadCallbacks = java.util.concurrent.atomic.AtomicInteger(0)
     private val activeMediaStreams = java.util.concurrent.atomic.AtomicInteger(0)
+    private val pendingUnreferencedFileCleanup = ConcurrentHashMap.newKeySet<Int>()
     @Volatile private var cacheCleanupInProgress = false
     private val initializationHandler = Handler(Looper.getMainLooper())
     @Volatile private var initializationTimeout: Runnable? = null
@@ -258,6 +259,7 @@ object TelegramClientManager {
         synchronized(cacheCleanupLock) {
             if (activeMediaStreams.get() > 0) activeMediaStreams.decrementAndGet()
         }
+        retryPendingUnreferencedFileCleanup()
     }
 
     fun beginCacheCleanup(): Boolean = synchronized(cacheCleanupLock) {
@@ -272,6 +274,18 @@ object TelegramClientManager {
 
     fun endCacheCleanup() {
         synchronized(cacheCleanupLock) { cacheCleanupInProgress = false }
+        retryPendingUnreferencedFileCleanup()
+    }
+
+    private fun retryPendingUnreferencedFileCleanup() {
+        val pending = synchronized(cacheCleanupLock) {
+            if (cacheCleanupInProgress || downloadCallbacks.isNotEmpty() ||
+                activeDownloadCallbacks.get() > 0 || activeMediaStreams.get() > 0
+            ) emptySet() else pendingUnreferencedFileCleanup.toSet()
+        }
+        if (pending.isNotEmpty()) {
+            deleteUnreferencedDownloadedFiles(pending) { _, _ -> }
+        }
     }
 
     /** Telegram is an application-level integration, never owned by an NSiO profile. */
@@ -1597,56 +1611,78 @@ object TelegramClientManager {
         }
     }
 
-    /** Delete only TDLib local cache records that are no longer referenced by any saved source. */
+    /** Delete only unreferenced TDLib files, while holding the same lease used by playback. */
     fun deleteUnreferencedDownloadedFiles(fileIds: Set<Int>, onFinished: (Int, Int) -> Unit) {
         val targets = fileIds.filter { it > 0 }.distinct()
         if (targets.isEmpty()) {
             onFinished(0, 0)
             return
         }
+        pendingUnreferencedFileCleanup.addAll(targets)
         val activeClient = client
         if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
             onFinished(0, targets.size)
             return
         }
+        if (!beginCacheCleanup()) {
+            // A stream or download still owns the file. Keep it queued; the matching
+            // lease-release/download-completion callback will retry without interrupting it.
+            onFinished(0, targets.size)
+            return
+        }
+
         val completed = java.util.concurrent.atomic.AtomicInteger(0)
         val deleted = java.util.concurrent.atomic.AtomicInteger(0)
         val failed = java.util.concurrent.atomic.AtomicInteger(0)
-        fun finishOne(success: Boolean) {
-            if (success) deleted.incrementAndGet() else failed.incrementAndGet()
+        fun finishOne(fileId: Int, success: Boolean, retryLater: Boolean = false) {
+            if (success) {
+                pendingUnreferencedFileCleanup.remove(fileId)
+                deleted.incrementAndGet()
+            } else {
+                if (!retryLater) pendingUnreferencedFileCleanup.add(fileId)
+                failed.incrementAndGet()
+            }
             if (completed.incrementAndGet() == targets.size) {
+                // Release only after every TDLib callback has returned. Never release
+                // from the caller's timeout/cancellation path while DeleteFile is in flight.
+                synchronized(cacheCleanupLock) { cacheCleanupInProgress = false }
                 onFinished(deleted.get(), failed.get())
             }
         }
+
         targets.forEach { fileId ->
             runCatching {
                 activeClient.send(TdApi.GetFile(fileId)) { fileResult ->
                     when (fileResult) {
                         is TdApi.File -> {
-                            val localPath = fileResult.local.path
-                            val localFile = localPath.takeIf { it.isNotBlank() }?.let(::File)
-                            val hasLocalPayload = localFile?.isFile == true || fileResult.local.isDownloadingActive
-                            if (!hasLocalPayload) {
-                                finishOne(true)
+                            if (fileResult.local.isDownloadingActive) {
+                                // TDLib is actively writing this file. Do not issue DeleteFile.
+                                finishOne(fileId, false, retryLater = true)
                             } else {
-                                runCatching {
-                                    activeClient.send(TdApi.DeleteFile(fileId)) { deleteResult ->
-                                        if (deleteResult is TdApi.Error) {
-                                            android.util.Log.w("NSiO.Telegram", "TDLib source cache cleanup failed for $fileId: ${deleteResult.message}")
+                                val localPath = fileResult.local.path
+                                val localFile = localPath.takeIf { it.isNotBlank() }?.let(::File)
+                                if (localFile?.isFile != true) {
+                                    finishOne(fileId, true)
+                                } else {
+                                    runCatching {
+                                        activeClient.send(TdApi.DeleteFile(fileId)) { deleteResult ->
+                                            if (deleteResult is TdApi.Error) {
+                                                android.util.Log.w("NSiO.Telegram", "TDLib source cache cleanup failed for $fileId: ${deleteResult.message}")
+                                            }
+                                            finishOne(fileId, deleteResult is TdApi.Ok)
                                         }
-                                        finishOne(deleteResult is TdApi.Ok)
-                                    }
-                                }.onFailure { finishOne(false) }
+                                    }.onFailure { finishOne(fileId, false) }
+                                }
                             }
                         }
                         is TdApi.Error -> {
                             // An unknown/evicted TDLib file has no local payload left to remove.
-                            finishOne(fileResult.code == 400 || fileResult.code == 404)
+                            finishOne(fileId, fileResult.code == 400 || fileResult.code == 404)
                         }
-                        else -> finishOne(false)
+                        else -> finishOne(fileId, false)
                     }
                 }
-            }.onFailure { finishOne(false) }
+            }.onFailure { finishOne(fileId, false) }
         }
     }
 
@@ -1765,6 +1801,7 @@ object TelegramClientManager {
                 activeDownloadCallbacks.decrementAndGet()
             }
         }
+        retryPendingUnreferencedFileCleanup()
     }
 
     private fun send(function: TdApi.Function<*>) {
