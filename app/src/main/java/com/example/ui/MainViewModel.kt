@@ -1252,17 +1252,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     profileId,
                     onlyPlaylistId
                 )
+                val telegramPlaylists = sourcePlaylistDao.getForProfile(profileId)
+                    .filter { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) }
+                val affectedPlaylists = if (onlyPlaylistId == null) telegramPlaylists
+                    else telegramPlaylists.filter { it.id == onlyPlaylistId }
+                // Reconcile the displayed playlist counts from the persisted rows after sync.
+                // The catalog sync already inserts new posts; this makes the UI count authoritative.
+                val totalMedia = affectedPlaylists.sumOf { playlist ->
+                    val persistedCount = mediaDao.countForPlaylist(playlist.id)
+                    sourcePlaylistDao.updateCount(playlist.id, persistedCount)
+                    persistedCount
+                }
                 if (added > 0 && authManager.currentUser != null) {
                     runCatching { syncToCloud() }
                 }
                 if (announceResult) {
                     val target = if (onlyPlaylistId == null) "semua sumber Telegram" else
-                        sourcePlaylistDao.getForProfile(profileId).firstOrNull { it.id == onlyPlaylistId }?.name ?: "sumber Telegram"
-                    showStatus(if (added > 0) {
-                        "$target diperbarui: $added media baru ditemukan. Media belum otomatis masuk playlist; pilih melalui tombol Pilih media."
-                    } else {
-                        "$target sudah diperiksa. Tidak ada media baru sejak checkpoint terakhir."
-                    })
+                        affectedPlaylists.firstOrNull()?.name ?: "sumber Telegram"
+                    showStatus(TelegramCatalogSync.formatRefreshSummary(target, added, totalMedia))
                 }
             } catch (error: Exception) {
                 Log.w("NSiO.TelegramSync", "Telegram refresh failed", error)
