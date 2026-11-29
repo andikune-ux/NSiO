@@ -512,7 +512,6 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
     val currentlyPlaying by viewModel.currentlyPlaying.collectAsState()
     val activeProfile by viewModel.activeProfile.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
-    var crashLog by remember { mutableStateOf(CrashLogStore.read(context)) }
     var currentNav by rememberSaveable { mutableStateOf(NavDestination.HOME) }
     var showMultiview by rememberSaveable { mutableStateOf(false) }
     var showTikTod by rememberSaveable { mutableStateOf(false) }
@@ -572,21 +571,6 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
                         }
                     }
                 }
-            }
-            if (crashLog != null) {
-                val log = crashLog!!
-                AlertDialog(
-                    onDismissRequest = { crashLog = null },
-                    title = { Text("Aplikasi mengalami crash") },
-                    text = { Text(text = log, modifier = Modifier.verticalScroll(rememberScrollState()), maxLines = 18) },
-                    confirmButton = {
-                        Button(onClick = {
-                            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("NSiO crash log", log))
-                            CrashLogStore.clear(context); crashLog = null
-                        }) { Text("Salin Log") }
-                    },
-                    dismissButton = { Button(onClick = { CrashLogStore.clear(context); crashLog = null }) { Text("Hapus") } }
-                )
             }
         }
     }
