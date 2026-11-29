@@ -1671,11 +1671,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         removedFileIds.removeAll(retainedFileIds)
                         if (removedFileIds.isNotEmpty()) {
-                            val cleanupResult = kotlinx.coroutines.suspendCancellableCoroutine<Pair<Int, Int>> { continuation ->
-                                TelegramClientManager.deleteUnreferencedDownloadedFiles(removedFileIds) { deleted, failed ->
-                                    if (continuation.isActive) continuation.resume(deleted to failed)
+                            val cleanupResult = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                                kotlinx.coroutines.suspendCancellableCoroutine<Pair<Int, Int>> { continuation ->
+                                    TelegramClientManager.deleteUnreferencedDownloadedFiles(removedFileIds) { deleted, failed ->
+                                        if (continuation.isActive) continuation.resume(deleted to failed)
+                                    }
                                 }
-                            }
+                            } ?: (0 to removedFileIds.size)
                             if (cleanupResult.second > 0) {
                                 localCleanupWarnings += "${cleanupResult.second} file cache TDLib tidak berhasil dihapus"
                             }
