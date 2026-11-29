@@ -78,7 +78,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val telegramMetadataRecoveryInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     init {
-        scheduleLegacyTelegramStorageCleanup(application)
+        // Telegram account storage is reset by TelegramAccountReset before a new login.
 
         // Only CloudStream items may enter the plugin URL refresh path.
         player.isCloudStreamSourceActive = {
@@ -217,7 +217,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isServerUnlocked = MutableStateFlow(false)
     val isServerUnlocked: StateFlow<Boolean> = _isServerUnlocked.asStateFlow()
 
-    private val _isTelegramUnlocked = MutableStateFlow(false)
+    private val _isTelegramUnlocked = MutableStateFlow(true)
     val isTelegramUnlocked: StateFlow<Boolean> = _isTelegramUnlocked.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
@@ -735,7 +735,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _playbackPreparationMessage.value = null
             }
             _isServerUnlocked.value = false
-            _isTelegramUnlocked.value = false
+            _isTelegramUnlocked.value = true
             _settings.value = loadSettingsForProfile(profile.id)
             _cloudStreamSourceHealth.value = loadCloudStreamSourceHealth(profile.id)
             _cloudStreamPluginOrder.value = loadCloudStreamPluginOrder(profile.id)
