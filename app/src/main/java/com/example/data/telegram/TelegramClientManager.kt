@@ -655,64 +655,72 @@ object TelegramClientManager {
             pump()
         }
     }
+    /**
+     * Load every dialog available in TDLib Main and Archive lists.
+     * LoadChats is paged by TDLib; 404 is the only exhaustion signal. No app-side
+     * dialog-count cap is applied. TDLib update events populate all loaded chats.
+     */
+    @Synchronized
     fun loadChats() {
         val activeClient = client ?: return
-        if (chatsLoading) return
+        if (chatsLoading || mutableState.value.stage != AuthStage.READY) return
         chatsLoading = true
         mainDialogBatchesLoaded = 0
         archiveDialogBatchesLoaded = 0
         mutableState.value = mutableState.value.copy(
             isLoadingChats = true,
-            message = "Memuat daftar channel dan grup Telegram…"
+            message = "Memuat seluruh grup, channel, dan bot dari dialog akun Telegram…"
         )
-        // Keep the last known catalog visible while TDLib loads Main and Archive.
-        // A temporary empty/incomplete response must never erase the user's catalog.
-        val lists = listOf(
-            TdApi.ChatListMain() to "utama",
-            TdApi.ChatListArchive() to "arsip"
-        )
+        val lists = listOf(TdApi.ChatListMain() to "utama", TdApi.ChatListArchive() to "arsip")
+
+        fun finishWithSeed() {
+            // GetChats accepts at most 1000 IDs. Further dialogs are collected from
+            // TDLib's UpdateNewChat/UpdateChatPosition events while LoadChats runs.
+            seedLoadedChatList(TdApi.ChatListMain(), 1000) {
+                seedLoadedChatList(TdApi.ChatListArchive(), 1000) {
+                    chatsLoading = false
+                    mutableState.value = mutableState.value.copy(
+                        isLoadingChats = false,
+                        message = "Pemuatan dialog utama dan arsip selesai. " + mutableState.value.chats.size + " sumber ditemukan."
+                    )
+                }
+            }
+        }
 
         fun loadList(index: Int) {
             if (index >= lists.size) {
-                seedLoadedChatList(TdApi.ChatListMain(), (mainDialogBatchesLoaded * 100).coerceAtLeast(100)) {
-                    seedLoadedChatList(TdApi.ChatListArchive(), (archiveDialogBatchesLoaded * 100).coerceAtLeast(100)) {
-                        chatsLoading = false
-                        mutableState.value = mutableState.value.copy(
-                            isLoadingChats = false,
-                            message = "Pemuatan awal dibatasi: maksimal 300 dialog utama dan 300 arsip. ${mutableState.value.chats.size} sumber ditemukan."
-                        )
-                    }
-                }
+                finishWithSeed()
                 return
             }
-
             val (chatList, label) = lists[index]
-            mutableState.value = mutableState.value.copy(
-                isLoadingChats = true,
-                message = "Memuat dialog $label Telegram…"
-            )
-            var loadedBatches = 0
+            mutableState.value = mutableState.value.copy(isLoadingChats = true, message = "Memuat seluruh dialog " + label + " Telegram…")
             fun loadNextBatch() {
-                if (loadedBatches >= INITIAL_DIALOG_BATCHES_PER_LIST) { loadList(index + 1); return }
+                if (client !== activeClient) {
+                    chatsLoading = false
+                    mutableState.value = mutableState.value.copy(
+                        isLoadingChats = false,
+                        message = "Koneksi Telegram berubah saat memuat dialog. Hubungkan kembali untuk melanjutkan."
+                    )
+                    return
+                }
                 activeClient.send(TdApi.LoadChats(chatList, 100)) { result ->
                     when (result) {
                         is TdApi.Ok -> {
-                            loadedBatches++
-                            if (index == 0) mainDialogBatchesLoaded = loadedBatches
-                            else archiveDialogBatchesLoaded = loadedBatches
-                            if (loadedBatches >= INITIAL_DIALOG_BATCHES_PER_LIST) loadList(index + 1) else loadNextBatch()
+                            if (index == 0) mainDialogBatchesLoaded++ else archiveDialogBatchesLoaded++
+                            val loaded = if (index == 0) mainDialogBatchesLoaded else archiveDialogBatchesLoaded
+                            mutableState.value = mutableState.value.copy(
+                                isLoadingChats = true,
+                                message = "Dialog " + label + " dimuat: sekitar " + (loaded * 100) + ". Melanjutkan…"
+                            )
+                            loadNextBatch()
                         }
                         is TdApi.Error -> {
-                            if (result.code == 404) {
-                                // TDLib has exhausted this list; continue with the next one.
-                                if (index == 0) mainDialogBatchesLoaded = MAX_DIALOG_BATCHES_PER_LIST
-                                else archiveDialogBatchesLoaded = MAX_DIALOG_BATCHES_PER_LIST
-                                loadList(index + 1)
-                            } else {
+                            if (result.code == 404) loadList(index + 1)
+                            else {
                                 chatsLoading = false
                                 mutableState.value = mutableState.value.copy(
                                     isLoadingChats = false,
-                                    message = "Gagal memuat seluruh dialog $label Telegram: ${result.message}"
+                                    message = "Gagal memuat dialog " + label + " Telegram (" + result.code + "): " + result.message + ". Daftar yang sudah ditemukan tetap dipertahankan."
                                 )
                             }
                         }
@@ -720,7 +728,7 @@ object TelegramClientManager {
                             chatsLoading = false
                             mutableState.value = mutableState.value.copy(
                                 isLoadingChats = false,
-                                message = "Respons tidak dikenal saat memuat dialog $label Telegram."
+                                message = "Respons tidak dikenal saat memuat dialog " + label + " Telegram."
                             )
                         }
                     }
@@ -728,86 +736,13 @@ object TelegramClientManager {
             }
             loadNextBatch()
         }
-
         loadList(0)
     }
 
-    /**
-     * Load one additional 100-dialog batch from Main and Archive.
-     * Each list is capped at ten batches per refresh session to avoid unbounded discovery.
-     */
+    /** Re-run TDLib's exhaustion check; no artificial ten-batch ceiling. */
     @Synchronized
     fun loadMoreChats() {
-        val activeClient = client ?: return
-        if (chatsLoading || mutableState.value.stage != AuthStage.READY) return
-        chatsLoading = true
-        mutableState.value = mutableState.value.copy(
-            isLoadingChats = true,
-            message = "Memuat batch dialog Telegram berikutnya…"
-        )
-        val lists = listOf(
-            TdApi.ChatListMain() to "utama",
-            TdApi.ChatListArchive() to "arsip"
-        )
-
-        fun finish() {
-            seedLoadedChatList(TdApi.ChatListMain(), (mainDialogBatchesLoaded * 100).coerceAtLeast(100)) {
-                seedLoadedChatList(TdApi.ChatListArchive(), (archiveDialogBatchesLoaded * 100).coerceAtLeast(100)) {
-                    chatsLoading = false
-                    mutableState.value = mutableState.value.copy(
-                        isLoadingChats = false,
-                        message = "Batch tambahan selesai. ${mutableState.value.chats.size} sumber ditemukan."
-                    )
-                }
-            }
-        }
-
-        fun loadNext(index: Int) {
-            if (index >= lists.size) {
-                finish()
-                return
-            }
-            val (chatList, label) = lists[index]
-            val loaded = if (index == 0) mainDialogBatchesLoaded else archiveDialogBatchesLoaded
-            if (loaded >= MAX_DIALOG_BATCHES_PER_LIST) {
-                loadNext(index + 1)
-                return
-            }
-            mutableState.value = mutableState.value.copy(
-                isLoadingChats = true,
-                message = "Memuat 100 dialog $label Telegram…"
-            )
-            activeClient.send(TdApi.LoadChats(chatList, 100)) { result ->
-                when (result) {
-                    is TdApi.Ok -> {
-                        if (index == 0) mainDialogBatchesLoaded++ else archiveDialogBatchesLoaded++
-                        loadNext(index + 1)
-                    }
-                    is TdApi.Error -> {
-                        if (result.code == 404) {
-                            if (index == 0) mainDialogBatchesLoaded = MAX_DIALOG_BATCHES_PER_LIST
-                            else archiveDialogBatchesLoaded = MAX_DIALOG_BATCHES_PER_LIST
-                            loadNext(index + 1)
-                        } else {
-                            chatsLoading = false
-                            mutableState.value = mutableState.value.copy(
-                                isLoadingChats = false,
-                                message = "Gagal memuat batch dialog $label Telegram: ${result.message}"
-                            )
-                        }
-                    }
-                    else -> {
-                        chatsLoading = false
-                        mutableState.value = mutableState.value.copy(
-                            isLoadingChats = false,
-                            message = "Respons tidak dikenal saat memuat batch dialog $label Telegram."
-                        )
-                    }
-                }
-            }
-        }
-
-        loadNext(0)
+        loadChats()
     }
 
     private fun refreshChat(chatId: Long, allowRemoval: Boolean = false) {
