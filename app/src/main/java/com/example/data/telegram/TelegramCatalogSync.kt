@@ -24,7 +24,14 @@ object TelegramCatalogSync {
     private val syncMutex = Mutex()
 
     /** Serialize destructive account reset after any in-flight source sync has finished. */
-    suspend fun <T> withAccountReset(block: suspend () -> T): T = syncMutex.withLock { block() }
+    suspend fun <T> withAccountReset(block: suspend () -> T): T {
+        syncMutex.lock()
+        try {
+            return block()
+        } finally {
+            syncMutex.unlock()
+        }
+    }
 
     suspend fun run(
         context: Context,
