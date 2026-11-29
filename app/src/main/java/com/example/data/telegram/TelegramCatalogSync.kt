@@ -222,6 +222,7 @@ object TelegramCatalogSync {
                         database.mediaDao().updateMedia(repaired)
                         existing[mediaId] = repaired
                     }
+                    TelegramClientManager.cacheDiscoveredMedia(chatId, listOf(recovered))
                 }
 
                 try {
