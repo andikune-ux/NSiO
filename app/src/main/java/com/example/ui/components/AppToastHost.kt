@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -54,6 +56,7 @@ object Toast {
     const val LENGTH_SHORT = 0
     const val LENGTH_LONG = 1
 
+    @Suppress("UNUSED_PARAMETER")
     fun makeText(context: Context, text: CharSequence, duration: Int): ToastMessage =
         ToastMessage(text.toString(), duration)
 
@@ -69,6 +72,7 @@ object Toast {
 fun AppToastHost(content: @Composable () -> Unit) {
     var currentNotice by remember { mutableStateOf<ToastNotice?>(null) }
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
     LaunchedEffect(Unit) {
         AppToastBus.events.collectLatest { notice ->
@@ -87,7 +91,7 @@ fun AppToastHost(content: @Composable () -> Unit) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
-                    bottom = navigationInset + 84.dp
+                    bottom = navigationInset + if (isPortrait) 84.dp else 24.dp
                 )
                 .padding(horizontal = 24.dp)
         ) {
