@@ -72,14 +72,18 @@ object TelegramCatalogSync {
             for (playlist in playlists) {
                 val chatId = playlist.url.removePrefix("telegram://chat/").toLongOrNull() ?: continue
                 val pages = Channel<Pair<List<TelegramClientManager.TelegramMedia>, () -> Unit>>(capacity = 1)
-                val scanFinished = CompletableDeferred<String?>()
-                TelegramClientManager.loadAllChatMedia(
+                val scanFinished = CompletableDeferred<Pair<String?, Long>>()
+                val mediaState = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                val checkpointKey = "last_seen_message_$chatId"
+                val previousCheckpoint = mediaState.getLong(checkpointKey, 0L)
+                TelegramClientManager.loadNewChatMedia(
                     chatId,
+                    previousCheckpoint,
                     { page, acknowledge ->
                         if (pages.trySend(page to acknowledge).isFailure) acknowledge()
                     },
-                    { failure ->
-                        scanFinished.complete(failure)
+                    { failure, newestMessageId ->
+                        scanFinished.complete(failure to newestMessageId)
                         pages.close()
                     }
                 )
@@ -169,9 +173,14 @@ object TelegramCatalogSync {
                             acknowledge()
                         }
                     }
-                    scanFinished.await()?.let { failure ->
-                        failures += "Playlist '${playlist.name}': $failure"
-                        Log.w(TAG, "Riwayat chat $chatId tidak selesai: $failure")
+                    val (scanFailure, newestMessageId) = scanFinished.await()
+                    if (scanFailure != null) {
+                        failures += "Playlist '${playlist.name}': $scanFailure"
+                        Log.w(TAG, "Refresh chat $chatId tidak selesai: $scanFailure")
+                    } else if (newestMessageId > previousCheckpoint) {
+                        check(mediaState.edit().putLong(checkpointKey, newestMessageId).commit()) {
+                            "Checkpoint Telegram untuk '${playlist.name}' gagal disimpan."
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
