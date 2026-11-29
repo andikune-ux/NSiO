@@ -547,6 +547,16 @@ object TelegramCatalogSync {
     }
 
 
+    internal fun formatRefreshSummary(target: String, added: Int, totalMedia: Int): String {
+        val safeAdded = added.coerceAtLeast(0)
+        val safeTotal = totalMedia.coerceAtLeast(0)
+        return if (safeAdded > 0) {
+            "$target diperbarui: $safeAdded media baru otomatis ditambahkan. Total media tersimpan di playlist: $safeTotal."
+        } else {
+            "$target sudah diperiksa. Tidak ada media baru sejak checkpoint terakhir. Total media tersimpan di playlist: $safeTotal."
+        }
+    }
+
     private fun legacyImportedFile(context: Context, rawUrl: String): File? {
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return null
         if (uri.scheme != "file") return null
