@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -365,14 +367,16 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(if (chat.id in selectedChats) "Dipilih" else "Pilih", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                        val isConfiguredSource = telegramPlaylists.any { it.url == "telegram://chat/${chat.id}" }
                         TextButton(
                             onClick = {
                                 mediaPickerChatId = chat.id
                                 selectedMediaIds = emptySet()
                                 TelegramClientManager.loadRecentMedia(chat.id)
                             },
+                            enabled = isConfiguredSource,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                        ) { Text("Pilih media", fontSize = 10.sp) }
+                        ) { Text(if (isConfiguredSource) "Pilih media" else "Tambah sumber dulu", fontSize = 10.sp) }
                     }
                 }
             }
@@ -412,7 +416,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                     }
                                 )
                                 androidx.compose.material3.Icon(
-                                    imageVector = Icons.Default.Language,
+                                    imageVector = if (media.isPhoto) Icons.Default.Image else Icons.Default.Movie,
                                     contentDescription = if (media.isPhoto) "Foto" else "Video",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
