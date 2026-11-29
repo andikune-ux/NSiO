@@ -86,13 +86,24 @@ object TelegramCatalogSync {
                     it.stage == TelegramClientManager.AuthStage.NOT_CONFIGURED
             }.stage == TelegramClientManager.AuthStage.READY
         } ?: false
-        if (!ready) return 0
+        if (!ready) {
+            mutableProgress.value = mutableProgress.value.copy(
+                running = false,
+                status = "Refresh tidak berjalan karena sesi Telegram belum siap."
+            )
+            return 0
+        }
 
         var addedTotal = 0
+        var totalPlaylists = 0
         val failures = mutableListOf<String>()
-        val profile = database.profileDao().getProfileById(profileId) ?: return 0
+        val profile = database.profileDao().getProfileById(profileId) ?: run {
+            mutableProgress.value = mutableProgress.value.copy(running = false, status = "Profil Telegram tidak ditemukan.")
+            return 0
+        }
         for (profile in listOf(profile)) {
             val playlists = database.sourcePlaylistDao().getForProfile(profile.id)
+            totalPlaylists = playlists.count { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) && (onlyPlaylistId == null || it.id == onlyPlaylistId) }
                 .filter { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) }
                 .filter { onlyPlaylistId == null || it.id == onlyPlaylistId }
             mutableProgress.value = mutableProgress.value.copy(
@@ -343,7 +354,7 @@ object TelegramCatalogSync {
         mutableProgress.value = mutableProgress.value.copy(
             running = false,
             activeSource = "",
-            completedSources = playlists.size,
+            completedSources = totalPlaylists,
             mediaDiscovered = addedTotal,
             status = "Refresh selesai • $addedTotal media baru ditemukan"
         )
