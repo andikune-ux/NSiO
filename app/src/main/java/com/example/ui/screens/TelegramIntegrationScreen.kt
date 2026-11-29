@@ -216,7 +216,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             }
         }
 
-        if (state.stage == TelegramClientManager.AuthStage.READY) {
+        if (state.stage == TelegramClientManager.AuthStage.READY && resetReady && !resetInProgress) {
             if (state.isLoadingChats) {
                 item {
                     Row(
