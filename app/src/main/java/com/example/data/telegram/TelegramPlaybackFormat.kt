@@ -50,3 +50,24 @@ internal fun telegramPlaybackMimeType(rawMimeType: String?, rawUrl: String): Str
         else -> null
     }
 }
+
+/**
+ * Always route Telegram catalog rows through the TDLib-backed Media3 source.
+ * Older catalog rows may still contain an expired HTTPS URL even though their
+ * Telegram message/file identity is present in extraInfo.
+ */
+internal fun telegramPlaybackUrl(rawUrl: String, extraInfo: String): String? {
+    val fields = extraInfo.split('&').mapNotNull { part ->
+        val separator = part.indexOf('=')
+        if (separator <= 0) null else part.substring(0, separator).trim() to part.substring(separator + 1).trim()
+    }.toMap()
+    val chatId = fields["chatId"]?.toLongOrNull()?.takeIf { it != 0L } ?: return null
+    val messageId = fields["messageId"]?.toLongOrNull()?.takeIf { it > 0L } ?: return null
+    val fileId = fields["fileId"]?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+    val urlExtension = runCatching {
+        java.net.URI(rawUrl.trim()).path.orEmpty().substringAfterLast('.', "").lowercase()
+    }.getOrDefault("").takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+    val mimeExtension = resolveTelegramPlaybackFormat(fields["mimeType"]).extension
+    val extension = urlExtension ?: mimeExtension
+    return "telegram://media/$chatId/$messageId/$fileId.$extension"
+}
