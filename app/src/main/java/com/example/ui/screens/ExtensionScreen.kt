@@ -110,7 +110,6 @@ fun SourceManagementScreen(
 ) {
     val settings by viewModel.settings.collectAsState()
     val context = LocalContext.current
-    val mediaList by viewModel.mediaList.collectAsState()
     val plugins by viewModel.pluginManager.installedPlugins.collectAsState()
     val repos by viewModel.pluginManager.repositories.collectAsState()
     val sourcePlaylists by viewModel.sourcePlaylists.collectAsState()
