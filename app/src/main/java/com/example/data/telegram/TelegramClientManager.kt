@@ -636,7 +636,6 @@ object TelegramClientManager {
     @Volatile private var mainDialogBatchesLoaded = 0
     @Volatile private var archiveDialogBatchesLoaded = 0
     @Volatile private var dialogListsExhausted = false
-    private const val MAX_HISTORY_PAGES_PER_REQUEST = 3
 
     /**
      * Load a bounded preview of dialogs from Main and Archive.
@@ -1031,7 +1030,9 @@ object TelegramClientManager {
             }
         }.getOrDefault(emptyMap()).toMutableMap()
         mediaItems.forEach { cached[it.messageId] = it }
-        val bounded = cached.values.sortedByDescending { it.createdAt }.take(500)
+        // The media picker is a media-only catalog, not a message-history view.
+        // Keep every discovered media entry; pagination is the only request boundary.
+        val bounded = cached.values.sortedByDescending { it.createdAt }
         val array = JSONArray()
         bounded.forEach { media ->
             array.put(JSONObject().apply {
@@ -1128,8 +1129,8 @@ object TelegramClientManager {
     }
 
     /**
-     * Load up to 300 older messages per tap. The next cursor is retained in memory;
-     * no video bodies are downloaded and no full-catalog scan is triggered.
+     * Load every accessible media entry in sequential 100-message metadata pages.
+     * Text-only messages are ignored and video bodies are never downloaded here.
      */
     fun loadMoreChatMedia(chatId: Long) {
         val activeClient = client ?: return
@@ -1144,7 +1145,6 @@ object TelegramClientManager {
             isLoadingMedia = true,
             message = if (mediaHistoryCursorMessageId == 0L) "Memuat media terbaru…" else "Memuat media yang lebih lama…"
         )
-        var pagesLoaded = 0
         fun finish(message: String) {
             if (requestToken != mediaHistoryRequestToken) return
             mediaHistoryLoading = false
@@ -1156,16 +1156,11 @@ object TelegramClientManager {
         }
         fun loadPage() {
             if (requestToken != mediaHistoryRequestToken) return
-            if (pagesLoaded >= MAX_HISTORY_PAGES_PER_REQUEST) {
-                finish("Batch media selesai diperiksa. Tekan Muat media lainnya untuk melanjutkan.")
-                return
-            }
             val cursor = mediaHistoryCursorMessageId
             activeClient.send(TdApi.GetChatHistory(chatId, cursor, if (cursor == 0L) 0 else -1, 100, false)) { result ->
                 if (requestToken != mediaHistoryRequestToken) return@send
                 when (result) {
                     is TdApi.Messages -> {
-                        pagesLoaded++
                         val messages = result.messages
                         if (messages.isEmpty()) {
                             mediaHistoryExhausted = true
@@ -1189,8 +1184,6 @@ object TelegramClientManager {
                         }
                         if (mediaHistoryExhausted) {
                             finish("Seluruh media yang dapat diakses sudah diperiksa.")
-                        } else if (pagesLoaded >= MAX_HISTORY_PAGES_PER_REQUEST) {
-                            finish("Batch selesai. Tekan Muat media lainnya untuk melanjutkan.")
                         } else {
                             loadPage()
                         }
