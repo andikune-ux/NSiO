@@ -247,6 +247,7 @@ object TelegramCatalogSync {
                                     // Discovery and refresh must not auto-add every historical post to Home.
                                     // A user explicitly selects media in Telegram Integration before it is
                                     // persisted into the source playlist.
+                                    addedTotal++
                                     continue
 
                                 } catch (cancelled: CancellationException) {
