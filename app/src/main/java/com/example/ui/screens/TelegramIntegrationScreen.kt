@@ -215,7 +215,37 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                 }
                             }
                             if (state.stage == TelegramClientManager.AuthStage.INITIALIZING || state.isAuthenticating) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp); Text(state.message, fontSize = 11.sp) } else if (state.stage != TelegramClientManager.AuthStage.NOT_CONFIGURED) Text(state.message, fontSize = 11.sp, color = if (state.stage == TelegramClientManager.AuthStage.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (state.stage == TelegramClientManager.AuthStage.ERROR) { TextButton(onClick = { TelegramClientManager.retryInitialization(context, "app-global") }, enabled = !state.isAuthenticating) { Text("Coba hubungkan kembali") } }
+                            if (state.stage == TelegramClientManager.AuthStage.ERROR) {
+                                TextButton(
+                                    onClick = {
+                                        if (!resetReady) {
+                                            resetInProgress = true
+                                            feedback = null
+                                            coroutineScope.launch {
+                                                val reset = runCatching { TelegramAccountReset.resetAccount(context) }.getOrDefault(false)
+                                                resetReady = reset
+                                                resetInProgress = false
+                                                if (reset) {
+                                                    loginStep = 0
+                                                    apiId = ""
+                                                    apiHash = ""
+                                                    credentialsSaved = false
+                                                    pinEnabled = TelegramPinStore.isEnabled(context)
+                                                    feedback = null
+                                                    Toast.makeText(context, "Data lokal Telegram berhasil direset. Akun baru siap dihubungkan.", Toast.LENGTH_LONG).show()
+                                                } else {
+                                                    feedback = "Reset belum selesai. Database lama tetap dilindungi. Tekan Coba Hubungkan Kembali lagi setelah proses sebelumnya berhenti."
+                                                }
+                                            }
+                                        } else {
+                                            TelegramClientManager.retryInitialization(context, "app-global")
+                                        }
+                                    },
+                                    enabled = !state.isAuthenticating && !resetInProgress
+                                ) {
+                                    Text(if (!resetReady) "Coba Hubungkan Kembali" else "Coba hubungkan kembali")
+                                }
+                            }
                             if (feedback != null) Text(feedback!!, color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
                         }
                     }
