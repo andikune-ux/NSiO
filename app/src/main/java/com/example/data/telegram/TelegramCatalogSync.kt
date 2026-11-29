@@ -227,7 +227,7 @@ object TelegramCatalogSync {
                         else -> Log.w(TAG, "Kandidat pesan $messageId dipertahankan karena verifikasi gagal: ${lookup.failure}")
                     }
                     candidateChecked++
-                    candidateState.edit().putLong(candidateCursorKey, lastCandidateCursor).apply()
+                    candidateState.edit().putLong(candidateCursorKey, messageId).apply()
                     mutableProgress.value = mutableProgress.value.copy(
                         activeSource = playlist.name,
                         status = "Memeriksa kandidat • $candidateChecked/${unselectedCandidates.size} • $candidateUnavailable tidak tersedia"
