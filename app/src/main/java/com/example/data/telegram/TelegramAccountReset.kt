@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.security.TelegramApiCredentialStore
 import com.example.data.security.TelegramPinStore
+import com.example.player.DriveMediaCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,6 +59,10 @@ object TelegramAccountReset {
                             database.mediaDao().deleteTelegramAccountEntries()
                         }
 
+                        check(DriveMediaCache.resetTelegram(app)) {
+                            "Cache video Telegram masih digunakan. Tutup pemutar terlebih dahulu sebelum reset dilanjutkan."
+                        }
+
                         val credentialStore = TelegramApiCredentialStore(app)
                         credentialStore.clearAll()
                         TelegramPinStore.clear(app)
@@ -66,6 +71,7 @@ object TelegramAccountReset {
                             File(app.filesDir, "telegram"),
                             File(app.cacheDir, "telegram"),
                             File(app.cacheDir, "telegram_media_cache"),
+                            File(app.cacheDir, "nsio_telegram_video_cache"),
                             File(app.filesDir, "telegram_logs"),
                             File(app.cacheDir, "telegram_logs")
                         )
@@ -73,14 +79,14 @@ object TelegramAccountReset {
                             "Sebagian folder Telegram tidak berhasil dihapus."
                         }
 
-                        app.getSharedPreferences("telegram_source_catalog", Context.MODE_PRIVATE)
-                            .edit().clear().commit()
-                        app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-                            .edit().clear().commit()
-                        app.getSharedPreferences("telegram_legacy_cache_migration", Context.MODE_PRIVATE)
-                            .edit().clear().commit()
-                        app.getSharedPreferences("nsio_telegram_profile_binding", Context.MODE_PRIVATE)
-                            .edit().clear().commit()
+                        check(app.getSharedPreferences("telegram_source_catalog", Context.MODE_PRIVATE)
+                            .edit().clear().commit()) { "Katalog sumber Telegram gagal dibersihkan." }
+                        check(app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                            .edit().clear().commit()) { "Metadata media Telegram gagal dibersihkan." }
+                        check(app.getSharedPreferences("telegram_legacy_cache_migration", Context.MODE_PRIVATE)
+                            .edit().clear().commit()) { "Status migrasi cache Telegram gagal dibersihkan." }
+                        check(app.getSharedPreferences("nsio_telegram_profile_binding", Context.MODE_PRIVATE)
+                            .edit().clear().commit()) { "Ikatan profil Telegram gagal dibersihkan." }
 
                         TelegramClientManager.completeAccountReset()
                         true
