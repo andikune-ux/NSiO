@@ -23,10 +23,25 @@ fun resolveTelegramMessageIdentity(
         runCatching { URI(value).path.orEmpty().split('/').filter { it.isNotBlank() } }
             .getOrDefault(emptyList())
 
+    // telegram://media/<chatId>/<messageId>/<fileId> is a hierarchical URI
+    // whose authority is "media"; "media" therefore does not appear in URI.path.
+    // Also accept legacy forms where "media" is the first path segment.
+    val mediaUri = runCatching { URI(mediaUrl) }.getOrNull()
     val mediaPath = pathSegments(mediaUrl)
+    val mediaAuthority = mediaUri?.rawAuthority?.substringBefore('@')
     val mediaIndex = mediaPath.indexOfFirst { it.equals("media", true) }
-    val urlChatId = if (mediaIndex >= 0) mediaPath.getOrNull(mediaIndex + 1)?.toLongOrNull() else null
-    val urlMessageId = if (mediaIndex >= 0) mediaPath.getOrNull(mediaIndex + 2)?.toLongOrNull() else null
+    val urlChatId = when {
+        mediaUri?.scheme.equals("telegram", true) && mediaAuthority.equals("media", true) ->
+            mediaPath.getOrNull(0)?.toLongOrNull()
+        mediaIndex >= 0 -> mediaPath.getOrNull(mediaIndex + 1)?.toLongOrNull()
+        else -> null
+    }
+    val urlMessageId = when {
+        mediaUri?.scheme.equals("telegram", true) && mediaAuthority.equals("media", true) ->
+            mediaPath.getOrNull(1)?.toLongOrNull()
+        mediaIndex >= 0 -> mediaPath.getOrNull(mediaIndex + 2)?.toLongOrNull()
+        else -> null
+    }
 
     val sourcePath = pathSegments(sourceUrl)
     val sourceChatId = if (sourceUrl.startsWith("telegram://chat/", true)) {
