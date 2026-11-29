@@ -227,7 +227,14 @@ class CS3IPlayer(
         if (cacheKey.isNullOrBlank() || !cacheKey.startsWith("telegram:")) return
         // The Media3 key and TDLib's temporary sparse file are both disposable once
         // this item is no longer being watched. TDLib cleanup is deferred by its lease gate.
-        cacheKey.substringAfterLast(':').toIntOrNull()?.let(TelegramClientManager::deleteDownloadedFile)
+        val fileId = cacheKey.substringAfterLast(':').toIntOrNull()
+        if (fileId != null) {
+            TelegramClientManager.deleteDownloadedFile(fileId)
+            val preferences = context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
+            if (preferences.getInt("telegram_active_file_id", 0) == fileId) {
+                preferences.edit().remove("telegram_active_file_id").commit()
+            }
+        }
         coroutineScope.launch(Dispatchers.IO) {
             repeat(40) {
                 if (DriveMediaCache.removeTelegramCacheKey(cacheKey)) return@launch
@@ -245,8 +252,16 @@ class CS3IPlayer(
     }
 
     init {
-        // Keep audio synchronization preference across app launches and player recreation.
+        // A process restart means no Telegram video is still being watched. Remove any
+        // abandoned Media3 cache and queue the last TDLib sparse file for cleanup.
+        DriveMediaCache.clearTelegram(context)
         val preferences = context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
+        val staleTelegramFileId = preferences.getInt("telegram_active_file_id", 0)
+        if (staleTelegramFileId > 0) {
+            TelegramClientManager.deleteDownloadedFile(context, staleTelegramFileId)
+            preferences.edit().remove("telegram_active_file_id").commit()
+        }
+        // Keep audio synchronization preference across app launches and player recreation.
         audioDelayMs = preferences.getInt("audio_delay_ms", 0).coerceIn(-2000, 2000)
         subtitleDelayMs = preferences.getInt("subtitle_delay_ms", 0).coerceIn(-5000, 5000)
         audioCompressorEnabled = preferences.getBoolean("audio_compressor_enabled", false)
@@ -1025,6 +1040,13 @@ class CS3IPlayer(
         // This allows refreshed CloudStream/CDN URLs to reuse prior cached byte ranges.
         lastMediaCacheKey = playbackCacheIdentity
         activeMediaCacheKey = playbackCacheIdentity
+        val activeTelegramFileId = playbackCacheIdentity
+            ?.takeIf { it.startsWith("telegram:") }
+            ?.substringAfterLast(':')?.toIntOrNull() ?: 0
+        context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE).edit().apply {
+            if (activeTelegramFileId > 0) putInt("telegram_active_file_id", activeTelegramFileId)
+            else remove("telegram_active_file_id")
+        }.commit()
         if (previousPlaybackCacheIdentity != playbackCacheIdentity) {
             clearStoppedTelegramCache(previousPlaybackCacheIdentity)
         }
