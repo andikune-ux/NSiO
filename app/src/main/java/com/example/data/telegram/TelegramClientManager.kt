@@ -1193,9 +1193,14 @@ object TelegramClientManager {
             ) { result ->
                 if (requestToken != mediaHistoryRequestToken) return@send
                 when (result) {
-                    is TdApi.Messages -> {
-                        val messages = if (cursor == 0L) result.messages.toList()
-                            else result.messages.filter { it.id < cursor }
+                    is TdApi.FoundChatMessages, is TdApi.Messages -> {
+                        val returnedMessages = when (result) {
+                            is TdApi.FoundChatMessages -> result.messages.toList()
+                            is TdApi.Messages -> result.messages.toList()
+                            else -> emptyList()
+                        }
+                        val messages = if (cursor == 0L) returnedMessages
+                            else returnedMessages.filter { it.id < cursor }
                         if (messages.isEmpty()) {
                             mediaHistoryExhausted = true
                             finish("Seluruh foto & video yang dapat diakses sudah ditemukan.")
@@ -1296,9 +1301,14 @@ object TelegramClientManager {
                 )
             ) { result ->
                 when (result) {
-                    is TdApi.Messages -> {
-                        val messages = if (cursor == 0L) result.messages.toList()
-                            else result.messages.filter { it.id < cursor }
+                    is TdApi.FoundChatMessages, is TdApi.Messages -> {
+                        val returnedMessages = when (result) {
+                            is TdApi.FoundChatMessages -> result.messages.toList()
+                            is TdApi.Messages -> result.messages.toList()
+                            else -> emptyList()
+                        }
+                        val messages = if (cursor == 0L) returnedMessages
+                            else returnedMessages.filter { it.id < cursor }
                         if (messages.isEmpty()) {
                             finish()
                             return@send
@@ -1379,9 +1389,14 @@ object TelegramClientManager {
                 )
             ) { result ->
                 when (result) {
-                    is TdApi.Messages -> {
-                        val messages = if (cursor == 0L) result.messages.toList()
-                            else result.messages.filter { it.id < cursor }
+                    is TdApi.FoundChatMessages, is TdApi.Messages -> {
+                        val returnedMessages = when (result) {
+                            is TdApi.FoundChatMessages -> result.messages.toList()
+                            is TdApi.Messages -> result.messages.toList()
+                            else -> emptyList()
+                        }
+                        val messages = if (cursor == 0L) returnedMessages
+                            else returnedMessages.filter { it.id < cursor }
                         if (messages.isEmpty()) {
                             finish()
                             return@send
