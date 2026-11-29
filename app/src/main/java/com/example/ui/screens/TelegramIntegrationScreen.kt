@@ -300,8 +300,8 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                         onValueChange = { telegramUrl = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("Link channel, grup, atau postingan") },
-                        placeholder = { Text("https://t.me/nama_channel/123") }
+                        label = { Text("Link grup, channel, atau bot") },
+                        placeholder = { Text("https://t.me/nama_sumber") }
                     )
                     Button(
                         onClick = {
