@@ -181,6 +181,48 @@ object TelegramCatalogSync {
 
                 val existing = database.mediaDao().getPlaylistItems(playlist.id).associateBy { it.id }.toMutableMap()
 
+                // Verify cached, not-yet-selected candidates in bounded GetMessages batches.
+                // TDLib returns a null slot for a message that no longer exists; request-level
+                // failures leave the entire batch untouched so transient outages cannot prune it.
+                val selectedMessageIds = existing.keys.mapNotNull { it.substringAfterLast(':').toLongOrNull() }.toSet()
+                val unselectedCandidates = TelegramClientManager.cachedMediaCandidates(chatId)
+                    .map { it.messageId }
+                    .distinct()
+                    .filterNot { it in selectedMessageIds }
+                var candidateChecked = 0
+                var candidateUnavailable = 0
+                for (candidateBatch in unselectedCandidates.chunked(100)) {
+                    val batchResult = withTimeoutOrNull(15_000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<Pair<Map<Long, TelegramClientManager.MessageMediaLookup>?, String?>> { continuation ->
+                            TelegramClientManager.lookupMessagesMedia(chatId, candidateBatch) { lookups, failure ->
+                                if (continuation.isActive) continuation.resumeWith(Result.success(lookups to failure))
+                            }
+                        }
+                    } ?: (null to "Pemeriksaan kandidat timeout")
+                    val lookups = batchResult.first
+                    if (lookups == null) {
+                        Log.w(TAG, "Kandidat Telegram sumber $chatId dipertahankan karena verifikasi batch gagal: ${batchResult.second}")
+                        continue
+                    }
+                    val unavailableIds = candidateBatch.filter { lookups[it]?.confirmedUnavailable == true }.toSet()
+                    val refreshedCandidates = candidateBatch.mapNotNull { lookups[it]?.media }
+                    if (refreshedCandidates.isNotEmpty()) {
+                        TelegramClientManager.cacheDiscoveredMedia(chatId, refreshedCandidates)
+                    }
+                    if (unavailableIds.isNotEmpty()) {
+                        if (!TelegramClientManager.removeUnavailableCandidates(context, chatId, unavailableIds)) {
+                            failures += "Katalog kandidat sumber '${playlist.name}' gagal menyimpan penghapusan terkonfirmasi"
+                        } else {
+                            candidateUnavailable += unavailableIds.size
+                        }
+                    }
+                    candidateChecked += candidateBatch.size
+                    mutableProgress.value = mutableProgress.value.copy(
+                        activeSource = playlist.name,
+                        status = "Memeriksa katalog kandidat • $candidateChecked/${unselectedCandidates.size} • $candidateUnavailable tidak tersedia"
+                    )
+                }
+
                 // Verify selected messages by stable Telegram message ID. Only TDLib's
                 // authoritative 404 (or a message that still exists but no longer contains
                 // photo/video media) marks an entry unavailable. Network/auth/rate-limit
