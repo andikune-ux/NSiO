@@ -322,6 +322,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isRefreshingAllDriveSources = MutableStateFlow(false)
     val isRefreshingAllDriveSources: StateFlow<Boolean> = _isRefreshingAllDriveSources.asStateFlow()
     private var telegramSyncJob: Job? = null
+    private val pendingTelegramPlaylistIds = linkedSetOf<String>()
+    private var pendingAllTelegramRefresh = false
     private val _refreshingTelegramPlaylistIds = MutableStateFlow<Set<String>>(emptySet())
     val refreshingTelegramPlaylistIds: StateFlow<Set<String>> = _refreshingTelegramPlaylistIds.asStateFlow()
     private val _isRefreshingAllTelegramSources = MutableStateFlow(false)
@@ -1200,7 +1202,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (telegramSyncJob?.isActive == true) {
-            if (announceResult) showStatus("Pembaruan Telegram sedang berjalan. Tunggu sampai selesai.")
+            if (onlyPlaylistId == null) {
+                pendingAllTelegramRefresh = true
+                pendingTelegramPlaylistIds.clear()
+            } else if (!pendingAllTelegramRefresh) {
+                pendingTelegramPlaylistIds.add(onlyPlaylistId)
+            }
+            if (announceResult) showStatus("Sumber Telegram masuk antrean pembaruan.")
             return
         }
         telegramSyncJob = viewModelScope.launch {
@@ -1232,6 +1240,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (onlyPlaylistId == null) _isRefreshingAllTelegramSources.value = false
                 else _refreshingTelegramPlaylistIds.value = _refreshingTelegramPlaylistIds.value - onlyPlaylistId
                 telegramSyncJob = null
+                val refreshAllNext = pendingAllTelegramRefresh
+                val nextPlaylistId = if (refreshAllNext) null else pendingTelegramPlaylistIds.firstOrNull()
+                if (refreshAllNext) {
+                    pendingAllTelegramRefresh = false
+                    pendingTelegramPlaylistIds.clear()
+                } else if (nextPlaylistId != null) {
+                    pendingTelegramPlaylistIds.remove(nextPlaylistId)
+                }
+                if (refreshAllNext || nextPlaylistId != null) {
+                    startTelegramPlaylistRefresh(nextPlaylistId, announceResult = false)
+                }
             }
         }
     }
