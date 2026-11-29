@@ -120,6 +120,7 @@ fun SourceManagementScreen(
     var showTelegramPinDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(selectedTabIndex, isTelegramUnlocked) {
+        if (selectedTabIndex != 2 && TelegramPinStore.isEnabled(context)) viewModel.lockTelegramAccess()
         if (selectedTabIndex == 2 && !isTelegramUnlocked) {
             selectedTabIndex = 0
             showTelegramPinDialog = true
