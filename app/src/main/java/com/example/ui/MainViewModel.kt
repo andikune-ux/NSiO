@@ -2890,6 +2890,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     updated = updated.copy(url = refreshedStreamUrl, extraInfo = extra)
                 }
 
+                // Persist the refreshed stream identity and start playback before any
+                // optional thumbnail fetch. A slow thumbnail must never hold the player spinner.
+                if (updated != current) runCatching { mediaDao.updateMedia(updated) }
+                if (resumePlayback) {
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        if (_currentlyPlaying.value?.id == item.id) {
+                            if (telegramPlaybackUrl(updated.url, updated.extraInfo) != null) {
+                                _playbackPreparationMessage.value = null
+                                _telegramPlaybackPreparationFailed.value = false
+                                playMedia(updated, skipTelegramMetadataRefresh = true)
+                            } else {
+                                failTelegramPlaybackPreparation("Metadata Telegram sudah diperiksa, tetapi alamat streaming belum lengkap. Tekan Coba Lagi untuk memulihkan sumber.")
+                            }
+                        }
+                    }
+                }
                 if (thumbnailMissing && thumbnailId > 0) {
                     val downloaded = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
                         kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
@@ -2907,20 +2923,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             source.copyTo(target, overwrite = true)
                             TelegramClientManager.deleteDownloadedFile(thumbnailId)
                             updated = updated.copy(thumbnailUrl = Uri.fromFile(target).toString())
-                        }
-                    }
-                }
-                if (updated != current) runCatching { mediaDao.updateMedia(updated) }
-                if (resumePlayback) {
-                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                        if (_currentlyPlaying.value?.id == item.id) {
-                            if (telegramPlaybackUrl(updated.url, updated.extraInfo) != null) {
-                                _playbackPreparationMessage.value = null
-                                _telegramPlaybackPreparationFailed.value = false
-                                playMedia(updated, skipTelegramMetadataRefresh = true)
-                            } else {
-                                failTelegramPlaybackPreparation("Metadata Telegram sudah diperiksa, tetapi alamat streaming belum lengkap. Tekan Coba Lagi untuk memulihkan sumber.")
-                            }
+                            runCatching { mediaDao.updateMedia(updated) }
                         }
                     }
                 }
