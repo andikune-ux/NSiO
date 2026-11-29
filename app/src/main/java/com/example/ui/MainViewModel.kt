@@ -19,6 +19,7 @@ import com.example.data.firebase.FirebaseStorageRepository
 import com.example.data.local.AppDatabase
 import com.example.data.security.PinVault
 import com.example.data.security.TelegramPinStore
+import com.example.data.security.TelegramApiCredentialStore
 import com.example.tiktok.TikTodLocalStore
 import com.example.data.model.MediaItem
 import com.example.data.model.MediaRefreshPolicy
@@ -28,6 +29,7 @@ import com.example.data.model.ProfileSettings
 import com.example.data.model.SourcePlaylist
 import com.example.data.model.TelegramSourceLinkPolicy
 import com.example.data.telegram.TelegramClientManager
+import com.example.data.telegram.TelegramAccountReset
 import com.example.data.telegram.TelegramCatalogSync
 import com.example.data.telegram.telegramPlaybackMimeType
 import kotlin.coroutines.resume
@@ -79,7 +81,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val telegramMetadataRecoveryInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     init {
-        // Telegram account storage is reset by TelegramAccountReset before a new login.
+        // Reset the previous account store before any TDLib client can reopen it.
+        // Resume an already-configured account only after that migration is complete.
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val resetReady = runCatching { TelegramAccountReset.resetLegacyAccountOnce(application) }.getOrDefault(false)
+            if (resetReady) {
+                val credentials = runCatching { TelegramApiCredentialStore(application).loadOrThrow() }.getOrNull()
+                if (credentials != null) TelegramClientManager.initialize(application, "app-global")
+            }
+        }
 
         // Only CloudStream items may enter the plugin URL refresh path.
         player.isCloudStreamSourceActive = {
