@@ -1209,6 +1209,11 @@ class CS3IPlayer(
                 if (player.playbackState == Player.STATE_ENDED) {
                     player.seekTo(0L)
                     lastPositionMs = 0L
+                    lastMediaCacheKey?.takeIf { it.startsWith("telegram:") }
+                        ?.substringAfterLast(':')?.toIntOrNull()?.let { fileId ->
+                            context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
+                                .edit().putInt("telegram_active_file_id", fileId).commit()
+                        }
                     _playerState.value = _playerState.value.copy(currentPositionMs = 0L, playbackEnded = false)
                 }
                 player.play()
