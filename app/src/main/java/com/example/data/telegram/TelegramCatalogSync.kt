@@ -9,6 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -20,8 +23,20 @@ import java.io.File
  * while older messages are still being scanned.
  */
 object TelegramCatalogSync {
+    data class Progress(
+        val running: Boolean = false,
+        val activeSource: String = "",
+        val completedSources: Int = 0,
+        val totalSources: Int = 0,
+        val batchesProcessed: Int = 0,
+        val mediaDiscovered: Int = 0,
+        val status: String = ""
+    )
+
     private const val TAG = "NSiO.TelegramSync"
     private val syncMutex = Mutex()
+    private val mutableProgress = MutableStateFlow(Progress())
+    val progress: StateFlow<Progress> = mutableProgress.asStateFlow()
 
     /** Serialize destructive account reset after any in-flight source sync has finished. */
     suspend fun <T> withAccountReset(block: suspend () -> T): T {
@@ -40,7 +55,18 @@ object TelegramCatalogSync {
         onlyPlaylistId: String? = null
     ): Int {
         if (profileId.isBlank() || !TelegramClientManager.isProfileOwner(context, profileId)) return 0
-        return syncMutex.withLock { runLocked(context, database, profileId, onlyPlaylistId) }
+        return syncMutex.withLock {
+            mutableProgress.value = Progress(running = true, status = "Menyiapkan refresh Telegram…")
+            try {
+                runLocked(context, database, profileId, onlyPlaylistId)
+            } catch (error: Exception) {
+                mutableProgress.value = mutableProgress.value.copy(
+                    running = false,
+                    status = "Refresh gagal: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                )
+                throw error
+            }
+        }
     }
 
     private suspend fun runLocked(
@@ -69,8 +95,13 @@ object TelegramCatalogSync {
             val playlists = database.sourcePlaylistDao().getForProfile(profile.id)
                 .filter { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) }
                 .filter { onlyPlaylistId == null || it.id == onlyPlaylistId }
-            for (storedPlaylist in playlists) {
+            mutableProgress.value = mutableProgress.value.copy(
+                totalSources = playlists.size,
+                status = if (playlists.isEmpty()) "Tidak ada sumber Telegram untuk diperbarui." else "Menyiapkan ${playlists.size} sumber Telegram…"
+            )
+            for ((sourceIndex, storedPlaylist) in playlists.withIndex()) {
                 var playlist = storedPlaylist
+                var batchesProcessed = 0
                 val chatId = playlist.url.removePrefix("telegram://chat/").toLongOrNull() ?: continue
 
                 // Refresh the source's canonical Telegram identity before scanning media.
@@ -256,6 +287,14 @@ object TelegramCatalogSync {
                                     Log.w(TAG, "Gagal mengimpor/memperbaiki pesan ${media.messageId} dari chat $chatId", error)
                                 }
                             }
+                            batchesProcessed++
+                            mutableProgress.value = mutableProgress.value.copy(
+                                activeSource = playlist.name,
+                                completedSources = sourceIndex,
+                                batchesProcessed = batchesProcessed,
+                                mediaDiscovered = addedTotal,
+                                status = "Memeriksa ${playlist.name} • batch $batchesProcessed • $addedTotal media baru ditemukan"
+                            )
                             // Publish the current count after each page, not after the full history.
                             database.sourcePlaylistDao().updateCount(
                                 playlist.id,
@@ -274,6 +313,13 @@ object TelegramCatalogSync {
                             "Checkpoint Telegram untuk '${playlist.name}' gagal disimpan."
                         }
                     }
+                    mutableProgress.value = mutableProgress.value.copy(
+                        activeSource = playlist.name,
+                        completedSources = sourceIndex + 1,
+                        batchesProcessed = batchesProcessed,
+                        mediaDiscovered = addedTotal,
+                        status = "Sumber ${playlist.name} selesai diperiksa"
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -284,11 +330,23 @@ object TelegramCatalogSync {
             }
         }
         if (failures.isNotEmpty()) {
+            mutableProgress.value = mutableProgress.value.copy(
+                running = false,
+                mediaDiscovered = addedTotal,
+                status = "Sebagian sumber gagal diperbarui: ${failures.size} sumber. Data lama dipertahankan."
+            )
             throw IllegalStateException(
                 "Sinkronisasi Telegram belum selesai untuk ${failures.size} sumber. " +
                     failures.take(5).joinToString(" | ")
             )
         }
+        mutableProgress.value = mutableProgress.value.copy(
+            running = false,
+            activeSource = "",
+            completedSources = playlists.size,
+            mediaDiscovered = addedTotal,
+            status = "Refresh selesai • $addedTotal media baru ditemukan"
+        )
         return addedTotal
     }
 
