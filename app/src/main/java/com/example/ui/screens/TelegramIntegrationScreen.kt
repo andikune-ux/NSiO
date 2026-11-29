@@ -134,7 +134,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         resetReady = reset
         pinEnabled = TelegramPinStore.isEnabled(context)
         if (reset) {
-            viewModel.unlockTelegramAccess()
+            if (!pinEnabled) viewModel.unlockTelegramAccess()
             loginStep = 0
             val saved = runCatching { credentialStore.loadOrThrow() }.getOrNull()
             if (saved != null) {
