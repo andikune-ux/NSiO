@@ -213,10 +213,10 @@ class VideoDownloadManager private constructor(private val context: Context) {
         _activeDownloads.value = _activeDownloads.value - id
     } }
 
-    suspend fun cancelDownload(id: String) = withContext(Dispatchers.IO) { operationMutex.withLock {
+    suspend fun cancelDownload(id: String, deleteLocalFile: Boolean = true) = withContext(Dispatchers.IO) { operationMutex.withLock {
         awaitWorkerStopped(id)
         val latest = downloadDao.getDownloadById(id)
-        latest?.localPath?.takeIf { it.isNotBlank() }?.let { path ->
+        if (deleteLocalFile) latest?.localPath?.takeIf { it.isNotBlank() }?.let { path ->
             File("$path.part").delete()
             if (latest.status != "COMPLETED") File(path).delete()
         }
