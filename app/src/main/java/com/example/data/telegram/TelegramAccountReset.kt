@@ -1,0 +1,80 @@
+package com.example.data.telegram
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.example.data.local.AppDatabase
+import com.example.data.security.TelegramApiCredentialStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
+import kotlin.coroutines.resume
+
+/**
+ * One-time migration from the previous Telegram account store.
+ * It removes only Telegram-owned rows/files and leaves the NSiO database,
+ * non-Telegram playlists, profile data, layout, Drive and CloudStream untouched.
+ */
+object TelegramAccountReset {
+    private const val RESET_PREFS = "nsio_telegram_account_reset"
+    private const val RESET_KEY = "account_store_v2_completed"
+
+    suspend fun resetLegacyAccountOnce(context: Context): Boolean {
+        val app = context.applicationContext
+        val marker = app.getSharedPreferences(RESET_PREFS, Context.MODE_PRIVATE)
+        if (marker.getBoolean(RESET_KEY, false)) return true
+        val succeeded = resetAccount(app)
+        if (succeeded) {
+            check(marker.edit().putBoolean(RESET_KEY, true).commit()) {
+                "Penanda reset akun Telegram gagal disimpan."
+            }
+        }
+        return succeeded
+    }
+
+    suspend fun resetAccount(context: Context): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            val app = context.applicationContext
+            TelegramClientManager.closeForAccountReset { tdlibClosed ->
+                if (!tdlibClosed) {
+                    if (continuation.isActive) continuation.resume(false)
+                    return@closeForAccountReset
+                }
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    val succeeded = runCatching {
+                        val database = AppDatabase.getInstance(app)
+                        database.withTransaction {
+                            database.mediaDao().deleteTelegramAccountEntries()
+                            database.sourcePlaylistDao().deleteTelegramAccountPlaylists()
+                        }
+
+                        val credentialStore = TelegramApiCredentialStore(app)
+                        credentialStore.clearAll()
+
+                        val telegramDirectories = listOf(
+                            File(app.filesDir, "telegram"),
+                            File(app.cacheDir, "telegram"),
+                            File(app.cacheDir, "telegram_media_cache"),
+                            File(app.filesDir, "telegram_logs"),
+                            File(app.cacheDir, "telegram_logs")
+                        )
+                        check(telegramDirectories.all { !it.exists() || it.deleteRecursively() }) {
+                            "Sebagian folder Telegram tidak berhasil dihapus."
+                        }
+
+                        app.getSharedPreferences("telegram_source_catalog", Context.MODE_PRIVATE)
+                            .edit().clear().commit()
+                        app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                            .edit().clear().commit()
+
+                        TelegramClientManager.completeAccountReset()
+                        true
+                    }.getOrDefault(false)
+
+                    if (continuation.isActive) continuation.resume(succeeded)
+                }
+            }
+        }
+}
