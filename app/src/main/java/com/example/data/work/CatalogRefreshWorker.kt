@@ -10,6 +10,7 @@ import com.example.data.model.MediaItem
 import com.example.data.model.MediaRefreshPolicy
 import com.example.data.plugin.PluginManager
 import com.example.data.telegram.TelegramCatalogSync
+import com.example.data.telegram.TelegramClientManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -173,17 +174,28 @@ class CatalogRefreshWorker(
         // Telegram uses the same periodic catalog lifecycle; its last successful
         // Room cache is never cleared when the account or a source is unavailable.
         // Telegram login is app-global, while each NSiO profile keeps its own playlists.
+        var telegramRefreshDeferred = false
         try {
             database.profileDao().getAllProfilesList().forEach { profile ->
-                refreshed += TelegramCatalogSync.run(applicationContext, database, profile.id)
+                val hasTelegramSources = database.sourcePlaylistDao().getForProfile(profile.id)
+                    .any { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) }
+                if (hasTelegramSources) {
+                    refreshed += TelegramCatalogSync.run(applicationContext, database, profile.id)
+                    // run() can return 0 when TDLib never reaches READY. Do not treat that
+                    // as a successful periodic refresh; let WorkManager retry with backoff.
+                    if (TelegramClientManager.state.value.stage != TelegramClientManager.AuthStage.READY) {
+                        telegramRefreshDeferred = true
+                    }
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            telegramRefreshDeferred = true
             failures++
         }
 
-        if (failures > 0 && refreshed == 0) Result.retry() else Result.success()
+        if (telegramRefreshDeferred || (failures > 0 && refreshed == 0)) Result.retry() else Result.success()
     }
 
     companion object {
