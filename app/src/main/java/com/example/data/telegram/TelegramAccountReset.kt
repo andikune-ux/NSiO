@@ -18,9 +18,9 @@ import java.io.File
 import kotlin.coroutines.resume
 
 /**
- * One-time migration from the previous Telegram account store.
- * It removes only Telegram-owned rows/files and leaves the NSiO database,
- * non-Telegram playlists, profile data, layout, Drive and CloudStream untouched.
+ * Account cleanup is reserved for an explicit, confirmed Telegram logout.
+ * The integration screen's one-time migration gate is non-destructive and never
+ * removes a saved TDLib session, credentials, PIN, catalog, or playlist.
  */
 object TelegramAccountReset {
     private const val RESET_PREFS = "nsio_telegram_account_reset"
