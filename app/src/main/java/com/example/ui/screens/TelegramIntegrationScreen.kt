@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Context
-import android.widget.Toast
+import com.example.ui.components.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
