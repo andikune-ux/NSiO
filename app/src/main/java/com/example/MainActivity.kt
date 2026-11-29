@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
             val cacheResetScope = rememberCoroutineScope()
             var cacheResetRunning by remember { mutableStateOf(false) }
             var secretMessage by remember { mutableStateOf<String?>(null) }
+            var pendingCrashLog by remember { mutableStateOf(CrashLogStore.read(context)) }
             var showCacheResetConfirm by remember { mutableStateOf(false) }
             var showShortcutUpdatePopup by remember { mutableStateOf(false) }
             var shortcutUpdateChecking by remember { mutableStateOf(false) }
@@ -290,6 +291,35 @@ class MainActivity : ComponentActivity() {
                     dismissButton = {
                         if (release?.available == true) {
                             Button(onClick = { showShortcutUpdatePopup = false }) { Text("NANTI") }
+                        }
+                    }
+                )
+            }
+
+            pendingCrashLog?.let { crashLog ->
+                AlertDialog(
+                    onDismissRequest = {
+                        CrashLogStore.clear(context)
+                        pendingCrashLog = null
+                    },
+                    title = { Text("NSiO berhenti tiba-tiba") },
+                    text = {
+                        Material3Text(
+                            text = crashLog,
+                            modifier = Modifier.verticalScroll(rememberScrollState())
+                        )
+                    },
+                    confirmButton = {
+                        Row {
+                            Button(onClick = {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    ?.setPrimaryClip(ClipData.newPlainText("NSiO Crash Log", crashLog))
+                                secretMessage = "Crash log berhasil disalin."
+                            }) { Text("Salin log") }
+                            Button(onClick = {
+                                CrashLogStore.clear(context)
+                                pendingCrashLog = null
+                            }) { Text("Kembali ke aplikasi") }
                         }
                     }
                 )

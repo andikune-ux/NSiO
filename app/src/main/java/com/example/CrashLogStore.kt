@@ -16,7 +16,7 @@ object CrashLogStore {
         ?.takeIf { it.isNotBlank() }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_LAST).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_LAST).commit()
     }
 
     fun install(context: Context) {

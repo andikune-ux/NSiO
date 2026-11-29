@@ -225,7 +225,26 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     AnimatedContent(targetState = loginStep, transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut()) }, label = "telegram_login_steps") { step ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             when (step) {
-                                0 -> { Text("Hubungkan akun Telegram"); Button(onClick = { loginStep = 1 }, enabled = resetReady, modifier = Modifier.fillMaxWidth()) { Text("Hubungkan Telegram") } }
+                                0 -> {
+                                    when (state.stage) {
+                                        TelegramClientManager.AuthStage.INITIALIZING -> {
+                                            Text("Memulihkan sesi Telegram yang tersimpan…")
+                                        }
+                                        TelegramClientManager.AuthStage.ERROR -> {
+                                            Text("Status sesi Telegram belum dapat dipastikan. Data akun dan database lokal tidak dihapus.")
+                                            Text(state.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                                        }
+                                        TelegramClientManager.AuthStage.NOT_CONFIGURED -> {
+                                            Text("Hubungkan akun Telegram")
+                                            Button(
+                                                onClick = { loginStep = 1 },
+                                                enabled = resetReady && !resetInProgress,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Hubungkan Telegram") }
+                                        }
+                                        else -> Text("Menyiapkan status akun Telegram…")
+                                    }
+                                }
                                 1 -> { TextButton(onClick = { loginStep = 0 }) { Text("Kembali") }; Text("Tahap 1 · API Telegram"); OutlinedTextField(apiId, { apiId = it.filter(Char::isDigit).take(20) }, modifier = Modifier.fillMaxWidth(), label = { Text("API ID") }); OutlinedTextField(apiHash, { apiHash = it.filter { c -> c in '0'..'9' || c.lowercaseChar() in 'a'..'f' }.take(32) }, modifier = Modifier.fillMaxWidth(), label = { Text("API HASH") }, visualTransformation = PasswordVisualTransformation()); Button(onClick = { runCatching { credentialStore.save(apiId.trim(), apiHash.trim()); credentialsSaved = true; TelegramClientManager.initialize(context, "app-global") }.onFailure { feedback = it.localizedMessage } }, enabled = resetReady && apiId.isNotBlank() && apiHash.length == 32 && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Masuk") } }
                                 2 -> { TextButton(onClick = { loginStep = 1 }) { Text("Kembali") }; Text("Tahap 2 · Nomor telepon"); OutlinedTextField(phone, { phone = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nomor + kode negara") }); Button(onClick = { runCatching { TelegramClientManager.submitPhoneNumber(phone) }.onFailure { feedback = it.localizedMessage } }, enabled = phone.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Kirim kode") } }
                                 3 -> { TextButton(onClick = { loginStep = 2 }) { Text("Kembali") }; Text("Tahap 3 · Kode login"); OutlinedTextField(code, { code = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("Kode Telegram") }); Button(onClick = { runCatching { TelegramClientManager.submitCode(code) }.onFailure { feedback = it.localizedMessage } }, enabled = code.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Verifikasi") }; TextButton(onClick = { TelegramClientManager.resendAuthenticationCode() }, enabled = !state.isAuthenticating) { Text("Kirim ulang kode") } }
@@ -249,21 +268,23 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                             resetInProgress = true
                                             feedback = null
                                             coroutineScope.launch {
-                                                val reset = runCatching { TelegramAccountReset.resetAccount(context) }.getOrDefault(false)
+                                                val reset = runCatching {
+                                                    TelegramAccountReset.resetLegacyAccountOnce(context)
+                                                }.getOrDefault(false)
                                                 resetReady = reset
-                                                resetInProgress = false
                                                 if (reset) {
-                                                    loginStep = 0
-                                                    apiId = ""
-                                                    apiHash = ""
-                                                    credentialsSaved = false
-                                                    pinEnabled = TelegramPinStore.isEnabled(context)
-                                                    if (!pinEnabled) viewModel.unlockTelegramAccess()
+                                                    val saved = runCatching { credentialStore.loadOrThrow() }.getOrNull()
+                                                    if (saved != null) {
+                                                        apiId = saved.apiId
+                                                        apiHash = saved.apiHash
+                                                        credentialsSaved = true
+                                                        TelegramClientManager.initialize(context, "app-global")
+                                                    }
                                                     feedback = null
-                                                    Toast.makeText(context, "Data lokal Telegram berhasil direset. Akun baru siap dihubungkan.", Toast.LENGTH_LONG).show()
                                                 } else {
-                                                    feedback = "Reset belum selesai. Database lama tetap dilindungi. Tekan Coba Hubungkan Kembali lagi setelah proses sebelumnya berhenti."
+                                                    feedback = "Pemeriksaan ulang belum berhasil. Database, kredensial, dan sesi Telegram tetap dipertahankan."
                                                 }
+                                                resetInProgress = false
                                             }
                                         } else {
                                             TelegramClientManager.retryInitialization(context, "app-global")
@@ -271,7 +292,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                     },
                                     enabled = !state.isAuthenticating && !resetInProgress
                                 ) {
-                                    Text(if (!resetReady) "Coba Hubungkan Kembali" else "Coba hubungkan kembali")
+                                    Text(if (!resetReady) "Ulangi pemeriksaan Telegram" else "Coba hubungkan kembali")
                                 }
                             }
                             if (feedback != null) Text(feedback!!, color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
