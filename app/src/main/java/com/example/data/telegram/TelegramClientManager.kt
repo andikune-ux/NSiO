@@ -573,6 +573,24 @@ object TelegramClientManager {
         send(TdApi.CheckAuthenticationCode(value))
     }
 
+    fun resendAuthenticationCode() {
+        val activeClient = client ?: run {
+            mutableState.value = mutableState.value.copy(stage = AuthStage.ERROR, message = "Koneksi Telegram belum tersedia untuk meminta kode ulang.")
+            return
+        }
+        mutableState.value = mutableState.value.copy(isAuthenticating = true, message = "Meminta Telegram mengirim ulang kode verifikasi…")
+        activeClient.send(TdApi.ResendAuthenticationCode()) { result ->
+            mutableState.value = mutableState.value.copy(
+                isAuthenticating = false,
+                message = when (result) {
+                    is TdApi.Ok -> "Permintaan kode ulang diterima Telegram. Periksa metode pengiriman yang ditampilkan Telegram."
+                    is TdApi.Error -> "Telegram menolak pengiriman ulang kode (${result.code}): ${result.message}"
+                    else -> "Telegram memberikan respons kode ulang yang tidak dikenal."
+                }
+            )
+        }
+    }
+
     fun submitPassword(password: String) {
         require(password.isNotBlank()) { "Kata sandi tidak boleh kosong." }
         mutableState.value = mutableState.value.copy(isAuthenticating = true, message = "Memverifikasi kata sandi dua langkah…")
@@ -1482,9 +1500,16 @@ object TelegramClientManager {
         // Also handle TDLib revoking this client while terminating other sessions.
         pendingLifecycleCloseCallback = finishAfterTdlibClosed
         // Revoke other active Telegram sessions, then log out this NSiO session.
-        activeClient.send(TdApi.TerminateAllOtherSessions()) {
-            mutableState.value = mutableState.value.copy(message = "Mengakhiri sesi Telegram NSiO…")
-            activeClient.send(TdApi.LogOut()) {
+        activeClient.send(TdApi.TerminateAllOtherSessions()) { terminateResult ->
+            val terminateWarning = (terminateResult as? TdApi.Error)?.let {
+                "Telegram gagal mengakhiri sesi lain (${it.code}): ${it.message}. "
+            }.orEmpty()
+            mutableState.value = mutableState.value.copy(message = terminateWarning + "Mengakhiri sesi Telegram NSiO…")
+            activeClient.send(TdApi.LogOut()) { logoutResult ->
+                val logoutWarning = (logoutResult as? TdApi.Error)?.let {
+                    "Logout cloud Telegram gagal (${it.code}): ${it.message}. Data lokal tetap akan ditutup dan direset; periksa sesi Telegram dari perangkat lain. "
+                }.orEmpty()
+                mutableState.value = mutableState.value.copy(message = terminateWarning + logoutWarning + "Menutup database TDLib lokal…")
                 synchronized(this) {
                     if (completed.get()) return@synchronized
                     if (client !== activeClient) {
