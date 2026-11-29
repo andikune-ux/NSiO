@@ -168,7 +168,7 @@ fun PlaylistSelectionScreen(
                         Text("Buka daftar Telegram • PIN diperlukan", fontSize = 11.sp)
                     }
                 }
-                if (playlists.isEmpty()) {
+                if (playlists.none { !it.sourceType.startsWith("TELEGRAM", true) && !it.sourceType.equals("SERVER", ignoreCase = true) }) {
                     Text("Belum ada playlist atau sumber tersimpan. Tambahkan sumber melalui Manajemen Sumber.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     playlists.filterNot { it.sourceType.startsWith("TELEGRAM", true) || it.sourceType.equals("SERVER", ignoreCase = true) }.forEach { playlist ->
