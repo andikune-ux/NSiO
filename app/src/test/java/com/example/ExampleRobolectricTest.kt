@@ -165,9 +165,17 @@ class ExampleRobolectricTest {
       .putString("home_sort_profile_a", "TITLE").commit()
     context.getSharedPreferences("nsio_cloudstream_plugin_order", Context.MODE_PRIVATE).edit()
       .putString("plugin_order_profile_a", """["provider-a","provider-b"]""").commit()
-    com.example.tiktok.TikTodLocalStore(context).setSelectedAvatar("profile_a", "p2:custom-avatar")
+    com.example.tiktok.TikTodLocalStore(context).apply {
+      setSelectedAvatar("profile_a", "p2:custom-avatar")
+      syncEligibleVideos("profile_a", listOf("a1", "tg1"))
+      markVideoStarted("profile_a", "tg1")
+    }
     val media = listOf(
       MediaItem(id = "a1", profileId = "profile_a", title = "Owned", url = "https://example.com/a.mp4", caption = "Caption milik profil A"),
+      // Source identity must exclude Telegram even when its title was renamed or URL looks generic.
+      MediaItem(id = "tg1", profileId = "profile_a", title = "Judul sudah diedit", url = "https://cdn.example.com/video.mp4", sourceType = "TELEGRAM_CHANNEL"),
+      MediaItem(id = "tg2", profileId = "profile_a", title = "Metadata Telegram", url = "https://cdn.example.com/other.mp4", sourceType = "LINK", extraInfo = "chatId=123&messageId=456&fileId=789"),
+      MediaItem(id = "tg3", profileId = "profile_a", title = "Playlist Telegram", url = "https://cdn.example.com/third.mp4", sourceType = "LINK", playlistId = "telegram_playlist"),
       MediaItem(id = "b1", profileId = "profile_b", title = "Other", url = "https://example.com/b.mp4")
     )
 
@@ -176,7 +184,10 @@ class ExampleRobolectricTest {
       profile = profile,
       settings = ProfileSettings(profileId = "profile_a", language = "EN", themeMode = "LIGHT", displayMode = "HP", gridColumnsPhone = 3),
       mediaList = media,
-      sourcePlaylists = listOf(SourcePlaylist(id = "playlist_a", profileId = "profile_a", name = "Favorit", url = "https://example.com/list")),
+      sourcePlaylists = listOf(
+        SourcePlaylist(id = "playlist_a", profileId = "profile_a", name = "Favorit", url = "https://example.com/list"),
+        SourcePlaylist(id = "telegram_playlist", profileId = "profile_a", name = "Sumber Telegram", url = "telegram://chat/123", sourceType = "TELEGRAM_CHANNEL")
+      ),
       profilePin = "",
       avatarAssignments = mapOf("a1" to "p1:balqyz"),
       storageRootOverride = File(context.cacheDir, "profile-backup-test-root")
@@ -189,6 +200,12 @@ class ExampleRobolectricTest {
     val exportedMedia = json.getJSONArray("mediaItems")
     assertEquals(1, exportedMedia.length())
     assertEquals("a1", exportedMedia.getJSONObject(0).getString("id"))
+    assertEquals(1, json.getJSONArray("sourcePlaylists").length())
+    assertEquals("playlist_a", json.getJSONArray("sourcePlaylists").getJSONObject(0).getString("id"))
+    val exportedTikTod = json.getJSONObject("tikTodPreferences")
+    assertEquals("", exportedTikTod.getString("lastVideoId"))
+    assertEquals(1, exportedTikTod.getJSONArray("knownVideos").length())
+    assertEquals("a1", exportedTikTod.getJSONArray("knownVideos").getString(0))
     assertEquals("Caption milik profil A", exportedMedia.getJSONObject(0).getString("caption"))
     assertEquals("Profile A", json.getString("sourceProfileName"))
     val exportedSettings = json.getJSONObject("settings")
@@ -213,6 +230,14 @@ class ExampleRobolectricTest {
     assertTrue(cloudStreamBackup.has("installedPlugins"))
     assertEquals("Favorit", json.getJSONArray("sourcePlaylists").getJSONObject(0).getString("name"))
     assertTrue(backupFile.name.contains("profile_a"))
+  }
+
+  @Test
+  fun telegramMediaIsClassifiedBySourceIdentity() {
+    assertTrue(BackupUtils.isTelegramSourceReference("TELEGRAM_BOT", "https://cdn.example.com/video.mp4"))
+    assertTrue(BackupUtils.isTelegramSourceReference("LINK", "https://cdn.example.com/video.mp4", extraInfo = "chatId=7&messageId=9&fileId=11"))
+    assertTrue(BackupUtils.isTelegramSourceReference("LINK", "https://cdn.example.com/video.mp4", playlistId = "tg-source", telegramPlaylistIds = setOf("tg-source")))
+    assertTrue(BackupUtils.isTelegramSourceReference("TELEGRAM_GROUP", "telegram://media/7/9/11.mp4"))
   }
 
 }
