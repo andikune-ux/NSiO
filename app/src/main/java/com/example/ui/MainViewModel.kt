@@ -247,6 +247,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Currently playing media
     private val _playbackPreparationMessage = MutableStateFlow<String?>(null)
     val playbackPreparationMessage: StateFlow<String?> = _playbackPreparationMessage.asStateFlow()
+    private val _telegramPlaybackPreparationFailed = MutableStateFlow(false)
+    val telegramPlaybackPreparationFailed: StateFlow<Boolean> = _telegramPlaybackPreparationFailed.asStateFlow()
+
+    private fun failTelegramPlaybackPreparation(message: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            _playbackPreparationMessage.value = null
+            _telegramPlaybackPreparationFailed.value = true
+            showStatus(message)
+        }
+    }
 
     /**
      * Opens the player shell immediately while a CloudStream provider resolves a real stream URL.
@@ -2816,13 +2826,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val messageId = identity?.messageId
         if (chatId == null || messageId == null) {
             telegramMetadataRecoveryInFlight.remove(item.id)
-            if (resumePlayback) showStatus("Identitas pesan Telegram tidak tersedia di data lokal. Sinkronkan sumber Telegram untuk memulihkannya.")
+            if (resumePlayback) failTelegramPlaybackPreparation("Identitas pesan Telegram tidak tersedia. Gunakan Coba Lagi untuk memulihkan sumber asal.")
             return
         }
         // Skip excess visible-card requests instead of building an unbounded TDLib queue.
         if (!telegramMetadataRecoverySlots.tryAcquire()) {
             telegramMetadataRecoveryInFlight.remove(item.id)
-            if (resumePlayback) showStatus("Antrean pemulihan metadata Telegram sedang penuh. Coba putar kembali sebentar lagi.")
+            if (resumePlayback) failTelegramPlaybackPreparation("Antrean pemulihan metadata Telegram sedang penuh. Coba lagi sebentar.")
             return
         }
 
@@ -2835,11 +2845,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 } ?: run {
-                    if (resumePlayback) showStatus("Telegram tidak mengembalikan metadata pesan. Periksa koneksi dan akses akun, lalu sinkronkan sumber.")
+                    if (resumePlayback) failTelegramPlaybackPreparation("Telegram tidak mengembalikan metadata pesan. Periksa koneksi, lalu tekan Coba Lagi.")
                     return@launch
                 }
                 if (media.fileId <= 0) {
-                    if (resumePlayback) showStatus("Telegram mengembalikan identitas file yang tidak valid. Metadata belum dapat dipakai untuk pemutaran.")
+                    if (resumePlayback) failTelegramPlaybackPreparation("Identitas file Telegram tidak valid. Tekan Coba Lagi untuk mengulang pemulihan.")
                     return@launch
                 }
 
@@ -2905,9 +2915,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
                         if (_currentlyPlaying.value?.id == item.id) {
                             if (telegramPlaybackUrl(updated.url, updated.extraInfo) != null) {
-                                playMedia(updated)
+                                _playbackPreparationMessage.value = null
+                                _telegramPlaybackPreparationFailed.value = false
+                                playMedia(updated, skipTelegramMetadataRefresh = true)
                             } else {
-                                showStatus("Metadata Telegram sudah diperiksa, tetapi identitas streaming masih belum lengkap. Sinkronkan ulang sumber tersebut.")
+                                failTelegramPlaybackPreparation("Metadata Telegram sudah diperiksa, tetapi alamat streaming belum lengkap. Tekan Coba Lagi untuk memulihkan sumber.")
                             }
                         }
                     }
@@ -2916,7 +2928,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw error
             } catch (error: Exception) {
                 android.util.Log.w("NSiO.TelegramMetadata", "Metadata recovery failed for ${item.id}", error)
-                if (resumePlayback) showStatus("Pemulihan metadata Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}")
+                if (resumePlayback) failTelegramPlaybackPreparation("Pemulihan metadata Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}. Tekan Coba Lagi.")
             } finally {
                 telegramMetadataRecoverySlots.release()
                 telegramMetadataRecoveryInFlight.remove(item.id)
@@ -3032,9 +3044,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playMedia(item: MediaItem) {
+    fun playMedia(item: MediaItem, skipTelegramMetadataRefresh: Boolean = false) {
         if (item.sourceType.startsWith("TELEGRAM", true) && !_isTelegramUnlocked.value) {
             showStatus("Playlist Telegram terkunci. Buka Daftar Playlist dan verifikasi PIN NSiO terlebih dahulu.")
+            return
+        }
+        if (item.sourceType.startsWith("TELEGRAM", true) && !skipTelegramMetadataRefresh) {
+            syncPlaybackQueue(item)
+            player.clearError()
+            player.stop()
+            _currentlyPlaying.value = item
+            _playbackPreparationMessage.value = "Memeriksa identitas pesan dan menyiapkan sumber Telegram..."
+            _telegramPlaybackPreparationFailed.value = false
+            ensureTelegramMediaMetadata(item, resumePlayback = true)
             return
         }
         syncPlaybackQueue(item)
