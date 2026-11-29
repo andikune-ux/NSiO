@@ -800,8 +800,7 @@ object TelegramClientManager {
             activeClient.send(TdApi.GetChat(chatId), { result ->
                 if (result is TdApi.Chat) {
                     upsertChat(result)
-                    loadRecentMedia(result.id)
-                    onResolved(result.id, "Sumber private ditemukan. Akun Anda memiliki akses.")
+                    onResolved(result.id, "Sumber private ditemukan. Akun Anda memiliki akses. Pilih media secara manual setelah sumber tersimpan.")
                 } else if (result is TdApi.Error) {
                     onResolved(null, "Channel private belum dapat diakses (${result.code}). Pastikan akun sudah bergabung dan memiliki izin melihat pesan.")
                 } else onResolved(null, "Telegram tidak mengembalikan informasi channel tersebut.")
@@ -816,8 +815,7 @@ object TelegramClientManager {
         activeClient.send(TdApi.SearchPublicChat(username), { result ->
             if (result is TdApi.Chat) {
                 upsertChat(result)
-                loadRecentMedia(result.id)
-                onResolved(result.id, "Sumber Telegram ditemukan: ${result.title}.")
+                onResolved(result.id, "Sumber Telegram ditemukan: ${result.title}. Pilih media secara manual setelah sumber tersimpan.")
             } else if (result is TdApi.Error) {
                 onResolved(null, if (result.code == 400 || result.code == 404)
                     "Sumber tidak ditemukan atau tidak dapat diakses. Periksa link dan izin akun."
