@@ -1137,11 +1137,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Register a selected Telegram chat and cache its original Telegram profile photo. */
-    fun addTelegramChatPlaylist(chatId: Long, chatTitle: String) {
-        val profileId = _activeProfile.value?.id ?: run { showStatus("Profil aktif tidak ditemukan"); return }
+    /** Register a selected Telegram chat and report completion only after local persistence. */
+    fun addTelegramChatPlaylist(
+        chatId: Long,
+        chatTitle: String,
+        onFinished: (Boolean) -> Unit = {}
+    ) {
+        val profileId = _activeProfile.value?.id ?: run {
+            showStatus("Profil aktif tidak ditemukan")
+            onFinished(false)
+            return
+        }
         viewModelScope.launch {
-            runCatching {
+            val success = runCatching {
                 var playlist = ensureSourcePlaylist("telegram://chat/$chatId", chatTitle, "TELEGRAM", profileId)
                 val photoPath = kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
                     TelegramClientManager.downloadChatPhoto(chatId) { path ->
@@ -1166,12 +1174,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 showStatus("Sumber Telegram '${playlist.name}' tersimpan. Mengambil media yang dapat diakses…")
                 startTelegramPlaylistRefresh(playlist.id, announceResult = true)
+                true
             }.onFailure {
                 showStatus("Gagal menambahkan sumber Telegram: ${it.localizedMessage ?: "kesalahan database"}")
-            }
+            }.getOrDefault(false)
+            onFinished(success)
         }
     }
 
+    /** Add selected Telegram sources sequentially and report actual save results. */
+    fun addTelegramChatPlaylistsBatch(
+        chats: List<Pair<Long, String>>,
+        onFinished: (added: Int, failed: Int) -> Unit = { _, _ -> }
+    ) {
+        viewModelScope.launch {
+            var added = 0
+            var failed = 0
+            chats.distinctBy { it.first }.forEach { (chatId, title) ->
+                val success = kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { continuation ->
+                    addTelegramChatPlaylist(chatId, title) { result ->
+                        if (continuation.isActive) continuation.resume(result)
+                    }
+                }
+                if (success) added++ else failed++
+            }
+            onFinished(added, failed)
+        }
+    }
     /**
      * Synchronizes every saved Telegram group/channel playlist from the oldest accessible
      * history to the newest post. Existing IDs are retained, so repeat syncs only add new media.
