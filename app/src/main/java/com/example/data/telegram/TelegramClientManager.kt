@@ -979,7 +979,10 @@ object TelegramClientManager {
                     if (media == null) {
                         onFinished(MessageMediaLookup(confirmedUnavailable = true))
                     } else {
-                        onFinished(MessageMediaLookup(media = media))
+                        cacheDiscoveredMedia(chatId, listOf(media))
+                        val normalized = cachedMediaCandidates(chatId)
+                            .firstOrNull { it.messageId == messageId } ?: media
+                        onFinished(MessageMediaLookup(media = normalized))
                     }
                 }
                 is TdApi.Error -> {
