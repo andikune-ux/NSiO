@@ -942,7 +942,7 @@ object TelegramClientManager {
             }
         }.getOrDefault(emptyMap()).toMutableMap()
         mediaItems.forEach { cached[it.messageId] = it }
-        val bounded = cached.values.sortedByDescending { it.createdAt }.take(2000)
+        val bounded = cached.values.sortedByDescending { it.createdAt }.take(500)
         val array = JSONArray()
         bounded.forEach { media ->
             array.put(JSONObject().apply {
