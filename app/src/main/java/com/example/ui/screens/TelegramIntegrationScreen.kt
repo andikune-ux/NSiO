@@ -115,6 +115,9 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             state.message.startsWith("TDLib belum menyelesaikan penutupan") ||
             state.message.startsWith("TDLib menolak permintaan penutupan") ||
             state.message.startsWith("TDLib terlambat mengakui") ||
+            state.message.startsWith("Meminta Telegram mengakhiri sesi NSiO") ||
+            state.message.startsWith("Menutup database Telegram lama") ||
+            state.message.startsWith("TDLib menerima penutupan database") ||
             state.message.startsWith("Mengakhiri sesi Telegram NSiO") ||
             state.message.startsWith("Server menerima logout sesi NSiO") ||
             state.message.startsWith("Logout sesi NSiO terkonfirmasi") ||
