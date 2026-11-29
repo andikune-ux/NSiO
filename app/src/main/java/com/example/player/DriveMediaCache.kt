@@ -18,9 +18,12 @@ import java.io.File
 internal object DriveMediaCache {
     private const val MAX_CACHE_BYTES = 1024L * 1024L * 1024L // 1 GiB
     private const val CACHE_DIRECTORY = "nsio_drive_media_cache"
+    private const val TELEGRAM_CACHE_DIRECTORY = "nsio_telegram_video_cache"
 
     @Volatile
     private var instance: SimpleCache? = null
+    @Volatile
+    private var telegramInstance: SimpleCache? = null
     private var activeReaders: Int = 0
     private var maintenanceInProgress: Boolean = false
 
@@ -70,6 +73,34 @@ internal object DriveMediaCache {
             }.isSuccess
         } else {
             val directory = File(context.applicationContext.cacheDir, CACHE_DIRECTORY)
+            !directory.exists() || directory.deleteRecursively()
+        }
+    }
+
+    /**
+     * Telegram playback cache is independent from Drive/CloudStream and has no
+     * automatic LRU eviction. Watched byte ranges remain reusable until the user
+     * clears Android app cache; this prevents silent re-download on replay.
+     */
+    fun getTelegram(context: Context): Cache {
+        return telegramInstance ?: synchronized(this) {
+            telegramInstance ?: SimpleCache(
+                File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY),
+                androidx.media3.datasource.cache.NoOpCacheEvictor(),
+                StandaloneDatabaseProvider(context.applicationContext)
+            ).also { telegramInstance = it }
+        }
+    }
+
+    fun clearTelegram(context: Context): Boolean = synchronized(this) {
+        if (activeReaders > 0) return@synchronized false
+        val activeCache = telegramInstance
+        if (activeCache != null) {
+            runCatching {
+                activeCache.keys.toList().forEach { key -> activeCache.removeResource(key) }
+            }.isSuccess
+        } else {
+            val directory = File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY)
             !directory.exists() || directory.deleteRecursively()
         }
     }
