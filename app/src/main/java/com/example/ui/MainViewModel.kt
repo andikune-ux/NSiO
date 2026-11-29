@@ -1646,7 +1646,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         fun collectTelegramFileIds(extraInfo: String, target: MutableSet<Int>) {
                             extraInfo.split('&').forEach { entry ->
                                 val parts = entry.split('=', limit = 2)
-                                if (parts.size == 2 && (parts[0] == "fileId" || parts[0] == "thumbnailFileId")) {
+                                if (parts.size == 2 && parts[0] == "fileId") {
                                     parts[1].toIntOrNull()?.takeIf { it > 0 }?.let(target::add)
                                 }
                             }
