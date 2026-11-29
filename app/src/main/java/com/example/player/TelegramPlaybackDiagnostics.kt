@@ -89,21 +89,25 @@ object TelegramPlaybackDiagnostics {
         readHistory(context).firstOrNull { it.id == id }
 
     fun delete(context: Context, id: String) {
-        synchronized(lock) {
+        writer.execute {
             runCatching {
-                val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val kept = readHistory(context).filterNot { it.id == id }
-                val json = JSONArray()
-                kept.forEach { json.put(JSONObject().put("id", it.id).put("timestamp", it.timestamp).put("stage", it.stage).put("detail", it.detail)) }
-                prefs.edit().putString(KEY_ENTRIES, json.toString()).commit()
+                synchronized(lock) {
+                    val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    val kept = readHistory(context).filterNot { it.id == id }
+                    val json = JSONArray()
+                    kept.forEach { json.put(JSONObject().put("id", it.id).put("timestamp", it.timestamp).put("stage", it.stage).put("detail", it.detail)) }
+                    prefs.edit().putString(KEY_ENTRIES, json.toString()).commit()
+                }
             }
         }
     }
 
     fun clear(context: Context) {
-        synchronized(lock) {
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().remove(KEY_ENTRIES).commit()
+        writer.execute {
+            synchronized(lock) {
+                context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().remove(KEY_ENTRIES).commit()
+            }
         }
     }
 
