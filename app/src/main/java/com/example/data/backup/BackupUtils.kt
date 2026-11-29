@@ -44,13 +44,12 @@ object BackupUtils {
         isTelegramSourceReference(playlist.sourceType, playlist.url)
 
     private fun isTelegramSourceUrl(value: String): Boolean {
-        val normalized = value.trim().lowercase()
-        return normalized.startsWith("telegram://") ||
-            normalized.startsWith("tg://") ||
-            normalized.startsWith("https://t.me/") ||
-            normalized.startsWith("http://t.me/") ||
-            normalized.startsWith("https://telegram.me/") ||
-            normalized.startsWith("http://telegram.me/")
+        val normalized = value.trim()
+        if (normalized.startsWith("telegram://", true) || normalized.startsWith("tg://", true)) return true
+        val uri = runCatching { URI(normalized) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase().orEmpty()
+        return host == "t.me" || host.endsWith(".t.me") ||
+            host == "telegram.me" || host.endsWith(".telegram.me")
     }
 
     internal fun isTelegramSourceReference(
@@ -64,8 +63,9 @@ object BackupUtils {
         if (sourceType.startsWith("TELEGRAM", ignoreCase = true)) return true
         if (playlistId.isNotBlank() && playlistId in telegramPlaylistIds) return true
         if (isTelegramSourceUrl(url) || isTelegramSourceUrl(sourceUrl)) return true
-        val metadataKeys = extraInfo.split('&').map { it.substringBefore('=').trim() }.toSet()
-        return "chatId" in metadataKeys && ("messageId" in metadataKeys || "fileId" in metadataKeys)
+        val metadataKeys = extraInfo.split('&').map { it.substringBefore('=').trim().lowercase() }.toSet()
+        return ("chatid" in metadataKeys || "chat_id" in metadataKeys) &&
+            ("messageid" in metadataKeys || "message_id" in metadataKeys || "fileid" in metadataKeys || "file_id" in metadataKeys)
     }
 
     internal fun isTelegramMediaForBackup(
@@ -146,7 +146,9 @@ object BackupUtils {
             val exportPlaylists = profilePlaylists.filterNot(::isTelegramPlaylistForBackup)
             val telegramMediaIds = profileItems
                 .filter { isTelegramMediaForBackup(it, telegramPlaylistIds) }
-                .mapTo(hashSetOf()) { it.id }
+                .flatMapTo(hashSetOf()) { item ->
+                    listOf(item.id, TikTodFeedPolicy.assignmentKey(item), canonicalMediaIdentity(item))
+                }
             val tikTodPreferences = TikTodLocalStore(context).exportProfilePreferences(profile.id).apply {
                 if (optString("lastVideoId") in telegramMediaIds) put("lastVideoId", "")
                 listOf("knownVideos", "newVideos").forEach { key ->
@@ -442,6 +444,9 @@ object BackupUtils {
                 val mediaArr = root.optJSONArray("mediaItems")
                 if (mediaArr != null) {
                     val restoredItems = mutableListOf<MediaItem>()
+                    val existingTelegramPlaylistIds = database.sourcePlaylistDao().getAll()
+                        .filter(::isTelegramPlaylistForBackup)
+                        .mapTo(hashSetOf()) { it.id }
                     for (i in 0 until mediaArr.length()) {
                         val m = mediaArr.getJSONObject(i)
                         val restoredItem = MediaItem(
@@ -465,7 +470,7 @@ object BackupUtils {
                                 extraInfo = m.optString("extraInfo", ""),
                                 caption = m.optString("caption", "")
                             )
-                        if (!isTelegramMediaForBackup(restoredItem)) restoredItems.add(restoredItem)
+                        if (!isTelegramMediaForBackup(restoredItem, existingTelegramPlaylistIds)) restoredItems.add(restoredItem)
                     }
                     val normalizedItems = restoreSourcePlaylists(database, restoredItems)
                     mediaDao.insertAll(normalizedItems)
@@ -527,6 +532,7 @@ object BackupUtils {
                     val playlistIdMap = mutableMapOf<String, String>()
                     val playlistArray = root.optJSONArray("sourcePlaylists") ?: JSONArray()
                     val backupTelegramPlaylistIds = buildSet {
+                        existingPlaylists.filter(::isTelegramPlaylistForBackup).forEach { add(it.id) }
                         for (index in 0 until playlistArray.length()) {
                             val source = playlistArray.optJSONObject(index) ?: continue
                             if (isTelegramSourceReference(source.optString("sourceType"), source.optString("url"))) {
