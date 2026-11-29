@@ -1313,22 +1313,26 @@ object TelegramClientManager {
             is TdApi.ChatTypeSupergroup -> publishEligibleChat(chat, if (type.isChannel) "Channel" else "Grup")
             is TdApi.ChatTypeBasicGroup -> publishEligibleChat(chat, "Grup")
             is TdApi.ChatTypePrivate -> {
+                // A private bot dialog with a last message proves that the account
+                // has an existing conversation. Do not require an outgoing message
+                // in only the newest 50 entries: that hid older, valid bot chats.
                 if (chat.lastMessage != null && chat.id !in verifiedBotChats && botInteractionChecksInFlight.add(chat.id)) {
                     val activeClient = client
-                    if (activeClient == null) { botInteractionChecksInFlight.remove(chat.id); return }
+                    if (activeClient == null) {
+                        botInteractionChecksInFlight.remove(chat.id)
+                        return
+                    }
                     activeClient.send(TdApi.GetUser(type.userId)) { userResult ->
-                        if (userResult is TdApi.User && userResult.type is TdApi.UserTypeBot) {
-                            // Verify a real outgoing message in a bounded metadata-only history window.
-                            activeClient.send(TdApi.GetChatHistory(chat.id, 0L, 0, 50, false)) { historyResult ->
-                                botInteractionChecksInFlight.remove(chat.id)
-                                if (client === activeClient && historyResult is TdApi.Messages && historyResult.messages.any { it.isOutgoing }) {
-                                    verifiedBotChats.add(chat.id)
-                                    activeClient.send(TdApi.GetChat(chat.id)) { chatResult ->
-                                        if (chatResult is TdApi.Chat) publishEligibleChat(chatResult, "Bot")
-                                    }
+                        botInteractionChecksInFlight.remove(chat.id)
+                        if (client === activeClient && userResult is TdApi.User && userResult.type is TdApi.UserTypeBot) {
+                            verifiedBotChats.add(chat.id)
+                            activeClient.send(TdApi.GetChat(chat.id)) { chatResult ->
+                                if (client === activeClient && chatResult is TdApi.Chat &&
+                                    chatResult.positions.any { it.list is TdApi.ChatListMain || it.list is TdApi.ChatListArchive }) {
+                                    publishEligibleChat(chatResult, "Bot")
                                 }
                             }
-                        } else botInteractionChecksInFlight.remove(chat.id)
+                        }
                     }
                 }
             }
