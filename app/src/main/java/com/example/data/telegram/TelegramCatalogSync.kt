@@ -188,12 +188,14 @@ object TelegramCatalogSync {
                 val pages = Channel<Triple<List<TelegramClientManager.TelegramMedia>, Long, () -> Unit>>(capacity = 1)
                 val scanFinished = CompletableDeferred<Pair<String?, Long>>()
                 val mediaState = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-                val checkpointKey = "last_seen_message_$chatId"
+                // Checkpoints belong to a playlist, not only to a Telegram chat.
+                // Multiple NSiO profiles/playlists can reference the same chat but each
+                // playlist has independent membership and must receive its own full backfill.
+                val checkpointKey = "last_seen_message_v3_${playlist.id}"
                 val previousCheckpoint = mediaState.getLong(checkpointKey, 0L)
-                // The old importer could leave a checkpoint after a partial/limited scan.
-                // Use an explicit completion marker so even a partially populated playlist
-                // receives one complete history backfill. Stable message IDs prevent duplicates.
-                val backfillCompleteKey = "history_backfill_complete_v2_$chatId"
+                // Keep completion state per playlist so another playlist cannot inherit
+                // a different playlist's completed-history marker.
+                val backfillCompleteKey = "history_backfill_complete_v3_${playlist.id}"
                 val backfillComplete = mediaState.getBoolean(backfillCompleteKey, false)
                 val initialBackfill = !backfillComplete
                 val scanCheckpoint = if (initialBackfill) 0L else previousCheckpoint
