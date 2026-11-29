@@ -967,44 +967,6 @@ object TelegramClientManager {
         lookupMessageMedia(chatId, messageId) { result -> onFinished(result.media) }
     }
 
-    fun lookupMessagesMedia(
-        chatId: Long,
-        messageIds: List<Long>,
-        onFinished: (Map<Long, MessageMediaLookup>?, String?) -> Unit
-    ) {
-        if (messageIds.isEmpty()) {
-            onFinished(emptyMap(), null)
-            return
-        }
-        val activeClient = client
-        if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
-            onFinished(null, "Sesi Telegram belum siap")
-            return
-        }
-        activeClient.send(TdApi.GetMessages(chatId, messageIds.toLongArray())) { result ->
-            if (client !== activeClient) {
-                onFinished(null, "Sesi Telegram berubah saat pemeriksaan")
-                return@send
-            }
-            when (result) {
-                is TdApi.Messages -> {
-                    val lookups = messageIds.mapIndexed { index, messageId ->
-                        val message = result.messages.getOrNull(index)
-                        val media = message?.let { extractMedia(chatId, it) }
-                        messageId to if (message == null || media == null) {
-                            MessageMediaLookup(confirmedUnavailable = true)
-                        } else {
-                            MessageMediaLookup(media = media)
-                        }
-                    }.toMap()
-                    onFinished(lookups, null)
-                }
-                is TdApi.Error -> onFinished(null, "TDLib ${result.code}: ${result.message}")
-                else -> onFinished(null, "Respons TDLib tidak dikenal")
-            }
-        }
-    }
-
     fun removeUnavailableCandidate(context: Context, chatId: Long, messageId: Long): Boolean =
         removeUnavailableCandidates(context, chatId, setOf(messageId))
 
