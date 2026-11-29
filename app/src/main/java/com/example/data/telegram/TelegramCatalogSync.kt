@@ -63,6 +63,7 @@ object TelegramCatalogSync {
         if (!ready) return 0
 
         var addedTotal = 0
+        val failures = mutableListOf<String>()
         val profile = database.profileDao().getProfileById(profileId) ?: return 0
         for (profile in listOf(profile)) {
             val playlists = database.sourcePlaylistDao().getForProfile(profile.id)
@@ -187,13 +188,24 @@ object TelegramCatalogSync {
                             acknowledge()
                         }
                     }
-                    scanFinished.await()?.let { Log.w(TAG, "Riwayat chat $chatId tidak selesai: $it") }
+                    scanFinished.await()?.let { failure ->
+                        failures += "Playlist '${playlist.name}': $failure"
+                        Log.w(TAG, "Riwayat chat $chatId tidak selesai: $failure")
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    val reason = error.localizedMessage ?: error.javaClass.simpleName
+                    failures += "Playlist '${playlist.name}': $reason"
                     Log.w(TAG, "Sinkronisasi playlist ${playlist.name} gagal", error)
                 }
             }
+        }
+        if (failures.isNotEmpty()) {
+            throw IllegalStateException(
+                "Sinkronisasi Telegram belum selesai untuk ${failures.size} sumber. " +
+                    failures.take(5).joinToString(" | ")
+            )
         }
         return addedTotal
     }
