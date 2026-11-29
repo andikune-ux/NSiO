@@ -150,6 +150,12 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         milestone?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
 
+    LaunchedEffect(syncProgress.status, syncProgress.activeSource) {
+        if (syncProgress.running && syncProgress.status.isNotBlank()) {
+            Toast.makeText(context, syncProgress.status, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     LaunchedEffect(Unit) {
         resetInProgress = true
         val reset = runCatching { TelegramAccountReset.resetLegacyAccountOnce(context) }.getOrDefault(false)
