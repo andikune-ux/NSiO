@@ -1574,7 +1574,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val canonical = file?.let { runCatching { it.canonicalFile }.getOrNull() }
                     if (canonical != null && canonical.isFile &&
                         canonical.parentFile?.let { it in thumbnailDirectories } == true &&
-                        mediaDao.countThumbnailReferencesOutsidePlaylist(item.thumbnailUrl, playlist.id) == 0
+                        mediaDao.countOtherReferencesToThumbnail(item.thumbnailUrl, item.id) == 0
                     ) {
                         if (!canonical.delete() && canonical.exists()) localCleanupWarnings += "thumbnail ${canonical.name} gagal dihapus"
                     }
@@ -1583,7 +1583,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val expectedThumbnail = runCatching { File(directory, "${item.id}.jpg").canonicalFile }.getOrNull()
                         if (expectedThumbnail != null && expectedThumbnail.isFile &&
                             expectedThumbnail.parentFile == directory &&
-                            mediaDao.countThumbnailReferencesOutsidePlaylist(Uri.fromFile(expectedThumbnail).toString(), playlist.id) == 0
+                            mediaDao.countOtherReferencesToThumbnail(Uri.fromFile(expectedThumbnail).toString(), item.id) == 0
                         ) {
                             if (!expectedThumbnail.delete() && expectedThumbnail.exists()) {
                                 localCleanupWarnings += "thumbnail ${expectedThumbnail.name} gagal dihapus"
@@ -1598,7 +1598,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val canonicalMedia = mediaFile?.let { runCatching { it.canonicalFile }.getOrNull() }
                     if (canonicalMedia != null && canonicalMedia.isFile &&
                         canonicalMedia.parentFile == importedDirectory &&
-                        mediaDao.countReferencesOutsidePlaylist(item.url, playlist.id) == 0
+                        mediaDao.countOtherReferencesToUrl(item.url, item.id) == 0
                     ) {
                         if (!canonicalMedia.delete() && canonicalMedia.exists()) localCleanupWarnings += "file impor ${canonicalMedia.name} gagal dihapus"
                     }
