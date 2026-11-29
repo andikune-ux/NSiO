@@ -1415,7 +1415,12 @@ object TelegramClientManager {
         // Revoke this device's Telegram authorization before deleting local session files.
         activeClient.send(TdApi.LogOut()) {
             synchronized(this) {
-                if (client !== activeClient || completed.get()) return@synchronized
+                if (completed.get()) return@synchronized
+                if (client !== activeClient) {
+                    initializationHandler.removeCallbacks(timeout)
+                    if (completed.compareAndSet(false, true)) onClosed(true)
+                    return@synchronized
+                }
                 closeClientForLifecycle(allowRecoveryOnFailure = false, onClosed = {
                     initializationHandler.removeCallbacks(timeout)
                     if (completed.compareAndSet(false, true)) onClosed(true)
