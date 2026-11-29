@@ -56,7 +56,6 @@ object TelegramAccountReset {
                         val database = AppDatabase.getInstance(app)
                         database.withTransaction {
                             database.mediaDao().deleteTelegramAccountEntries()
-                            database.sourcePlaylistDao().deleteTelegramAccountPlaylists()
                         }
 
                         val credentialStore = TelegramApiCredentialStore(app)
