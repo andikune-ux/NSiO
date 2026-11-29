@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.security.TelegramApiCredentialStore
+import com.example.data.security.TelegramPinStore
 import com.example.data.telegram.TelegramClientManager
 import com.example.data.telegram.TelegramAccountReset
 import kotlinx.coroutines.launch
@@ -82,6 +84,10 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     var feedback by remember { mutableStateOf<String?>(null) }
     var credentialsSaved by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var pinEnabled by remember { mutableStateOf(TelegramPinStore.isEnabled(context)) }
+    var showPinSetupDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+    var pinConfirmation by remember { mutableStateOf("") }
     var previewChatId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(state.message) {
@@ -159,6 +165,16 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         item {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Integrasi Telegram", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Kunci akses dengan PIN", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (pinEnabled) "PIN aktif untuk akses Telegram" else "PIN nonaktif (default)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = pinEnabled, onCheckedChange = { enabled ->
+                        if (enabled) { pinInput = ""; pinConfirmation = ""; showPinSetupDialog = true }
+                        else { TelegramPinStore.clear(context); pinEnabled = false; viewModel.unlockTelegramAccess() }
+                    })
+                }
                 if (resetInProgress) { CircularProgressIndicator() } else {
                     AnimatedContent(targetState = loginStep, transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut()) }, label = "telegram_login_steps") { step ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -373,6 +389,32 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     }
     }
 
+    if (showPinSetupDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinSetupDialog = false },
+            title = { Text("Atur PIN Telegram") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Buat PIN 4–8 angka. PIN ini terpisah dari PIN server NSiO.")
+                    OutlinedTextField(pinInput, { pinInput = it.filter(Char::isDigit).take(8) }, singleLine = true, label = { Text("PIN baru") }, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(pinConfirmation, { pinConfirmation = it.filter(Char::isDigit).take(8) }, singleLine = true, label = { Text("Ulangi PIN") }, visualTransformation = PasswordVisualTransformation())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    runCatching {
+                        require(pinInput.length in 4..8 && pinInput == pinConfirmation) { "PIN harus 4–8 angka dan kedua isian harus sama." }
+                        TelegramPinStore.setPin(context, pinInput)
+                        pinEnabled = true
+                        viewModel.unlockTelegramAccess()
+                        showPinSetupDialog = false
+                        feedback = null
+                    }.onFailure { feedback = it.localizedMessage }
+                }) { Text("Simpan PIN") }
+            },
+            dismissButton = { TextButton(onClick = { showPinSetupDialog = false }) { Text("Batal") } }
+        )
+    }
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
