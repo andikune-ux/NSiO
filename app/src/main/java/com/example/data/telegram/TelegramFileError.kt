@@ -27,8 +27,8 @@ internal data class TelegramFileError(
  */
 internal fun classifyTelegramFileError(code: Int, message: String): TelegramFileError {
     val normalized = message.uppercase(Locale.ROOT)
-    val floodWait = Regex("""FLOOD_WAIT_(\\d+)""").find(normalized)?.groupValues?.getOrNull(1)?.toLongOrNull()
-        ?: Regex("""RETRY AFTER\\s+(\\d+)""").find(normalized)?.groupValues?.getOrNull(1)?.toLongOrNull()
+    val floodWait = Regex("""FLOOD_WAIT_(\d+)""").find(normalized)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        ?: Regex("""RETRY AFTER\s+(\d+)""").find(normalized)?.groupValues?.getOrNull(1)?.toLongOrNull()
     val kind = when {
         "FILE_ID_INVALID" in normalized -> TelegramFileErrorKind.FILE_ID_INVALID
         "FILE_REFERENCE_EXPIRED" in normalized -> TelegramFileErrorKind.FILE_REFERENCE_EXPIRED
