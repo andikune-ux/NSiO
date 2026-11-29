@@ -914,6 +914,91 @@ object TelegramClientManager {
         }
     }
 
+    /** Persist only media metadata discovered from a source; this never imports it into a playlist. */
+    fun cacheDiscoveredMedia(chatId: Long, mediaItems: List<TelegramMedia>) {
+        if (mediaItems.isEmpty()) return
+        val app = appContext ?: return
+        val preferences = app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+        val key = "candidates_$chatId"
+        val cached = runCatching {
+            val array = JSONArray(preferences.getString(key, "[]") ?: "[]")
+            buildMap<Long, TelegramMedia> {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val messageId = item.optLong("messageId", 0L)
+                    if (messageId <= 0L) continue
+                    put(messageId, TelegramMedia(
+                        chatId = chatId,
+                        messageId = messageId,
+                        title = item.optString("title"),
+                        fileId = item.optInt("fileId"),
+                        isPhoto = item.optBoolean("isPhoto"),
+                        mimeType = item.optString("mimeType"),
+                        caption = item.optString("caption"),
+                        createdAt = item.optLong("createdAt"),
+                        thumbnailFileId = item.optInt("thumbnailFileId")
+                    ))
+                }
+            }
+        }.getOrDefault(emptyMap()).toMutableMap()
+        mediaItems.forEach { cached[it.messageId] = it }
+        val bounded = cached.values.sortedByDescending { it.createdAt }.take(2000)
+        val array = JSONArray()
+        bounded.forEach { media ->
+            array.put(JSONObject().apply {
+                put("messageId", media.messageId)
+                put("title", media.title)
+                put("fileId", media.fileId)
+                put("isPhoto", media.isPhoto)
+                put("mimeType", media.mimeType)
+                put("caption", media.caption)
+                put("createdAt", media.createdAt)
+                put("thumbnailFileId", media.thumbnailFileId)
+            })
+        }
+        preferences.edit().putString(key, array.toString()).apply()
+        if (mutableState.value.mediaChatId == chatId) {
+            mutableState.value = mutableState.value.copy(
+                media = (mutableState.value.media + mediaItems)
+                    .distinctBy { it.messageId }
+                    .sortedByDescending { it.createdAt }
+            )
+        }
+    }
+
+    /** Restore the persisted candidate list for the explicit media picker only. */
+    private fun loadCachedMediaCandidates(chatId: Long): List<TelegramMedia> {
+        val app = appContext ?: return emptyList()
+        val stored = app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+            .getString("candidates_$chatId", "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(stored)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val messageId = item.optLong("messageId", 0L)
+                    if (messageId <= 0L) continue
+                    add(TelegramMedia(
+                        chatId = chatId,
+                        messageId = messageId,
+                        title = item.optString("title"),
+                        fileId = item.optInt("fileId"),
+                        isPhoto = item.optBoolean("isPhoto"),
+                        mimeType = item.optString("mimeType"),
+                        caption = item.optString("caption"),
+                        createdAt = item.optLong("createdAt"),
+                        thumbnailFileId = item.optInt("thumbnailFileId")
+                    ))
+                }
+            }.sortedByDescending { it.createdAt }
+        }.getOrDefault(emptyList())
+    }
+
+    fun clearCachedMediaCandidates(chatId: Long) {
+        appContext?.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+            ?.edit()?.remove("candidates_$chatId")?.commit()
+    }
+
     /** Load the newest media in one configured chat for explicit user selection. */
     fun loadRecentMedia(chatId: Long) {
         mediaHistoryRequestToken++
@@ -922,7 +1007,7 @@ object TelegramClientManager {
         mediaHistoryCursorMessageId = 0L
         mediaHistoryExhausted = false
         mutableState.value = mutableState.value.copy(
-            media = emptyList(),
+            media = loadCachedMediaCandidates(chatId),
             mediaChatId = chatId,
             hasMoreMedia = true,
             isLoadingMedia = false,
@@ -984,6 +1069,7 @@ object TelegramClientManager {
                         }
                         val newMedia = messages.mapNotNull { extractMedia(chatId, it) }
                         if (newMedia.isNotEmpty()) {
+                            cacheDiscoveredMedia(chatId, newMedia)
                             val merged = (mutableState.value.media + newMedia)
                                 .distinctBy { it.messageId }
                                 .sortedByDescending { it.createdAt }
