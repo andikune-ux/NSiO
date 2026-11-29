@@ -1623,7 +1623,7 @@ object TelegramClientManager {
         }
         return when (val result = response.get()) {
             is TdApi.File -> result
-            is TdApi.Error -> throw java.io.IOException("Telegram: ${result.message}")
+            is TdApi.Error -> throw java.io.IOException(describeTelegramFileError(result.code, result.message))
             else -> throw java.io.IOException("Respons file Telegram tidak valid.")
         }
     }

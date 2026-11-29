@@ -58,11 +58,21 @@ internal class TelegramTdlibDataSource(
         closed = false
         try {
             currentUri = dataSpec.uri
-            fileId = dataSpec.uri.lastPathSegment.orEmpty()
-                .substringBefore('.')
-                .toIntOrNull()
+            val uri = dataSpec.uri
+            if (!uri.scheme.equals("telegram", ignoreCase = true) || !uri.host.equals("media", ignoreCase = true)) {
+                throw IOException("Alamat internal media Telegram tidak valid.")
+            }
+            val identityParts = uri.pathSegments
+            val chatId = identityParts.getOrNull(0)?.toLongOrNull()
+            val messageId = identityParts.getOrNull(1)?.toLongOrNull()
+            if (identityParts.size != 3 || chatId == null || messageId == null || messageId <= 0L) {
+                throw IOException("Identitas chat atau pesan Telegram pada alamat media tidak valid.")
+            }
+            fileId = identityParts[2].substringBefore('.').toIntOrNull()
+                ?.takeIf { it > 0 }
                 ?: throw IOException("ID file Telegram tidak valid.")
             position = dataSpec.position
+            if (position < 0L) throw IOException("Posisi pembacaan video Telegram tidak boleh negatif.")
             val metadataSize = try {
                 fileSizeProvider(fileId)
             } catch (error: Exception) {
@@ -185,8 +195,11 @@ internal class TelegramTdlibDataSource(
             val uri = runCatching { java.net.URI(rawUrl) }.getOrNull() ?: return null
             if (!uri.scheme.equals("telegram", ignoreCase = true) || uri.host != "media") return null
             val parts = uri.rawPath.orEmpty().split('/').filter(String::isNotBlank)
-            if (parts.size != 3 || parts[2].substringBefore('.').toIntOrNull() == null) return null
-            return "telegram:${parts[0]}:${parts[1]}:${parts[2].substringBefore('.')}"
+            val chatId = parts.getOrNull(0)?.toLongOrNull()
+            val messageId = parts.getOrNull(1)?.toLongOrNull()
+            val fileId = parts.getOrNull(2)?.substringBefore('.')?.toIntOrNull()
+            if (parts.size != 3 || chatId == null || messageId == null || messageId <= 0L || fileId == null || fileId <= 0) return null
+            return "telegram:$chatId:$messageId:$fileId"
         }
     }
 }
