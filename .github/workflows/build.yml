@@ -47,6 +47,12 @@ jobs:
             sleep 10
           done
           cd "$RUNNER_TEMP"
+          EXPECTED_SHA256="66877fe3634faecb2c9a341f4b8b13eabad23b24c861dae86e456882541d6bee"
+          ACTUAL_SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
+            echo "::error::Permanent TDLib archive digest mismatch. Expected $EXPECTED_SHA256, got $ACTUAL_SHA256."
+            exit 1
+          fi
           sha256sum -c "$CHECKSUM"
           tar -xzf "$ARCHIVE" -C "$DEST"
       - name: Validate TDLib runtime payload
