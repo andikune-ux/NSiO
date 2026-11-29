@@ -1573,7 +1573,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val canonical = file?.let { runCatching { it.canonicalFile }.getOrNull() }
                     if (canonical != null && canonical.isFile &&
                         canonical.parentFile?.let { it in thumbnailDirectories } == true &&
-                        mediaDao.countReferencesOutsidePlaylist(item.thumbnailUrl, playlist.id) == 0
+                        mediaDao.countThumbnailReferencesOutsidePlaylist(item.thumbnailUrl, playlist.id) == 0
                     ) {
                         runCatching { canonical.delete() }
                     }
@@ -1582,7 +1582,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val expectedThumbnail = runCatching { File(directory, "${item.id}.jpg").canonicalFile }.getOrNull()
                         if (expectedThumbnail != null && expectedThumbnail.isFile &&
                             expectedThumbnail.parentFile == directory &&
-                            mediaDao.countReferencesOutsidePlaylist(Uri.fromFile(expectedThumbnail).toString(), playlist.id) == 0
+                            mediaDao.countThumbnailReferencesOutsidePlaylist(Uri.fromFile(expectedThumbnail).toString(), playlist.id) == 0
                         ) runCatching { expectedThumbnail.delete() }
                     }
 
