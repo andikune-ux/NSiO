@@ -15,7 +15,14 @@ import kotlin.math.min
  * CacheDataSource stores the returned bytes in the same bounded LRU cache as Drive.
  */
 @UnstableApi
-internal class TelegramTdlibDataSource : DataSource {
+internal class TelegramTdlibDataSource(
+    private val fileSizeProvider: (Int) -> Long = { TelegramClientManager.getFileBlocking(it).size },
+    private val rangeReader: (Int, Long, Long) -> ByteArray = { id, offset, limit ->
+        TelegramClientManager.readFileRangeBlocking(id, offset, limit)
+    },
+    private val beginStreamLease: () -> Boolean = { TelegramClientManager.beginMediaStream() },
+    private val endStreamLease: () -> Unit = { endStreamLease() }
+) : DataSource {
     private var currentUri: Uri? = null
     private var fileId: Int = 0
     private var position: Long = 0L
@@ -30,7 +37,7 @@ internal class TelegramTdlibDataSource : DataSource {
 
     @Throws(IOException::class)
     override fun open(dataSpec: DataSpec): Long {
-        if (!TelegramClientManager.beginMediaStream()) {
+        if (!beginStreamLease()) {
             throw IOException("Cache Telegram sedang dibersihkan. Coba putar ulang sebentar lagi.")
         }
         streamLeaseHeld = true
@@ -93,7 +100,7 @@ internal class TelegramTdlibDataSource : DataSource {
             return
         }
         chunk = try {
-            TelegramClientManager.readFileRangeBlocking(fileId, position, wanted)
+            rangeReader(fileId, position, wanted)
         } catch (error: Exception) {
             throw IOException("Gagal mengambil rentang video Telegram: fileId=$fileId, byte=$position.", error)
         }
