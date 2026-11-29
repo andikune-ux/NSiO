@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -132,6 +133,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         val reset = runCatching { TelegramAccountReset.resetLegacyAccountOnce(context) }.getOrDefault(false)
         resetReady = reset
         pinEnabled = TelegramPinStore.isEnabled(context)
+        if (reset) viewModel.unlockTelegramAccess()
         resetInProgress = false
         if (!reset) feedback = "Reset data akun Telegram belum berhasil. NSiO tidak akan membuka sesi baru sebelum database lama berhasil ditutup dan dibersihkan."
     }
@@ -424,7 +426,20 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             confirmButton = {
                 TextButton(onClick = {
                     showLogoutDialog = false
-                    coroutineScope.launch { val ok = TelegramAccountReset.resetAccount(context); if (ok) { loginStep = 0; apiId = ""; apiHash = ""; phone = ""; code = ""; password = ""; credentialsSaved = false; feedback = null } else feedback = "Reset gagal karena TDLib belum tertutup dengan aman." }
+                    coroutineScope.launch {
+                        resetInProgress = true
+                        val ok = TelegramAccountReset.resetAccount(context)
+                        resetInProgress = false
+                        if (ok) {
+                            loginStep = 0
+                            apiId = ""; apiHash = ""; phone = ""; code = ""; password = ""
+                            credentialsSaved = false
+                            pinEnabled = TelegramPinStore.isEnabled(context)
+                            resetReady = true
+                            viewModel.unlockTelegramAccess()
+                            feedback = null
+                        } else feedback = "Reset gagal karena TDLib belum tertutup dengan aman."
+                    }
                 }) { Text("Keluar dari semua sesi", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
