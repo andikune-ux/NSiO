@@ -2906,7 +2906,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                if (thumbnailMissing && thumbnailId > 0) {
+                if (thumbnailMissing && thumbnailId > 0 && !resumePlayback) {
                     val downloaded = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
                         kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
                             TelegramClientManager.downloadThumbnail(thumbnailId) { path ->
