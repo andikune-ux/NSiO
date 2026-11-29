@@ -86,7 +86,7 @@ object TelegramPlaybackDiagnostics {
         readHistory(context).firstOrNull { it.id == id }
 
     fun delete(context: Context, id: String) {
-        writer.execute {
+        synchronized(this) {
             runCatching {
                 val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 val kept = readHistory(context).filterNot { it.id == id }
@@ -98,7 +98,7 @@ object TelegramPlaybackDiagnostics {
     }
 
     fun clear(context: Context) {
-        writer.execute {
+        synchronized(this) {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().remove(KEY_ENTRIES).commit()
         }
