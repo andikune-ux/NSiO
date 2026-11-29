@@ -1108,36 +1108,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return normalized
     }
 
-    // Telegram link registration only; fetching media is added in the API integration stage.
+    /** Resolve a Telegram public link to its chat ID, then create and populate its playlist. */
     fun addTelegramSource(url: String, sourceName: String = "", onFinished: (String) -> Unit) {
         val profileId = _activeProfile.value?.id ?: run { onFinished("Error: profil aktif tidak ditemukan."); return }
+        if (TelegramClientManager.state.value.stage != TelegramClientManager.AuthStage.READY) {
+            onFinished("Hubungkan akun Telegram terlebih dahulu.")
+            return
+        }
         viewModelScope.launch {
             val message = runCatching {
-                val parsed = TelegramSourceLinkPolicy.parse(url)
-                val existing = sourcePlaylistDao.getForProfile(profileId).firstOrNull {
-                    it.sourceType.startsWith("TELEGRAM", true) && it.url.trimEnd('/') == parsed.url
+                val (chatId, detail) = kotlinx.coroutines.suspendCancellableCoroutine<Pair<Long?, String>> { continuation ->
+                    TelegramClientManager.resolveSourceLink(url) { resolvedId, resultMessage ->
+                        if (continuation.isActive) continuation.resume(resolvedId to resultMessage)
+                    }
                 }
-                if (existing != null) {
-                    "Tautan Telegram sudah terdaftar sebagai '${existing.name}'."
-                } else {
-                    val playlist = SourcePlaylist(
-                        id = UUID.randomUUID().toString(),
-                        profileId = profileId,
-                        name = sourceName.trim().take(48).ifBlank { parsed.fallbackName },
-                        url = parsed.url,
-                        sourceType = parsed.sourceType
-                    )
-                    sourcePlaylistDao.insert(playlist)
-                    val cloudWarning = authManager.currentUser?.let { user ->
-                        runCatching {
-                            cloudRepository.syncSourcePlaylists(user.uid, profileId, listOf(playlist))
-                        }.exceptionOrNull()?.let {
-                            " Cloud belum tersinkron: ${it.localizedMessage ?: "periksa koneksi"}."
-                        }
-                    }.orEmpty()
-                    "Playlist Telegram '${playlist.name}' berhasil disimpan. Impor media dari daftar postingan Telegram untuk menampilkannya di Beranda." + cloudWarning
-                }
-            }.getOrElse { "Error: ${it.localizedMessage ?: "tautan Telegram tidak valid"}" }
+                val resolvedChatId = chatId ?: throw IllegalArgumentException(detail)
+                val chatTitle = TelegramClientManager.state.value.chats.firstOrNull { it.id == resolvedChatId }?.title
+                    ?.takeIf { it.isNotBlank() }
+                    ?: sourceName.trim().take(48).ifBlank { "Telegram $resolvedChatId" }
+                addTelegramChatPlaylist(resolvedChatId, chatTitle)
+                "Sumber Telegram '$chatTitle' berhasil ditambahkan. Pengambilan media sedang dimulai."
+            }.getOrElse { "Error: ${it.localizedMessage ?: "tautan Telegram tidak dapat diakses"}" }
             onFinished(message)
         }
     }
@@ -1169,7 +1160,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 authManager.currentUser?.let { user ->
                     runCatching { cloudRepository.syncSourcePlaylists(user.uid, profileId, listOf(playlist)) }
                 }
-                showStatus("Sumber Telegram '${playlist.name}' siap. Pilih media yang ingin dimasukkan ke playlist.")
+                showStatus("Sumber Telegram '${playlist.name}' tersimpan. Mengambil media yang dapat diakses…")
+                startTelegramPlaylistRefresh(playlist.id, announceResult = true)
             }.onFailure {
                 showStatus("Gagal menambahkan sumber Telegram: ${it.localizedMessage ?: "kesalahan database"}")
             }
