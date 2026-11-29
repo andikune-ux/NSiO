@@ -117,7 +117,16 @@ fun Modifier.liquidGlassTvFocusable(
         animationSpec = spring(stiffness = 400f, dampingRatio = 0.75f),
         label = "focusBorderScale"
     )
+    // Do not attach a scale graphics layer to every idle control in large
+    // Lazy grids. Keep the same spring scale animation while focused and while
+    // it settles back to 1f, then remove the layer entirely when idle.
+    val focusScaleModifier = if (isFocused || scale != 1f) {
+        Modifier.scale(scale)
+    } else {
+        Modifier
+    }
+
     return this
-        .scale(scale)
+        .then(focusScaleModifier)
         .then(if (isFocused) Modifier.border(0.9.dp, focusedBorderColor, shape) else Modifier)
 }
