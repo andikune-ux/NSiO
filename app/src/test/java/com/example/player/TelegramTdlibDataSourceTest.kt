@@ -171,6 +171,110 @@ class TelegramTdlibDataSourceTest {
         assertEquals(true, requests >= 2)
     }
     @Test
+    fun openClampsExplicitRequestLengthToRemainingFileBytes() {
+        val bytes = ByteArray(1000)
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { bytes.size.toLong() },
+            rangeReader = { _, offset, limit ->
+                val start = offset.toInt()
+                val end = minOf(bytes.size.toLong(), offset + limit).toInt()
+                bytes.copyOfRange(start, end)
+            },
+            beginStreamLease = { true },
+            endStreamLease = {}
+        )
+        try {
+            val openedLength = source.open(
+                DataSpec.Builder().setUri(uri).setPosition(900L).setLength(250L).build()
+            )
+            assertEquals("Open length must never extend beyond EOF", 100L, openedLength)
+            val output = ByteArray(200)
+            assertEquals(100, source.read(output, 0, output.size))
+            assertEquals(C.RESULT_END_OF_INPUT, source.read(output, 0, output.size))
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun openPreservesExplicitLengthWhenRequestFitsWithinFile() {
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { 1000L },
+            rangeReader = { _, _, _ -> ByteArray(0) },
+            beginStreamLease = { true },
+            endStreamLease = {}
+        )
+        try {
+            assertEquals(
+                200L,
+                source.open(DataSpec.Builder().setUri(uri).setPosition(300L).setLength(200L).build())
+            )
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun openPreservesExplicitLengthWhenFileSizeIsUnknown() {
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { 0L },
+            rangeReader = { _, _, _ -> ByteArray(0) },
+            beginStreamLease = { true },
+            endStreamLease = {}
+        )
+        try {
+            assertEquals(200L, source.open(DataSpec.Builder().setUri(uri).setLength(200L).build()))
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun openReturnsUnsetLengthWhenBothRequestAndFileSizeAreUnknown() {
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { 0L },
+            rangeReader = { _, _, _ -> ByteArray(0) },
+            beginStreamLease = { true },
+            endStreamLease = {}
+        )
+        try {
+            assertEquals(
+                C.LENGTH_UNSET.toLong(),
+                source.open(DataSpec.Builder().setUri(uri).build())
+            )
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun openAtExactEndOfFileReturnsZeroAndRejectsPositionPastEnd() {
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { 100L },
+            rangeReader = { _, _, _ -> throw AssertionError("EOF must not request a range") },
+            beginStreamLease = { true },
+            endStreamLease = {}
+        )
+        try {
+            assertEquals(
+                0L,
+                source.open(DataSpec.Builder().setUri(uri).setPosition(100L).setLength(50L).build())
+            )
+            assertEquals(C.RESULT_END_OF_INPUT, source.read(ByteArray(8), 0, 8))
+            source.close()
+
+            try {
+                source.open(DataSpec.Builder().setUri(uri).setPosition(101L).build())
+                throw AssertionError("A position beyond EOF must be rejected")
+            } catch (error: IOException) {
+                assertTrue(error.message.orEmpty().contains("melewati ukuran file"))
+            }
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
     fun closeInterruptsOnlyTheBlockedDataSourceRead() {
         val enteredRangeRead = CountDownLatch(1)
         val interruptedRangeRead = CountDownLatch(1)
