@@ -377,17 +377,18 @@ class CS3IPlayer(
                 } else {
                     DriveMediaCache.get(context)
                 }
-                return if (activeMediaCacheKey != null) {
+                val cacheKeyIdentity = activeMediaCacheKey
+                return if (cacheKeyIdentity != null) {
                     val cacheDataSource = CacheDataSource.Factory()
                         .setCache(selectedCache)
                         .setUpstreamDataSourceFactory(upstreamFactory)
                         .setCacheKeyFactory { dataSpec ->
                             val cacheKey = MediaCacheIdentity.forCacheRequest(
-                                activeMediaCacheKey,
+                                cacheKeyIdentity,
                                 dataSpec.key,
                                 dataSpec.uri.encodedPath.orEmpty()
                             ) ?: dataSpec.uri.toString()
-                            if (activeMediaCacheKey.startsWith("telegram:")) {
+                            if (cacheKeyIdentity.startsWith("telegram:")) {
                                 TelegramPlaybackDiagnostics.record(
                                     "Permintaan cache Media3",
                                     "key=$cacheKey; uri=${dataSpec.uri.scheme}://${dataSpec.uri.host}${dataSpec.uri.encodedPath.orEmpty()}; posisi=${dataSpec.position}; panjang=${dataSpec.length}"
@@ -397,7 +398,7 @@ class CS3IPlayer(
                         }
                         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                         .createDataSource()
-                    val observedDataSource = if (activeMediaCacheKey.startsWith("telegram:")) {
+                    val observedDataSource = if (cacheKeyIdentity.startsWith("telegram:")) {
                         TelegramCacheDiagnosticDataSource(cacheDataSource)
                     } else cacheDataSource
                     DriveMediaCache.track(observedDataSource)
