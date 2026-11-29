@@ -1324,13 +1324,16 @@ fun HomeScreen(
                                     "FAV" to "Favorit"
                                 )
                                 val categoryFilters = mediaList
+                                    .filterNot { it.sourceType == "SERVER" }
                                     .flatMap { item -> item.category.split("•", ",", "|", ";") }
                                     .map { it.trim() }
                                     .filter { it.isNotBlank() && !it.equals("Tanpa Kategori", ignoreCase = true) }
                                     .distinctBy { it.lowercase() }
                                     .sortedWith(String.CASE_INSENSITIVE_ORDER)
                                     .map { "CATEGORY:$it" to it }
-                                val playlistFilters = sourcePlaylists.map { playlist ->
+                                val playlistFilters = sourcePlaylists
+                                    .filterNot { it.sourceType.equals("SERVER", ignoreCase = true) }
+                                    .map { playlist ->
                                     "PLAYLIST:${playlist.id}" to "Playlist: ${playlist.name}"
                                 }
                                 val cloudStreamPluginChips = orderedCloudStreamPluginFilters.map { (pluginId, name) ->
