@@ -25,7 +25,8 @@ data class MediaItem(
     val isFavorite: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val extraInfo: String = "",
-    val caption: String = ""
+    val caption: String = "",
+    @ColumnInfo(defaultValue = "'AVAILABLE'") val availabilityStatus: String = "AVAILABLE"
 )
 
 @Entity(tableName = "source_playlists")
