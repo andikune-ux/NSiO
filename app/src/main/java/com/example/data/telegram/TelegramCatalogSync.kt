@@ -121,6 +121,30 @@ object TelegramCatalogSync {
                                                 current = current.copy(thumbnailUrl = thumbnail)
                                             }
                                         }
+                                        // Refresh the Telegram file identity and MIME from the
+                                        // current message metadata. Keep a valid user-visible title;
+                                        // only repair an empty or generic placeholder title.
+                                        val refreshedExtension = resolveTelegramPlaybackFormat(media.mimeType).extension
+                                        val refreshedUrl = "telegram://media/${media.chatId}/${media.messageId}/${media.fileId}.${refreshedExtension}"
+                                        val refreshedExtraInfo = "chatId=${media.chatId}&messageId=${media.messageId}&fileId=${media.fileId}&mimeType=${media.mimeType}&thumbnailFileId=${media.thumbnailFileId}"
+                                        val genericTitle = current.title.isBlank() ||
+                                            current.title.equals("Video Telegram", true) ||
+                                            current.title.equals("Foto Telegram", true)
+                                        val refreshedTitle = if (genericTitle) {
+                                            media.caption.takeIf { it.isNotBlank() }?.lineSequence()?.firstOrNull()?.take(120)
+                                                ?: media.title.ifBlank { current.title }
+                                        } else current.title
+                                        if (current.url != refreshedUrl || current.extraInfo != refreshedExtraInfo ||
+                                            current.title != refreshedTitle || current.caption.isBlank() && media.caption.isNotBlank()) {
+                                            val refreshed = current.copy(
+                                                url = refreshedUrl,
+                                                extraInfo = refreshedExtraInfo,
+                                                title = refreshedTitle,
+                                                caption = current.caption.ifBlank { media.caption }
+                                            )
+                                            database.mediaDao().updateMedia(refreshed)
+                                            current = refreshed
+                                        }
                                         existing[id] = current
                                         continue
                                     }
@@ -134,7 +158,7 @@ object TelegramCatalogSync {
                                         profileId = profile.id,
                                         title = media.caption.takeIf { it.isNotBlank() }?.lineSequence()?.firstOrNull()?.take(120)
                                             ?: media.title.ifBlank { if (media.isPhoto) "Foto Telegram" else "Video Telegram" },
-                                        url = if (media.isPhoto) thumbnail else deferredUrl,
+                                        url = deferredUrl,
                                         thumbnailUrl = thumbnail,
                                         type = if (media.isPhoto) "PHOTO" else "VIDEO",
                                         sourceType = "TELEGRAM",
