@@ -638,7 +638,7 @@ private fun appStorageDiagnostics(context: android.content.Context): String {
         appendLine("• Cache eksternal: ${formatMb(externalCache)}")
         appendLine()
         appendLine("RINGKASAN PENYIMPANAN TELEGRAM")
-        appendLine("• Database TDLib (termasuk data akun; dipertahankan): ${formatMb(directoryBytes(File(context.filesDir, "telegram/tdlib/database")))}")
+        appendLine("• Database TDLib (akun lama direset saat migrasi pertama): ${formatMb(directoryBytes(File(context.filesDir, "telegram/tdlib/database")))}")
         appendLine("• Cache media TDLib lama di data aplikasi: ${formatMb(directoryBytes(File(context.filesDir, "telegram/tdlib/files")))}")
         appendLine("• Cache media TDLib aktif: ${formatMb(directoryBytes(File(context.cacheDir, "telegram/tdlib/files")))}")
         appendLine("• Salinan impor Telegram lama: ${formatMb(directoryBytes(File(context.filesDir, "telegram/imported")))}")
