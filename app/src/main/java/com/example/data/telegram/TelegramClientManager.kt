@@ -997,6 +997,19 @@ object TelegramClientManager {
     fun clearCachedMediaCandidates(chatId: Long) {
         appContext?.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
             ?.edit()?.remove("candidates_$chatId")?.commit()
+        if (mutableState.value.mediaChatId == chatId) {
+            mediaHistoryRequestToken++
+            mediaHistoryLoading = false
+            mediaHistoryChatId = null
+            mediaHistoryCursorMessageId = 0L
+            mediaHistoryExhausted = false
+            mutableState.value = mutableState.value.copy(
+                media = emptyList(),
+                mediaChatId = null,
+                isLoadingMedia = false,
+                hasMoreMedia = false
+            )
+        }
     }
 
     /** Load the newest media in one configured chat for explicit user selection. */
