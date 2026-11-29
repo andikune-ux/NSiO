@@ -1412,19 +1412,21 @@ object TelegramClientManager {
         val completed = java.util.concurrent.atomic.AtomicBoolean(false)
         val timeout = Runnable { if (completed.compareAndSet(false, true)) onClosed(false) }
         initializationHandler.postDelayed(timeout, 25_000L)
-        // Revoke this device's Telegram authorization before deleting local session files.
-        activeClient.send(TdApi.LogOut()) {
-            synchronized(this) {
-                if (completed.get()) return@synchronized
-                if (client !== activeClient) {
-                    initializationHandler.removeCallbacks(timeout)
-                    if (completed.compareAndSet(false, true)) onClosed(true)
-                    return@synchronized
+        // Revoke other active Telegram sessions, then log out this NSiO session.
+        activeClient.send(TdApi.TerminateAllOtherSessions()) {
+            activeClient.send(TdApi.LogOut()) {
+                synchronized(this) {
+                    if (completed.get()) return@synchronized
+                    if (client !== activeClient) {
+                        initializationHandler.removeCallbacks(timeout)
+                        if (completed.compareAndSet(false, true)) onClosed(true)
+                        return@synchronized
+                    }
+                    closeClientForLifecycle(allowRecoveryOnFailure = false, onClosed = {
+                        initializationHandler.removeCallbacks(timeout)
+                        if (completed.compareAndSet(false, true)) onClosed(true)
+                    })
                 }
-                closeClientForLifecycle(allowRecoveryOnFailure = false, onClosed = {
-                    initializationHandler.removeCallbacks(timeout)
-                    if (completed.compareAndSet(false, true)) onClosed(true)
-                })
             }
         }
     }
