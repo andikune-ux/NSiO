@@ -442,7 +442,17 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                     selected,
                                     "telegram://chat/${mediaPickerChatId}",
                                     source?.title ?: "Telegram ${mediaPickerChatId}"
-                                ) { _, _ -> selectedMediaIds = emptySet() }
+                                ) { added, failed ->
+                                    if (failed == 0) {
+                                        selectedMediaIds = emptySet()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "$added media tersimpan; $failed gagal. Pilihan dipertahankan agar bisa dicoba lagi.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
                             },
                             enabled = selectedMediaIds.isNotEmpty() && !state.isLoadingMedia,
                             modifier = Modifier.fillMaxWidth()
