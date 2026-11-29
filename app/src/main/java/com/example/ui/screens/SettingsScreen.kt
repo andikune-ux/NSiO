@@ -114,7 +114,6 @@ fun SettingsScreen(
     val downloads by viewModel.downloads.collectAsState(initial = emptyList())
     val sourcePlaylists by viewModel.sourcePlaylists.collectAsState()
 
-    var showServerPinDialog by remember { mutableStateOf(false) }
     var showCacheClearDialog by remember { mutableStateOf(false) }
     var cacheClearRunning by remember { mutableStateOf(false) }
     var cacheClearMessage by remember { mutableStateOf<String?>(null) }
@@ -650,25 +649,6 @@ fun SettingsScreen(
             }
         }
 
-        // 6. Server PIN Configuration
-        item {
-            SettingsGlassCard(
-                icon = Icons.Default.Lock,
-                title = "Keamanan PIN Sumber Server",
-                subtitle = "PIN terenkripsi untuk membuka menu upload dan kelola server"
-            ) {
-                Button(
-                    onClick = { showServerPinDialog = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ubah PIN keamanan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            }
-        }
-
         // Safe media-cache cleanup; persistent account and source data are excluded.
         item {
             SettingsGlassCard(
@@ -1047,102 +1027,6 @@ fun SettingsScreen(
     }
 }
  
-@Composable
-private fun ServerPinChangeDialog(
-    currentPin: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var oldPin by remember { mutableStateOf("") }
-    var newPin by remember { mutableStateOf("") }
-    var confirmPin by remember { mutableStateOf("") }
-    var verified by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                if (verified) "Buat PIN baru" else "Verifikasi PIN lama",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                if (verified) "Masukkan PIN baru 6 digit, lalu ulangi untuk konfirmasi."
-                else "Masukkan PIN saat ini untuk membuka pengaturan keamanan.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (!verified) {
-                OutlinedTextField(
-                    value = oldPin,
-                    onValueChange = { value -> if (value.length <= currentPin.length && value.all(Char::isDigit)) oldPin = value },
-                    label = { Text("PIN lama") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                OutlinedTextField(
-                    value = newPin,
-                    onValueChange = { value -> if (value.length <= 6 && value.all(Char::isDigit)) newPin = value },
-                    label = { Text("PIN baru (6 digit)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = confirmPin,
-                    onValueChange = { value -> if (value.length <= 6 && value.all(Char::isDigit)) confirmPin = value },
-                    label = { Text("Ulangi PIN baru") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Batal") }
-                Button(
-                    onClick = {
-                        if (!verified) {
-                            if (oldPin == currentPin) {
-                                verified = true
-                                error = null
-                            } else {
-                                error = "PIN lama salah. Akses perubahan ditolak."
-                                oldPin = ""
-                            }
-                        } else if (!newPin.matches(Regex("\\d{6}"))) {
-                            error = "PIN baru harus tepat 6 digit."
-                        } else if (newPin != confirmPin) {
-                            error = "Konfirmasi PIN tidak cocok."
-                            confirmPin = ""
-                        } else if (newPin == currentPin) {
-                            error = "Gunakan PIN yang berbeda dari PIN lama."
-                        } else {
-                            onSave(newPin)
-                        }
-                    },
-                    enabled = if (verified) newPin.length == 6 && confirmPin.length == 6 else oldPin.length == currentPin.length,
-                    modifier = Modifier.weight(1f)
-                ) { Text(if (verified) "Simpan" else "Verifikasi") }
-            }
-        }
-    }
-}
-
-
 @Composable
 private fun SettingsChoiceButton(
     label: String,
