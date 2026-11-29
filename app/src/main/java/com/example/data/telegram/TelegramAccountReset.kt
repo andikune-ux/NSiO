@@ -33,7 +33,7 @@ object TelegramAccountReset {
             val app = context.applicationContext
             val marker = app.getSharedPreferences(RESET_PREFS, Context.MODE_PRIVATE)
             if (marker.getBoolean(RESET_KEY, false)) return true
-            val succeeded = resetAccount(app)
+            val succeeded = resetAccountInternal(app, logoutRemote = false)
             if (succeeded) {
                 check(marker.edit().putBoolean(RESET_KEY, true).commit()) {
                     "Penanda reset akun Telegram gagal disimpan."
@@ -45,9 +45,12 @@ object TelegramAccountReset {
         }
     }
     suspend fun resetAccount(context: Context): Boolean =
+        resetAccountInternal(context, logoutRemote = true)
+
+    private suspend fun resetAccountInternal(context: Context, logoutRemote: Boolean): Boolean =
         suspendCancellableCoroutine { continuation ->
             val app = context.applicationContext
-            TelegramClientManager.closeForAccountReset { tdlibClosed ->
+            TelegramClientManager.closeForAccountReset(app, logoutRemote) { tdlibClosed ->
                 if (!tdlibClosed) {
                     if (continuation.isActive) continuation.resume(false)
                     return@closeForAccountReset
