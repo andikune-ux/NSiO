@@ -39,8 +39,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text as Material3Text
 import com.example.ui.components.AppText as Text
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
@@ -65,6 +63,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.ui.MainViewModel
 import com.example.data.cache.AppCacheCleaner
 import com.example.ui.components.AmbientFluidBackground
+import com.example.ui.components.AppToastHost
+import com.example.ui.components.Toast
 import com.example.ui.components.LocalAppLanguage
 import com.example.ui.components.LocalDevModeTextSelection
 import com.example.ui.components.translateAppText
@@ -313,7 +313,7 @@ class MainActivity : ComponentActivity() {
                     onCopy = {
                         context.getSystemService(ClipboardManager::class.java)
                             ?.setPrimaryClip(ClipData.newPlainText("NSiO Error Log", crashLog.report))
-                        android.widget.Toast.makeText(context, "Log berhasil disalin.", android.widget.Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Log berhasil disalin.", Toast.LENGTH_SHORT).show()
                     },
                     onDelete = {
                         CrashLogStore.delete(context, crashLog.id)
@@ -543,7 +543,6 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
     var currentNav by rememberSaveable { mutableStateOf(NavDestination.HOME) }
     var showMultiview by rememberSaveable { mutableStateOf(false) }
     var showTikTod by rememberSaveable { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(settings.displayMode) {
         (context as? Activity)?.requestedOrientation = when (settings.displayMode) {
@@ -554,7 +553,7 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
     }
     LaunchedEffect(statusMessage, settings.language) {
         statusMessage?.let { msg ->
-            snackbarHostState.showSnackbar(translateAppText(msg, settings.language))
+            Toast.makeText(context, translateAppText(msg, settings.language), Toast.LENGTH_SHORT).show()
             viewModel.clearStatus()
         }
     }
@@ -564,7 +563,8 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
             LocalAppLanguage provides settings.language,
             LocalDevModeTextSelection provides devMode
         ) {
-            Box(Modifier.fillMaxSize()) {
+            AppToastHost {
+                Box(Modifier.fillMaxSize()) {
                 val isDark = androidx.compose.material3.MaterialTheme.colorScheme.background.red < 0.2f
                 AmbientFluidBackground(isDark = isDark)
                 if (showTikTod) {
@@ -577,7 +577,6 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
                         containerColor = Color.Transparent
                     ) { innerPadding ->
                         BoxWithConstraints(Modifier.fillMaxSize().padding(innerPadding)) {
@@ -598,6 +597,7 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
                             }
                         }
                     }
+                }
                 }
             }
         }
