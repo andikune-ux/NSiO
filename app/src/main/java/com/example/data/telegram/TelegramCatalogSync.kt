@@ -241,10 +241,18 @@ object TelegramCatalogSync {
                 // photo/video media) marks an entry unavailable. Network/auth/rate-limit
                 // errors preserve the existing playlist row and playback state.
                 val verifiedMedia = mutableMapOf<String, TelegramClientManager.TelegramMedia>()
+                val selectedRows = existing.entries.mapNotNull { (mediaId, savedItem) ->
+                    mediaId.substringAfterLast(':').toLongOrNull()?.let { Triple(mediaId, savedItem, it) }
+                }.distinctBy { it.third }
+                val selectedCursorKey = "selected_verify_cursor_$chatId"
+                val selectedCursor = mediaState.getLong(selectedCursorKey, 0L)
+                val selectedStart = selectedRows.indexOfFirst { it.third == selectedCursor }
+                    .let { if (it < 0) 0 else (it + 1) % selectedRows.size.coerceAtLeast(1) }
+                val selectedRowsToVerify = if (selectedRows.isEmpty()) emptyList() else
+                    (selectedRows.drop(selectedStart) + selectedRows.take(selectedStart)).take(40)
                 var verifiedCount = 0
                 var unavailableCount = 0
-                for ((mediaId, savedItem) in existing.toMap()) {
-                    val messageId = mediaId.substringAfterLast(':').toLongOrNull() ?: continue
+                for ((mediaId, savedItem, messageId) in selectedRowsToVerify) {
                     val lookup = withTimeoutOrNull(8_000L) {
                         kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.MessageMediaLookup> { continuation ->
                             TelegramClientManager.lookupMessageMedia(chatId, messageId) { result ->
@@ -277,9 +285,10 @@ object TelegramCatalogSync {
                             Log.w(TAG, "Status media $messageId tidak berubah karena verifikasi gagal: ${lookup.failure}")
                         }
                     }
+                    mediaState.edit().putLong(selectedCursorKey, messageId).apply()
                     mutableProgress.value = mutableProgress.value.copy(
                         activeSource = playlist.name,
-                        status = "Memverifikasi media tersimpan • $verifiedCount tersedia • $unavailableCount tidak tersedia"
+                        status = "Memverifikasi media tersimpan • $verifiedCount tersedia • $unavailableCount tidak tersedia • $verifiedCount/$selectedRowsToVerify.size diperiksa"
                     )
                 }
 
