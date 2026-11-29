@@ -1141,6 +1141,12 @@ object TelegramClientManager {
      * Load every accessible media entry in sequential 100-message metadata pages.
      * Text-only messages are ignored and video bodies are never downloaded here.
      */
+    /**
+     * Load the next page of photo/video search results for the explicit media picker.
+     * Telegram performs the media filter on the server; text-only messages are never
+     * requested as catalog candidates. A short page is not treated as end-of-history:
+     * TDLib may return fewer than 100 results while older media still exists.
+     */
     fun loadMoreChatMedia(chatId: Long) {
         val activeClient = client ?: return
         if (mutableState.value.stage != AuthStage.READY || mediaHistoryLoading || mediaHistoryExhausted) return
@@ -1152,7 +1158,7 @@ object TelegramClientManager {
         val requestToken = mediaHistoryRequestToken
         mutableState.value = mutableState.value.copy(
             isLoadingMedia = true,
-            message = if (mediaHistoryCursorMessageId == 0L) "Memuat media terbaru…" else "Memuat media yang lebih lama…"
+            message = if (mediaHistoryCursorMessageId == 0L) "Mencari foto & video terbaru…" else "Mencari foto & video yang lebih lama…"
         )
         fun finish(message: String) {
             if (requestToken != mediaHistoryRequestToken) return
@@ -1165,23 +1171,34 @@ object TelegramClientManager {
         }
         fun loadPage() {
             if (requestToken != mediaHistoryRequestToken) return
+            if (client !== activeClient || mutableState.value.stage != AuthStage.READY) {
+                finish("Koneksi Telegram berubah. Muat ulang media untuk melanjutkan.")
+                return
+            }
             val cursor = mediaHistoryCursorMessageId
-            activeClient.send(TdApi.GetChatHistory(chatId, cursor, if (cursor == 0L) 0 else -1, 100, false)) { result ->
+            activeClient.send(
+                TdApi.SearchChatMessages(
+                    chatId, "", 0, cursor, if (cursor == 0L) 0 else -1, 100,
+                    TdApi.SearchMessagesFilterPhotoAndVideo()
+                )
+            ) { result ->
                 if (requestToken != mediaHistoryRequestToken) return@send
                 when (result) {
                     is TdApi.Messages -> {
-                        val messages = result.messages
+                        val messages = if (cursor == 0L) result.messages.toList()
+                            else result.messages.filter { it.id < cursor }
                         if (messages.isEmpty()) {
                             mediaHistoryExhausted = true
-                            finish("Tidak ada postingan lebih lama yang dapat diakses.")
+                            finish("Seluruh foto & video yang dapat diakses sudah ditemukan.")
                             return@send
                         }
                         val oldestId = messages.minOfOrNull { it.id } ?: 0L
                         if (oldestId <= 0L || (cursor != 0L && oldestId >= cursor)) {
                             mediaHistoryExhausted = true
-                        } else {
-                            mediaHistoryCursorMessageId = oldestId
+                            finish("Telegram tidak memberikan halaman media berikutnya.")
+                            return@send
                         }
+                        mediaHistoryCursorMessageId = oldestId
                         val newMedia = messages.mapNotNull { extractMedia(chatId, it) }
                         if (newMedia.isNotEmpty()) {
                             cacheDiscoveredMedia(chatId, newMedia)
@@ -1191,14 +1208,12 @@ object TelegramClientManager {
                                 media = merged.values.sortedByDescending { it.createdAt }
                             )
                         }
-                        if (mediaHistoryExhausted) {
-                            finish("Seluruh media yang dapat diakses sudah diperiksa.")
-                        } else {
-                            loadPage()
-                        }
+                        // Continue even when fewer than 100 results were returned.
+                        // 100 is a request-page size, never a total media limit.
+                        loadPage()
                     }
-                    is TdApi.Error -> finish("Gagal membaca riwayat Telegram: ${result.message}")
-                    else -> finish("Telegram tidak mengembalikan riwayat pesan.")
+                    is TdApi.Error -> finish("Gagal mencari media Telegram: ${result.message}")
+                    else -> finish("Telegram memberikan respons pencarian media yang tidak dikenal.")
                 }
             }
         }
@@ -1229,6 +1244,12 @@ object TelegramClientManager {
      * establish a recent-message baseline (one page) instead of walking years of history.
      * The caller persists the returned newest ID only after every emitted page is committed.
      */
+    /**
+     * Incremental media-only refresh. Search is filtered by Telegram itself, and the
+     * stored newest message ID is used as the overlap boundary. On first setup only the
+     * latest result page establishes a baseline; later refreshes walk newer media pages
+     * until that boundary is reached. A short page never means total exhaustion.
+     */
     fun loadNewChatMedia(
         chatId: Long,
         knownNewestMessageId: Long,
@@ -1242,7 +1263,7 @@ object TelegramClientManager {
         }
         var cursorMessageId = 0L
         var newestMessageId = knownNewestMessageId
-        var loadedMessages = 0L
+        var loadedMedia = 0L
         var completed = false
 
         fun finish(failure: String? = null) {
@@ -1257,49 +1278,51 @@ object TelegramClientManager {
                 finish("Koneksi Telegram terputus sebelum refresh selesai.")
                 return
             }
-            activeClient.send(TdApi.GetChatHistory(chatId, cursorMessageId, if (cursorMessageId == 0L) 0 else -1, 100, false)) { result ->
+            val cursor = cursorMessageId
+            activeClient.send(
+                TdApi.SearchChatMessages(
+                    chatId, "", 0, cursor, if (cursor == 0L) 0 else -1, 100,
+                    TdApi.SearchMessagesFilterPhotoAndVideo()
+                )
+            ) { result ->
                 when (result) {
                     is TdApi.Messages -> {
-                        val messages = result.messages
+                        val messages = if (cursor == 0L) result.messages.toList()
+                            else result.messages.filter { it.id < cursor }
                         if (messages.isEmpty()) {
                             finish()
                             return@send
                         }
-                        loadedMessages += messages.size
                         val pageNewestId = messages.maxOfOrNull { it.id } ?: 0L
                         val pageOldestId = messages.minOfOrNull { it.id } ?: 0L
                         if (pageNewestId > newestMessageId) newestMessageId = pageNewestId
-                        if (pageOldestId <= 0L || (cursorMessageId != 0L && pageOldestId >= cursorMessageId)) {
-                            finish("Cursor riwayat Telegram tidak bergerak maju; checkpoint lama dipertahankan.")
+                        if (pageOldestId <= 0L || (cursor != 0L && pageOldestId >= cursor)) {
+                            finish("Cursor pencarian media Telegram tidak bergerak maju; checkpoint lama dipertahankan.")
                             return@send
                         }
 
-                        val reachedBoundary = knownNewestMessageId > 0L && messages.any { it.id <= knownNewestMessageId }
+                        val reachedBoundary = knownNewestMessageId > 0L &&
+                            messages.any { it.id <= knownNewestMessageId }
                         val newMessages = if (knownNewestMessageId > 0L) {
                             messages.filter { it.id > knownNewestMessageId }
-                        } else {
-                            // First refresh only establishes a recent baseline; never scan
-                            // the complete historical archive automatically.
-                            messages.toList()
-                        }
+                        } else messages
                         val media = newMessages.mapNotNull { extractMedia(chatId, it) }
+                        loadedMedia += media.size
                         val acknowledged = java.util.concurrent.atomic.AtomicBoolean(false)
                         val acknowledge = {
                             if (acknowledged.compareAndSet(false, true) && !completed) {
                                 cursorMessageId = pageOldestId
                                 when {
                                     knownNewestMessageId == 0L -> finish()
-                                    reachedBoundary || messages.size < 100 -> finish()
+                                    reachedBoundary -> finish()
                                     else -> loadPage()
                                 }
                             }
                         }
-                        // Deliver even empty-media pages so the caller can durably advance
-                        // the scan cursor across text-only messages without losing resume state.
                         onPage(media, pageOldestId, acknowledge)
                     }
-                    is TdApi.Error -> finish("Gagal membaca riwayat setelah $loadedMessages pesan: ${result.message}")
-                    else -> finish("Respons riwayat Telegram tidak dikenal setelah $loadedMessages pesan.")
+                    is TdApi.Error -> finish("Gagal mencari media Telegram setelah $loadedMedia media: ${result.message}")
+                    else -> finish("Telegram memberikan respons pencarian media yang tidak dikenal.")
                 }
             }
         }
@@ -1311,6 +1334,12 @@ object TelegramClientManager {
      * A page is acknowledged only after its metadata has been persisted. There is
      * deliberately no page-count ceiling: large channels continue until TDLib
      * returns an empty page or the oldest accessible message is reached.
+     */
+    /**
+     * Streams all accessible photo/video search results in sequential 100-result pages.
+     * The server-side filter excludes text-only messages before they reach NSiO. TDLib
+     * can return short pages before exhaustion, so pagination ends only on an empty page
+     * or a non-advancing cursor. Each page is acknowledged after metadata persistence.
      */
     fun loadAllChatMedia(
         chatId: Long,
@@ -1324,7 +1353,7 @@ object TelegramClientManager {
         }
         var cursorMessageId = 0L
         var completed = false
-        var loadedMessages = 0L
+        var loadedMedia = 0L
 
         fun finish(failure: String? = null) {
             if (completed) return
@@ -1335,36 +1364,42 @@ object TelegramClientManager {
         fun loadPage() {
             if (completed) return
             if (client !== activeClient || mutableState.value.stage != AuthStage.READY) {
-                finish("Koneksi Telegram terputus sebelum seluruh riwayat selesai diperiksa.")
+                finish("Koneksi Telegram terputus sebelum seluruh media selesai diperiksa.")
                 return
             }
-            activeClient.send(TdApi.GetChatHistory(chatId, cursorMessageId, if (cursorMessageId == 0L) 0 else -1, 100, false)) { result ->
+            val cursor = cursorMessageId
+            activeClient.send(
+                TdApi.SearchChatMessages(
+                    chatId, "", 0, cursor, if (cursor == 0L) 0 else -1, 100,
+                    TdApi.SearchMessagesFilterPhotoAndVideo()
+                )
+            ) { result ->
                 when (result) {
                     is TdApi.Messages -> {
-                        val messages = result.messages
+                        val messages = if (cursor == 0L) result.messages.toList()
+                            else result.messages.filter { it.id < cursor }
                         if (messages.isEmpty()) {
                             finish()
                             return@send
                         }
-                        loadedMessages += messages.size
                         val oldestId = messages.minOfOrNull { it.id } ?: 0L
-                        if (oldestId <= 0L || (cursorMessageId != 0L && oldestId >= cursorMessageId)) {
-                            finish("Telegram tidak memberikan cursor riwayat yang bergerak maju; sinkronisasi dihentikan agar tidak mengulang halaman yang sama.")
+                        if (oldestId <= 0L || (cursor != 0L && oldestId >= cursor)) {
+                            finish("Cursor pencarian media Telegram tidak bergerak maju; halaman sebelumnya tetap tersimpan.")
                             return@send
                         }
                         val page = messages.mapNotNull { extractMedia(chatId, it) }
+                        loadedMedia += page.size
                         val acknowledged = java.util.concurrent.atomic.AtomicBoolean(false)
                         val acknowledge = {
                             if (acknowledged.compareAndSet(false, true) && !completed) {
                                 cursorMessageId = oldestId
-                                if (messages.size < 100) finish()
-                                else loadPage()
+                                loadPage()
                             }
                         }
                         if (page.isEmpty()) acknowledge() else onPage(page, acknowledge)
                     }
-                    is TdApi.Error -> finish("Gagal membaca riwayat Telegram setelah " + loadedMessages + " pesan: " + result.message)
-                    else -> finish("Telegram memberikan respons riwayat yang tidak dikenal setelah " + loadedMessages + " pesan.")
+                    is TdApi.Error -> finish("Gagal mencari media Telegram setelah $loadedMedia media: ${result.message}")
+                    else -> finish("Telegram memberikan respons pencarian media yang tidak dikenal.")
                 }
             }
         }
