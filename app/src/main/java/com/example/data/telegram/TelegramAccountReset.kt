@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import kotlin.coroutines.resume
 
@@ -21,20 +23,20 @@ import kotlin.coroutines.resume
 object TelegramAccountReset {
     private const val RESET_PREFS = "nsio_telegram_account_reset"
     private const val RESET_KEY = "account_store_v2_completed"
+    private val migrationMutex = Mutex()
 
-    suspend fun resetLegacyAccountOnce(context: Context): Boolean {
+    suspend fun resetLegacyAccountOnce(context: Context): Boolean = migrationMutex.withLock {
         val app = context.applicationContext
         val marker = app.getSharedPreferences(RESET_PREFS, Context.MODE_PRIVATE)
-        if (marker.getBoolean(RESET_KEY, false)) return true
+        if (marker.getBoolean(RESET_KEY, false)) return@withLock true
         val succeeded = resetAccount(app)
         if (succeeded) {
             check(marker.edit().putBoolean(RESET_KEY, true).commit()) {
                 "Penanda reset akun Telegram gagal disimpan."
             }
         }
-        return succeeded
+        succeeded
     }
-
     suspend fun resetAccount(context: Context): Boolean =
         suspendCancellableCoroutine { continuation ->
             val app = context.applicationContext
