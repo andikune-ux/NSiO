@@ -154,6 +154,10 @@ internal class TelegramTdlibDataSource(
             if (closed) throw IOException("Pembacaan video Telegram sudah dibatalkan.")
             activeReadThread = readingThread
         }
+        rangeRequestCount++
+        if (rangeRequestCount <= 3 || position == 0L) {
+            TelegramPlaybackDiagnostics.record("Permintaan rentang TDLib", "fileId=$fileId; offset=$position; limit=$wanted; ukuran total=$totalLength; permintaan ke=$rangeRequestCount")
+        }
         chunk = try {
             rangeReader(fileId, position, wanted).also {
                 if (closed || Thread.currentThread().isInterrupted) {
