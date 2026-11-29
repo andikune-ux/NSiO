@@ -39,6 +39,7 @@ object CrashLogStore {
     private const val KEY_ENTRIES = "entries"
     private const val KEY_LAST = "last_crash"
     private const val KEY_LAST_EVENT_AT = "last_event_at"
+    private const val KEY_LAST_IMPORTED_ANR_AT = "last_imported_anr_at"
     private const val ANR_THRESHOLD_MS = 5_000L
     private const val TRACE_LIMIT_BYTES = 512 * 1024
     private const val MAX_ENTRIES = 30
@@ -94,7 +95,7 @@ object CrashLogStore {
                 .filterNot { it.optString("id") == id }
             prefs.edit().putString(KEY_ENTRIES, JSONArray(kept).toString()).commit()
             val latest = kept.firstOrNull()
-            if (latest == null) prefs.edit().remove(KEY_LAST).remove(KEY_LAST_EVENT_AT).commit()
+            if (latest == null) prefs.edit().remove(KEY_LAST).commit()
             else {
                 val latestId = latest.optString("id")
                 readReport(context, latestId)?.let { prefs.edit().putString(KEY_LAST, it).commit() }
@@ -107,7 +108,7 @@ object CrashLogStore {
         synchronized(lock) {
             directory(context).listFiles()?.forEach { it.delete() }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_ENTRIES).remove(KEY_LAST).remove(KEY_LAST_EVENT_AT).commit()
+                .remove(KEY_ENTRIES).remove(KEY_LAST).commit()
         }
     }
 
@@ -180,7 +181,7 @@ object CrashLogStore {
             runCatching {
                 val activityManager = context.getSystemService(ActivityManager::class.java) ?: return@runCatching
                 val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val lastImportedAt = prefs.getLong(KEY_LAST_EVENT_AT, 0L)
+                val lastImportedAt = prefs.getLong(KEY_LAST_IMPORTED_ANR_AT, 0L)
                 val previousAnrs = activityManager.getHistoricalProcessExitReasons(context.packageName, 0, 10)
                     .filter { it.reason == ApplicationExitInfo.REASON_ANR && it.timestamp > lastImportedAt }
                     .sortedBy { it.timestamp }
@@ -213,6 +214,7 @@ object CrashLogStore {
                         append(if (trace.isBlank()) "Trace ANR tidak disediakan Android pada perangkat ini." else trace)
                     }
                     save(context, report, previousAnr.timestamp)
+                    prefs.edit().putLong(KEY_LAST_IMPORTED_ANR_AT, previousAnr.timestamp).commit()
                 }
             }
         }
