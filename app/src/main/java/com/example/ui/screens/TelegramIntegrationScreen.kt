@@ -507,7 +507,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (syncProgress.running) CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                         Text(
-                            syncProgress.activeSource.ifBlank { syncProgress.status },
+                            syncProgress.activeSource.ifBlank { if (syncProgress.running) "Refresh Telegram" else "Status refresh terakhir" },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f)
