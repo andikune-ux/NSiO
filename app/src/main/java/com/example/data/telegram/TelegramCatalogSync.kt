@@ -227,6 +227,8 @@ object TelegramCatalogSync {
                 try {
                     for ((page, oldestMessageId, acknowledge) in pages) {
                         try {
+                            // Candidate metadata is durable and remains separate from playlist membership.
+                            TelegramClientManager.cacheDiscoveredMedia(chatId, page)
                             for (media in page) {
                                 val id = "telegram:${profile.id}:${media.chatId}:${media.messageId}"
                                 val previous = existing[id]
