@@ -66,7 +66,7 @@ internal class TelegramTdlibDataSource(
         } catch (error: Exception) {
             if (streamLeaseHeld) {
                 streamLeaseHeld = false
-                TelegramClientManager.endMediaStream()
+                endStreamLease()
             }
             throw error
         }
@@ -131,7 +131,7 @@ internal class TelegramTdlibDataSource(
         chunkLength = 0
         if (streamLeaseHeld) {
             streamLeaseHeld = false
-            TelegramClientManager.endMediaStream()
+            endStreamLease()
         }
     }
 
