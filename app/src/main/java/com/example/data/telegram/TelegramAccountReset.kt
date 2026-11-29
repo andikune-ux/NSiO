@@ -70,6 +70,8 @@ object TelegramAccountReset {
                             .edit().clear().commit()
                         app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                             .edit().clear().commit()
+                        app.getSharedPreferences("nsio_telegram_profile_binding", Context.MODE_PRIVATE)
+                            .edit().clear().commit()
 
                         TelegramClientManager.completeAccountReset()
                         true
