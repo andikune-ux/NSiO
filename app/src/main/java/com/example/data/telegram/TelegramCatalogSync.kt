@@ -288,7 +288,7 @@ object TelegramCatalogSync {
                     mediaState.edit().putLong(selectedCursorKey, messageId).apply()
                     mutableProgress.value = mutableProgress.value.copy(
                         activeSource = playlist.name,
-                        status = "Memverifikasi media tersimpan • $verifiedCount tersedia • $unavailableCount tidak tersedia • $verifiedCount/$selectedRowsToVerify.size diperiksa"
+                        status = "Memverifikasi media tersimpan • $verifiedCount tersedia • $unavailableCount tidak tersedia • $verifiedCount/${selectedRowsToVerify.size} diperiksa"
                     )
                 }
 
