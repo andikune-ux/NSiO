@@ -136,6 +136,50 @@ object TelegramCatalogSync {
                 )
 
                 val existing = database.mediaDao().getPlaylistItems(playlist.id).associateBy { it.id }.toMutableMap()
+
+                // Repair selected/previously restored media directly by message ID. This avoids
+                // requiring the refresh cursor to revisit old history just to recover a title,
+                // stream file identity, or thumbnail that was evicted from local cache.
+                for ((mediaId, savedItem) in existing.toMap()) {
+                    val thumbnailUri = runCatching { Uri.parse(savedItem.thumbnailUrl) }.getOrNull()
+                    val thumbnailMissing = savedItem.thumbnailUrl.isBlank() ||
+                        (thumbnailUri?.scheme == "file" &&
+                            thumbnailUri.path?.let(::File)?.isFile != true)
+                    val genericTitle = savedItem.title.isBlank() ||
+                        savedItem.title.equals("Video Telegram", true) ||
+                        savedItem.title.equals("Foto Telegram", true)
+                    val streamReferenceMissing = !savedItem.url.startsWith("telegram://media/", true)
+                    if (!thumbnailMissing && !genericTitle && !streamReferenceMissing) continue
+
+                    val messageId = mediaId.substringAfterLast(':').toLongOrNull() ?: continue
+                    val recovered = kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.TelegramMedia?> { continuation ->
+                        TelegramClientManager.loadMessageMedia(chatId, messageId) { media ->
+                            if (continuation.isActive) continuation.resumeWith(Result.success(media))
+                        }
+                    } ?: continue
+                    val recoveredThumbnail = if (thumbnailMissing && recovered.thumbnailFileId > 0) {
+                        downloadTelegramThumbnail(context, mediaId, recovered.thumbnailFileId).orEmpty()
+                    } else savedItem.thumbnailUrl
+                    val extension = resolveTelegramPlaybackFormat(recovered.mimeType).extension
+                    val streamUrl = "telegram://media/$chatId/$messageId/${recovered.fileId}.$extension"
+                    val extraInfo = "chatId=$chatId&messageId=$messageId&fileId=${recovered.fileId}&mimeType=${recovered.mimeType}&thumbnailFileId=${recovered.thumbnailFileId}"
+                    val repairedTitle = if (genericTitle) {
+                        recovered.caption.takeIf { it.isNotBlank() }?.lineSequence()?.firstOrNull()?.take(120)
+                            ?: recovered.title.ifBlank { savedItem.title }
+                    } else savedItem.title
+                    val repaired = savedItem.copy(
+                        url = streamUrl,
+                        extraInfo = extraInfo,
+                        title = repairedTitle,
+                        caption = savedItem.caption.ifBlank { recovered.caption },
+                        thumbnailUrl = recoveredThumbnail
+                    )
+                    if (repaired != savedItem) {
+                        database.mediaDao().updateMedia(repaired)
+                        existing[mediaId] = repaired
+                    }
+                }
+
                 try {
                     for ((page, acknowledge) in pages) {
                         try {
