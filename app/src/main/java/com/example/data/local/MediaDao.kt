@@ -108,6 +108,9 @@ interface MediaDao {
     @Query("SELECT COUNT(*) FROM media_items WHERE url = :url AND id != :excludedId")
     suspend fun countOtherReferencesToUrl(url: String, excludedId: String): Int
 
+    @Query("SELECT COUNT(*) FROM media_items WHERE thumbnailUrl = :thumbnailUrl AND id != :excludedId")
+    suspend fun countOtherReferencesToThumbnail(thumbnailUrl: String, excludedId: String): Int
+
     @Query("SELECT COUNT(*) FROM media_items WHERE url = :url AND playlistId != :excludedPlaylistId")
     suspend fun countReferencesOutsidePlaylist(url: String, excludedPlaylistId: String): Int
 
