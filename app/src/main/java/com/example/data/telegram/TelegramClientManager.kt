@@ -985,6 +985,87 @@ object TelegramClientManager {
      * persisting it, so large histories do not have to remain in memory before import starts.
      */
     /**
+     * Incremental source refresh. The saved newest message ID is the overlap boundary:
+     * only messages newer than that boundary are emitted. On the first refresh we
+     * establish a recent-message baseline (one page) instead of walking years of history.
+     * The caller persists the returned newest ID only after every emitted page is committed.
+     */
+    fun loadNewChatMedia(
+        chatId: Long,
+        knownNewestMessageId: Long,
+        onPage: (List<TelegramMedia>, acknowledge: () -> Unit) -> Unit,
+        onFinished: (failure: String?, newestMessageId: Long) -> Unit
+    ) {
+        val activeClient = client
+        if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
+            onFinished("Telegram belum terhubung.", knownNewestMessageId)
+            return
+        }
+        var cursorMessageId = 0L
+        var newestMessageId = knownNewestMessageId
+        var loadedMessages = 0L
+        var completed = false
+
+        fun finish(failure: String? = null) {
+            if (completed) return
+            completed = true
+            onFinished(failure, newestMessageId)
+        }
+
+        fun loadPage() {
+            if (completed) return
+            if (client !== activeClient || mutableState.value.stage != AuthStage.READY) {
+                finish("Koneksi Telegram terputus sebelum refresh selesai.")
+                return
+            }
+            activeClient.send(TdApi.GetChatHistory(chatId, cursorMessageId, if (cursorMessageId == 0L) 0 else -1, 100, false)) { result ->
+                when (result) {
+                    is TdApi.Messages -> {
+                        val messages = result.messages
+                        if (messages.isEmpty()) {
+                            finish()
+                            return@send
+                        }
+                        loadedMessages += messages.size
+                        val pageNewestId = messages.maxOfOrNull { it.id } ?: 0L
+                        val pageOldestId = messages.minOfOrNull { it.id } ?: 0L
+                        if (pageNewestId > newestMessageId) newestMessageId = pageNewestId
+                        if (pageOldestId <= 0L || (cursorMessageId != 0L && pageOldestId >= cursorMessageId)) {
+                            finish("Cursor riwayat Telegram tidak bergerak maju; checkpoint lama dipertahankan.")
+                            return@send
+                        }
+
+                        val reachedBoundary = knownNewestMessageId > 0L && messages.any { it.id <= knownNewestMessageId }
+                        val newMessages = if (knownNewestMessageId > 0L) {
+                            messages.filter { it.id > knownNewestMessageId }
+                        } else {
+                            // First refresh only establishes a recent baseline; never scan
+                            // the complete historical archive automatically.
+                            messages
+                        }
+                        val media = newMessages.mapNotNull { extractMedia(chatId, it) }
+                        val acknowledged = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val acknowledge = {
+                            if (acknowledged.compareAndSet(false, true) && !completed) {
+                                cursorMessageId = pageOldestId
+                                when {
+                                    knownNewestMessageId == 0L -> finish()
+                                    reachedBoundary || messages.size < 100 -> finish()
+                                    else -> loadPage()
+                                }
+                            }
+                        }
+                        if (media.isEmpty()) acknowledge() else onPage(media, acknowledge)
+                    }
+                    is TdApi.Error -> finish("Gagal membaca riwayat setelah $loadedMessages pesan: ${result.message}")
+                    else -> finish("Respons riwayat Telegram tidak dikenal setelah $loadedMessages pesan.")
+                }
+            }
+        }
+        loadPage()
+    }
+
+    /**
      * Reads the complete accessible chat history in 100-message pages.
      * A page is acknowledged only after its metadata has been persisted. There is
      * deliberately no page-count ceiling: large channels continue until TDLib
