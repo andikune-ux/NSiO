@@ -1066,13 +1066,14 @@ fun HomeScreen(
                                             key = "horizontal_catalog_" + sourceType + "_" + playlistId,
                                             span = { GridItemSpan(maxLineSpan) }
                                         ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .horizontalScroll(rememberScrollState()),
+                                            LazyRow(
+                                                modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
-                                                playlistItems.forEach { mediaItem ->
+                                                lazyRowItems(
+                                                    items = playlistItems,
+                                                    key = { it.id }
+                                                ) { mediaItem ->
                                                     MediaGridCard(
                                                         item = mediaItem,
                                                         onVisible = { viewModel.ensureTelegramMediaMetadata(mediaItem) },
@@ -1080,10 +1081,10 @@ fun HomeScreen(
                                                         onClick = { viewModel.playMedia(mediaItem) },
                                                         onLongClick = { viewModel.toggleFavorite(mediaItem) },
                                                         onDownload = { viewModel.downloadMedia(mediaItem) },
-                                                onRename = if (MediaSourceClassifier.isDriveMedia(mediaItem, drivePlaylistIds)) ({
-                                                    editingDriveMedia = mediaItem
-                                                    editedDriveMediaName = mediaItem.title
-                                                }) else null
+                                                        onRename = if (MediaSourceClassifier.isDriveMedia(mediaItem, drivePlaylistIds)) ({
+                                                            editingDriveMedia = mediaItem
+                                                            editedDriveMediaName = mediaItem.title
+                                                        }) else null
                                                     )
                                                 }
                                             }
