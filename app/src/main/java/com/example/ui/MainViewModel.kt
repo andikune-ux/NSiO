@@ -1369,7 +1369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     id = mediaId, profileId = profileId,
                     title = media.caption.takeIf { it.isNotBlank() }?.lineSequence()?.firstOrNull()?.take(120)
                         ?: media.title.ifBlank { if (media.isPhoto) "Foto Telegram" else "Video Telegram" },
-                    url = "telegram://media/${media.chatId}/${media.messageId}/${media.fileId}.${if (media.isPhoto) "jpg" else if (media.mimeType.contains("webm", true)) "webm" else if (media.mimeType.contains("matroska", true)) "mkv" else "mp4"}", thumbnailUrl = thumbnailUrl,
+                    url = "telegram://media/${media.chatId}/${media.messageId}/${media.fileId}.${resolveTelegramPlaybackFormat(media.mimeType).extension}", thumbnailUrl = thumbnailUrl,
                     type = if (media.isPhoto) "PHOTO" else "VIDEO",
                     sourceType = "TELEGRAM", category = "Telegram",
                     playlistId = playlist.id, sourceUrl = cleanSourceUrl,
@@ -3354,7 +3354,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         title = item.title,
                         fileId = fileId,
                         isPhoto = item.type.equals("PHOTO", true),
-                        mimeType = fields["mimeType"] ?: if (item.type.equals("PHOTO", true)) "image/jpeg" else "video/mp4",
+                        mimeType = fields["mimeType"].orEmpty().ifBlank { if (item.type.equals("PHOTO", true)) "image/jpeg" else "" },
                         caption = item.caption,
                         createdAt = item.createdAt
                     )
@@ -3363,11 +3363,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (continuation.isActive) continuation.resume(path)
                         }
                     } ?: throw IllegalStateException("Telegram gagal mengunduh file.")
-                    val extension = when {
-                        item.type.equals("PHOTO", true) -> "jpg"
-                        fields["mimeType"].orEmpty().contains("webm", true) -> "webm"
-                        fields["mimeType"].orEmpty().contains("matroska", true) -> "mkv"
-                        else -> "mp4"
+                    val extension = if (item.type.equals("PHOTO", true)) {
+                        "jpg"
+                    } else {
+                        resolveTelegramPlaybackFormat(fields["mimeType"]).extension
                     }
                     downloadManager.importCompletedDownload(item.id, item.title, File(downloaded), extension)
                     TelegramClientManager.deleteDownloadedFile(fileId)
