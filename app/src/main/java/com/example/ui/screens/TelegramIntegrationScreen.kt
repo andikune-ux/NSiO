@@ -219,7 +219,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                 }
                             }
                             if (state.stage == TelegramClientManager.AuthStage.INITIALIZING || state.isAuthenticating) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp); Text(state.message, fontSize = 11.sp) } else if (state.stage != TelegramClientManager.AuthStage.NOT_CONFIGURED) Text(state.message, fontSize = 11.sp, color = if (state.stage == TelegramClientManager.AuthStage.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (state.stage == TelegramClientManager.AuthStage.ERROR) {
+                            if (state.stage == TelegramClientManager.AuthStage.ERROR || (!resetReady && !resetInProgress)) {
                                 TextButton(
                                     onClick = {
                                         if (!resetReady) {
