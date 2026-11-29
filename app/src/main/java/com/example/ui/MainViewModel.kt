@@ -193,8 +193,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isCloudSyncing = MutableStateFlow(false)
     val isCloudSyncing: StateFlow<Boolean> = _isCloudSyncing.asStateFlow()
-    private val _isUploadingServerMedia = MutableStateFlow(false)
-    val isUploadingServerMedia: StateFlow<Boolean> = _isUploadingServerMedia.asStateFlow()
     private val _isImportingLocalFile = MutableStateFlow(false)
     val isImportingLocalFile: StateFlow<Boolean> = _isImportingLocalFile.asStateFlow()
 
@@ -228,9 +226,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _sourcePlaylists = MutableStateFlow<List<SourcePlaylist>>(emptyList())
     val sourcePlaylists: StateFlow<List<SourcePlaylist>> = _sourcePlaylists.asStateFlow()
-
-    private val _isServerUnlocked = MutableStateFlow(false)
-    val isServerUnlocked: StateFlow<Boolean> = _isServerUnlocked.asStateFlow()
 
     private val _isTelegramUnlocked = MutableStateFlow(!TelegramPinStore.isEnabled(application))
     val isTelegramUnlocked: StateFlow<Boolean> = _isTelegramUnlocked.asStateFlow()
@@ -749,7 +744,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _currentlyPlaying.value = null
                 _playbackPreparationMessage.value = null
             }
-            _isServerUnlocked.value = false
             _isTelegramUnlocked.value = !TelegramPinStore.isEnabled(getApplication())
             _settings.value = loadSettingsForProfile(profile.id)
             _cloudStreamSourceHealth.value = loadCloudStreamSourceHealth(profile.id)
@@ -918,10 +912,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _activeProfile.value?.id?.let { profileId ->
             catalogPreferences.edit().putString(filterPreferenceKey(profileId), filter).apply()
         }
-    }
-
-    fun unlockServerAccess() {
-        _isServerUnlocked.value = true
     }
 
     fun unlockTelegramAccess() {
@@ -2216,30 +2206,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Server Source (B3) ---
-    fun uploadMediaToServer(title: String, url: String, isPhoto: Boolean) {
-        val currentProfileId = _activeProfile.value?.id ?: return
-        viewModelScope.launch {
-            val playlist = ensureSourcePlaylist(url, title.ifEmpty { "Media Server" }, "SERVER", currentProfileId)
-            val newItem = MediaItem(
-                id = UUID.randomUUID().toString(),
-                profileId = currentProfileId,
-                title = title.ifEmpty { "Server Upload" },
-                url = url,
-                thumbnailUrl = if (isPhoto) url else "https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?w=500",
-                type = if (isPhoto) "PHOTO" else "VIDEO",
-                sourceType = "SERVER",
-                category = "Media Server", playlistId = playlist.id, sourceUrl = url
-            )
-            mediaDao.insertMedia(newItem)
-            sourcePlaylistDao.updateCount(playlist.id, mediaDao.countForPlaylist(playlist.id))
-            authManager.currentUser?.let { user ->
-                try { cloudRepository.saveMediaItem(user.uid, newItem) } catch (_: Exception) {}
-            }
-            showStatus("Media berhasil ditambahkan ke server & beranda!")
-        }
-    }
-
     /** Rename the catalog title only; the original Drive file and URL remain untouched. */
     fun renameMedia(item: MediaItem, newName: String) {
         viewModelScope.launch {
@@ -3071,81 +3037,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelDownload(id: String) {
         viewModelScope.launch { runCatching { downloadManager.cancelDownload(id) }.onFailure { showStatus("Gagal menghapus unduhan: ${it.localizedMessage}") } }
-    }
-
-    fun uploadMediaFileToServer(
-        title: String,
-        localUri: String,
-        isPhoto: Boolean,
-        onFinished: (Boolean) -> Unit = {}
-    ) {
-        val currentProfileId = _activeProfile.value?.id ?: run {
-            showStatus("Profil aktif tidak ditemukan")
-            onFinished(false)
-            return
-        }
-        if (_isUploadingServerMedia.value) {
-            showStatus("Upload sedang berjalan. Tunggu sampai selesai.")
-            onFinished(false)
-            return
-        }
-        if (localUri.isBlank()) {
-            showStatus("Pilih file terlebih dahulu")
-            onFinished(false)
-            return
-        }
-
-        viewModelScope.launch {
-            _isUploadingServerMedia.value = true
-            var uploadCompleted = false
-            try {
-                showStatus("Mengunggah file ke server...")
-                val user = authManager.ensureStorageUser()
-                val remoteUri = storageRepository.uploadMedia(user.uid, Uri.parse(localUri), title.ifBlank { "Media Server" })
-                try {
-                    val playlist = ensureSourcePlaylist(
-                        remoteUri.toString(),
-                        title.ifBlank { "Media Server" },
-                        "SERVER",
-                        currentProfileId
-                    )
-                    val item = MediaItem(
-                        id = UUID.randomUUID().toString(),
-                        profileId = currentProfileId,
-                        title = title.ifBlank { "Media Server" },
-                        url = remoteUri.toString(),
-                        thumbnailUrl = if (isPhoto) remoteUri.toString() else "",
-                        type = if (isPhoto) "PHOTO" else "VIDEO",
-                        sourceType = "SERVER",
-                        category = "Media Server",
-                        playlistId = playlist.id,
-                        sourceUrl = remoteUri.toString()
-                    )
-                    mediaDao.insertMedia(item)
-                    sourcePlaylistDao.updateCount(playlist.id, mediaDao.countForPlaylist(playlist.id))
-                    uploadCompleted = true
-                    onFinished(true)
-                    if (!user.isAnonymous) {
-                        runCatching { cloudRepository.saveMediaItem(user.uid, item) }
-                            .onFailure { error ->
-                                showStatus("Upload berhasil, tetapi metadata cloud gagal disinkronkan: ${error.localizedMessage ?: "izin Firestore"}")
-                            }
-                    }
-                    if (_statusMessage.value == "Mengunggah file ke server...") {
-                        showStatus("File berhasil di-upload ke Firebase Storage dan ditambahkan ke beranda")
-                    }
-                } catch (e: Exception) {
-                    val cleanup = runCatching { storageRepository.deleteOwnedMedia(user.uid, remoteUri.toString()) }
-                    val suffix = if (cleanup.isFailure) " File Storage belum terhapus otomatis." else " File sementara di Storage sudah dibersihkan."
-                    showStatus("Pencatatan media gagal: ${e.localizedMessage ?: "database lokal"}.$suffix")
-                }
-            } catch (e: Exception) {
-                showStatus("Upload Storage gagal: ${e.localizedMessage ?: "periksa koneksi dan izin Firebase"}")
-            } finally {
-                _isUploadingServerMedia.value = false
-                if (!uploadCompleted) onFinished(false)
-            }
-        }
     }
 
     // --- Backup & Restore ---
