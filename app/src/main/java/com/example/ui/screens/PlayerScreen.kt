@@ -2179,6 +2179,25 @@ fun PlayerScreen(
                                 }
                             }
 
+                            if (media.sourceType.startsWith("TELEGRAM", ignoreCase = true)) {
+                                Button(
+                                    onClick = { viewModel.refreshTelegramSourceAndResume(media) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .liquidGlassTvFocusable(shape = RoundedCornerShape(14.dp)),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = CyanPrimary,
+                                        contentColor = Color.Black
+                                    ),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Text("Sinkronkan Telegram & Putar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth()
