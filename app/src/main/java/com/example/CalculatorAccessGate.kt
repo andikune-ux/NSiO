@@ -386,7 +386,7 @@ object SecretCodeRegistry {
         Entry("102", "Pembaruan aplikasi", "Memeriksa update NSiO dan membuka popup untuk mengunduh versi terbaru"),
         Entry("103", "Panduan gestur", "Menampilkan panduan gestur dan navigasi"),
         Entry("104", "Mode tampilan", "Mengganti mode tampilan NSiO"),
-        Entry("111", "Riwayat crash", "Menampilkan log crash terakhir"),
+        Entry("111", "Riwayat crash dan ANR", "Membuka riwayat seluruh log crash dan ANR yang tersimpan"),
         Entry("123", "Bersihkan cache", "Menghapus file sementara dengan konfirmasi"),
         Entry("200", "Info aplikasi", "Membuka detail aplikasi di Pengaturan Android"),
         Entry("202", "Pengaturan notifikasi", "Membuka pengaturan notifikasi NSiO"),
