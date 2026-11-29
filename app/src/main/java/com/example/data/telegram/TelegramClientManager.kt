@@ -1160,10 +1160,9 @@ object TelegramClientManager {
     }
 
     /**
-     * Load the next page of photo/video search results for the explicit media picker.
-     * Telegram performs the media filter on the server; text-only messages are never
-     * requested as catalog candidates. A short page is not treated as end-of-history:
-     * TDLib may return fewer than 100 results while older media still exists.
+     * Loads exactly one page of chat history for the explicit media picker.
+     * Reading GetChatHistory instead of SearchChatMessages avoids Telegram server-side
+     * media indexing omitting valid group/channel video posts. Pagination is user-driven.
      */
     fun loadMoreChatMedia(chatId: Long) {
         val activeClient = client ?: return
@@ -1176,74 +1175,61 @@ object TelegramClientManager {
         val requestToken = mediaHistoryRequestToken
         mutableState.value = mutableState.value.copy(
             isLoadingMedia = true,
-            message = if (mediaHistoryCursorMessageId == 0L) "Mencari foto & video terbaru…" else "Mencari foto & video yang lebih lama…"
+            message = if (mediaHistoryCursorMessageId == 0L) "Memeriksa postingan terbaru…" else "Memeriksa postingan yang lebih lama…"
         )
         fun finish(message: String) {
             if (requestToken != mediaHistoryRequestToken) return
             mediaHistoryLoading = false
-            mutableState.value = mutableState.value.copy(
-                isLoadingMedia = false,
-                hasMoreMedia = !mediaHistoryExhausted,
-                message = message
-            )
+            mutableState.value = mutableState.value.copy(isLoadingMedia = false, hasMoreMedia = !mediaHistoryExhausted, message = message)
         }
-        fun loadPage() {
-            if (requestToken != mediaHistoryRequestToken) return
+        if (client !== activeClient) {
+            finish("Koneksi Telegram berubah. Muat ulang media untuk melanjutkan.")
+            return
+        }
+        val cursor = mediaHistoryCursorMessageId
+        activeClient.send(TdApi.GetChatHistory(chatId, cursor, 0, 100, false)) { result ->
+            if (requestToken != mediaHistoryRequestToken) return@send
             if (client !== activeClient || mutableState.value.stage != AuthStage.READY) {
                 finish("Koneksi Telegram berubah. Muat ulang media untuk melanjutkan.")
-                return
+                return@send
             }
-            val cursor = mediaHistoryCursorMessageId
-            activeClient.send(
-                TdApi.SearchChatMessages(
-                    chatId, null, "", null, cursor, if (cursor == 0L) 0 else -1, 100,
-                    TdApi.SearchMessagesFilterPhotoAndVideo()
-                )
-            ) { result ->
-                if (requestToken != mediaHistoryRequestToken) return@send
-                when (result) {
-                    is TdApi.FoundChatMessages, is TdApi.Messages -> {
-                        val returnedMessages = when (result) {
-                            is TdApi.FoundChatMessages -> result.messages.toList()
-                            is TdApi.Messages -> result.messages.toList()
-                            else -> emptyList()
-                        }
-                        val messages = if (cursor == 0L) returnedMessages
-                            else returnedMessages.filter { it.id < cursor }
-                        if (messages.isEmpty()) {
-                            mediaHistoryExhausted = true
-                            finish("Seluruh foto & video yang dapat diakses sudah ditemukan.")
-                            return@send
-                        }
-                        val oldestId = messages.minOfOrNull { it.id } ?: 0L
-                        if (oldestId <= 0L || (cursor != 0L && oldestId >= cursor)) {
-                            mediaHistoryExhausted = true
-                            finish("Telegram tidak memberikan halaman media berikutnya.")
-                            return@send
-                        }
-                        mediaHistoryCursorMessageId = oldestId
-                        val newMedia = messages.mapNotNull { extractMedia(chatId, it) }
-                        if (newMedia.isNotEmpty()) {
-                            cacheDiscoveredMedia(chatId, newMedia)
-                            val merged = mutableState.value.media.associateBy { it.messageId }.toMutableMap()
-                            newMedia.forEach { merged[it.messageId] = it }
-                            mutableState.value = mutableState.value.copy(
-                                media = merged.values.sortedByDescending { it.createdAt },
-                                message = "Ditemukan ${merged.size} foto/video. Mencari halaman media berikutnya…"
-                            )
-                        }
-                        // Continue even when fewer than 100 results were returned.
-                        // 100 is a request-page size, never a total media limit.
-                        loadPage()
+            when (result) {
+                is TdApi.Messages -> {
+                    val returnedMessages = result.messages.toList()
+                    val messages = if (cursor == 0L) returnedMessages else returnedMessages.filter { it.id < cursor }
+                    if (messages.isEmpty()) {
+                        mediaHistoryExhausted = true
+                        finish(if (mutableState.value.media.isEmpty()) "Tidak ada foto atau video yang dapat diakses di sumber ini." else "Seluruh riwayat yang dapat diakses sudah diperiksa.")
+                        return@send
                     }
-                    is TdApi.Error -> finish("Gagal mencari media Telegram: ${result.message}")
-                    else -> finish("Telegram memberikan respons pencarian media yang tidak dikenal.")
+                    val oldestId = messages.minOfOrNull { it.id } ?: 0L
+                    if (oldestId <= 0L || (cursor != 0L && oldestId >= cursor)) {
+                        mediaHistoryExhausted = true
+                        finish("Riwayat Telegram tidak bergerak ke halaman yang lebih lama. Muat ulang untuk mencoba lagi.")
+                        return@send
+                    }
+                    mediaHistoryCursorMessageId = oldestId
+                    val newMedia = messages.mapNotNull { extractMedia(chatId, it) }
+                    if (newMedia.isNotEmpty()) {
+                        cacheDiscoveredMedia(chatId, newMedia)
+                        val merged = mutableState.value.media.associateBy { it.messageId }.toMutableMap()
+                        newMedia.forEach { media ->
+                            val previous = merged[media.messageId]
+                            merged[media.messageId] = if (previous != null && previous.title.isNotBlank() &&
+                                previous.title !in setOf("Video Telegram", "Foto Telegram") && media.caption.isBlank()
+                            ) media.copy(title = previous.title) else media
+                        }
+                        mutableState.value = mutableState.value.copy(media = merged.values.sortedByDescending { it.createdAt })
+                        finish("Ditemukan ${mutableState.value.media.size} foto/video. Tekan Muat media lainnya untuk memeriksa halaman berikutnya.")
+                    } else {
+                        finish("Halaman ini tidak berisi foto/video. Tekan Muat media lainnya untuk memeriksa postingan berikutnya.")
+                    }
                 }
+                is TdApi.Error -> finish("Gagal membaca riwayat Telegram: ${result.message}")
+                else -> finish("Telegram memberikan respons riwayat yang tidak dikenal.")
             }
         }
-        loadPage()
     }
-
     /**
      * Reads the complete accessible chat history in pages. The callback receives media only;
      * text-only messages are ignored. TDLib may stop at the oldest message available to this account.
