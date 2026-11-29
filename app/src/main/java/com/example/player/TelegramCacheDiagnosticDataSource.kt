@@ -97,7 +97,8 @@ internal class TelegramCacheDiagnosticDataSource(
                     it.name == "getReason" && it.parameterCount == 0
                 }?.invoke(cause)
             }.getOrNull()
-            "#$index ${cause.javaClass.name}: ${cause.message.orEmpty()}${if (reason != null) "; reason=$reason" else ""}"
+            val reasonText = reason?.let { "; reason=$it" }.orEmpty()
+            "#$index ${cause.javaClass.name}: ${cause.message.orEmpty()}$reasonText"
         }.joinToString(" -> ")
         TelegramPlaybackDiagnostics.record(
             "CacheDataSource gagal saat $stage",
