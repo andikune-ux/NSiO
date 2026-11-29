@@ -18,6 +18,7 @@ import com.example.data.firebase.FirebaseAuthManager
 import com.example.data.firebase.FirebaseStorageRepository
 import com.example.data.local.AppDatabase
 import com.example.data.security.PinVault
+import com.example.data.security.TelegramPinStore
 import com.example.tiktok.TikTodLocalStore
 import com.example.data.model.MediaItem
 import com.example.data.model.MediaRefreshPolicy
@@ -217,7 +218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isServerUnlocked = MutableStateFlow(false)
     val isServerUnlocked: StateFlow<Boolean> = _isServerUnlocked.asStateFlow()
 
-    private val _isTelegramUnlocked = MutableStateFlow(true)
+    private val _isTelegramUnlocked = MutableStateFlow(!TelegramPinStore.isEnabled(application))
     val isTelegramUnlocked: StateFlow<Boolean> = _isTelegramUnlocked.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
@@ -735,7 +736,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _playbackPreparationMessage.value = null
             }
             _isServerUnlocked.value = false
-            _isTelegramUnlocked.value = true
+            _isTelegramUnlocked.value = !TelegramPinStore.isEnabled(getApplication())
             _settings.value = loadSettingsForProfile(profile.id)
             _cloudStreamSourceHealth.value = loadCloudStreamSourceHealth(profile.id)
             _cloudStreamPluginOrder.value = loadCloudStreamPluginOrder(profile.id)
