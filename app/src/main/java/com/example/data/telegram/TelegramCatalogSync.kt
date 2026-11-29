@@ -306,7 +306,7 @@ object TelegramCatalogSync {
                                 completedSources = sourceIndex,
                                 batchesProcessed = batchesProcessed,
                                 mediaDiscovered = addedTotal,
-                                status = "Memeriksa ${playlist.name} • batch $batchesProcessed • $addedTotal media baru ditemukan"
+                                status = "Memeriksa ${playlist.name} • batch $batchesProcessed • cursor $oldestMessageId • $addedTotal media baru ditemukan"
                             )
                             // Publish the current count after each page, not after the full history.
                             database.sourcePlaylistDao().updateCount(
