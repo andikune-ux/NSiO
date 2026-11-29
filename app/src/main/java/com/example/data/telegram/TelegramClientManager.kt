@@ -1487,14 +1487,16 @@ object TelegramClientManager {
             }
             return
         }
-        if (clientClosing || closeRequestInFlight) {
+        if (closeRequestInFlight) {
             onClosed(false)
             return
         }
 
         clearInitializationTimeout()
-        clientClosing = true
-        clientGeneration++
+        if (!clientClosing) {
+            clientClosing = true
+            clientGeneration++
+        }
         pendingLifecycleCloseCallback = null
         pendingAccountResetCallback = onClosed
         closeRequestInFlight = true
