@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
 
 /**
  * Unbounded, metadata-only Telegram media catalog.
@@ -11,7 +12,13 @@ import android.database.sqlite.SQLiteOpenHelper
  * SharedPreferences' Binder transaction limits. Video bytes are never stored here.
  */
 internal class TelegramMediaCatalogStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "telegram_media_catalog.db", null, 1) {
+    SQLiteOpenHelper(
+        context.applicationContext,
+        File(context.applicationContext.filesDir, "telegram/telegram_media_catalog.db")
+            .apply { parentFile?.mkdirs() }.absolutePath,
+        null,
+        1
+    ) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
