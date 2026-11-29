@@ -23,6 +23,9 @@ object TelegramCatalogSync {
     private const val TAG = "NSiO.TelegramSync"
     private val syncMutex = Mutex()
 
+    /** Serialize destructive account reset after any in-flight source sync has finished. */
+    suspend fun <T> withAccountReset(block: suspend () -> T): T = syncMutex.withLock { block() }
+
     suspend fun run(
         context: Context,
         database: AppDatabase,
