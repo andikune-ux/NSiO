@@ -235,6 +235,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                                     apiHash = ""
                                                     credentialsSaved = false
                                                     pinEnabled = TelegramPinStore.isEnabled(context)
+                                                    if (!pinEnabled) viewModel.unlockTelegramAccess()
                                                     feedback = null
                                                     Toast.makeText(context, "Data lokal Telegram berhasil direset. Akun baru siap dihubungkan.", Toast.LENGTH_LONG).show()
                                                 } else {
