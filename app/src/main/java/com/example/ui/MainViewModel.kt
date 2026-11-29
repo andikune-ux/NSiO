@@ -925,7 +925,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun lockTelegramAccess() {
-        _isTelegramUnlocked.value = false
+        // Never leave Telegram locked when no valid PIN has been configured.
+        _isTelegramUnlocked.value = !TelegramPinStore.isEnabled(getApplication())
     }
 
     // --- Firebase Auth & Cloud Firestore Operations ---
