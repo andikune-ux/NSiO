@@ -66,4 +66,7 @@ internal fun classifyTelegramFileError(code: Int, message: String): TelegramFile
 }
 
 internal fun describeTelegramFileError(code: Int, message: String): String =
-    classifyTelegramFileError(code, message).userMessage
+    classifyTelegramFileError(code, message).let { failure ->
+        val detail = message.trim().take(180)
+        if (detail.isBlank()) failure.userMessage else "${failure.userMessage} (TDLib $code: $detail)"
+    }
