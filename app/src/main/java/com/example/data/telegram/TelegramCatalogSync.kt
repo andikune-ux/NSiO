@@ -189,6 +189,9 @@ object TelegramCatalogSync {
                 )
 
                 val existing = database.mediaDao().getPlaylistItems(playlist.id).associateBy { it.id }.toMutableMap()
+                var unnamedMediaSequence = existing.values.count {
+                    it.caption.isBlank() && it.title.startsWith(playlist.name, ignoreCase = true)
+                } + 1
 
                 // Verify candidates one-by-one by exact message ID. GetMessages can omit
                 // missing messages and shift result positions, so it is unsafe for deletion decisions.
@@ -404,9 +407,34 @@ object TelegramCatalogSync {
                                         existing[id] = current
                                         continue
                                     }
-                                    // Discovery and refresh must not auto-add every historical post to Home.
-                                    // A user explicitly selects media in Telegram Integration before it is
-                                    // persisted into the source playlist.
+                                    if (media.fileId <= 0) {
+                                        Log.w(TAG, "Media Telegram ${media.messageId} diabaikan karena file ID tidak valid.")
+                                        continue
+                                    }
+                                    val thumbnailUrl = if (media.thumbnailFileId > 0) {
+                                        downloadTelegramThumbnail(context, id, media.thumbnailFileId).orEmpty()
+                                    } else ""
+                                    val captionTitle = media.caption.takeIf { it.isNotBlank() }
+                                        ?.lineSequence()?.firstOrNull()?.trim()?.take(120)
+                                    val title = captionTitle ?: "${playlist.name} ${unnamedMediaSequence++}"
+                                    val extension = resolveTelegramPlaybackFormat(media.mimeType).extension
+                                    val item = MediaItem(
+                                        id = id,
+                                        profileId = profile.id,
+                                        title = title,
+                                        url = "telegram://media/${media.chatId}/${media.messageId}/${media.fileId}.$extension",
+                                        thumbnailUrl = thumbnailUrl,
+                                        type = if (media.isPhoto) "PHOTO" else "VIDEO",
+                                        sourceType = "TELEGRAM",
+                                        category = "Telegram",
+                                        playlistId = playlist.id,
+                                        sourceUrl = playlist.url,
+                                        createdAt = media.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                        extraInfo = "chatId=${media.chatId}&messageId=${media.messageId}&fileId=${media.fileId}&mimeType=${media.mimeType}&thumbnailFileId=${media.thumbnailFileId}",
+                                        caption = media.caption
+                                    )
+                                    database.mediaDao().insertMedia(item)
+                                    existing[id] = item
                                     addedTotal++
                                     continue
 
