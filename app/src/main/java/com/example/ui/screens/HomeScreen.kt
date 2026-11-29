@@ -385,7 +385,7 @@ fun HomeScreen(
                 item.sourceType == "CLOUDSTREAM" && item.repositoryId == selectedFilter.removePrefix("CLOUDSTREAM_REPO:")
             } else true
         }
-        val matchesTelegramHomeMedia = !item.sourceType.startsWith("TELEGRAM", true) || item.type.equals("VIDEO", true)
+        val matchesTelegramHomeMedia = true // Telegram playlists may contain both photos and videos.
         matchesServerAccess && matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories && matchesTelegramHomeMedia
     }
 
