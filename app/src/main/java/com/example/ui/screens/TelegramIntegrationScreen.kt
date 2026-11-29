@@ -2,6 +2,12 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.security.TelegramApiCredentialStore
 import com.example.data.telegram.TelegramClientManager
+import com.example.data.telegram.TelegramAccountReset
+import kotlinx.coroutines.launch
 import com.example.ui.MainViewModel
 
 @Composable
@@ -58,6 +67,10 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     val credentialStore = remember(context) { TelegramApiCredentialStore(context) }
     var apiId by remember { mutableStateOf("") }
     var apiHash by remember { mutableStateOf("") }
+    var loginStep by remember { mutableStateOf(0) }
+    var resetInProgress by remember { mutableStateOf(true) }
+    var resetReady by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -89,6 +102,13 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
     }
 
     LaunchedEffect(state.stage) {
+        when (state.stage) {
+            TelegramClientManager.AuthStage.WAITING_PHONE -> loginStep = 2
+            TelegramClientManager.AuthStage.WAITING_CODE -> loginStep = 3
+            TelegramClientManager.AuthStage.WAITING_PASSWORD -> loginStep = 4
+            TelegramClientManager.AuthStage.READY -> loginStep = 5
+            else -> Unit
+        }
         val milestone = when (state.stage) {
             TelegramClientManager.AuthStage.INITIALIZING -> state.message
             TelegramClientManager.AuthStage.WAITING_PHONE -> "Telegram siap menerima nomor telepon."
@@ -101,17 +121,12 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         milestone?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
 
-    LaunchedEffect(credentialStore) {
-        runCatching { credentialStore.loadOrThrow() }
-            .onSuccess { saved ->
-                if (saved != null) {
-                    apiId = saved.apiId
-                    apiHash = saved.apiHash
-                    credentialsSaved = true
-                    TelegramClientManager.initialize(context, "app-global")
-                }
-            }
-            .onFailure { feedback = it.localizedMessage ?: "Kredensial Telegram tidak dapat dibuka." }
+    LaunchedEffect(Unit) {
+        resetInProgress = true
+        val reset = runCatching { TelegramAccountReset.resetLegacyAccountOnce(context) }.getOrDefault(false)
+        resetReady = reset
+        resetInProgress = false
+        if (!reset) feedback = "Reset data akun Telegram belum berhasil. NSiO tidak akan membuka sesi baru sebelum database lama berhasil ditutup dan dibersihkan."
     }
 
     val telegramPlaylists = remember(playlists) {
