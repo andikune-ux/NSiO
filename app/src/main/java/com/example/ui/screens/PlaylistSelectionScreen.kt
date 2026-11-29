@@ -37,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.security.TelegramPinStore
 import com.example.ui.MainViewModel
 import com.example.ui.components.AppText as Text
 import com.example.ui.components.liquidGlass
@@ -49,6 +51,7 @@ fun PlaylistSelectionScreen(
     onNavigateToSourceManagement: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val playlists by viewModel.sourcePlaylists.collectAsState()
     val mediaItems by viewModel.mediaList.collectAsState()
     val repos by viewModel.pluginManager.repositories.collectAsState()
@@ -241,8 +244,8 @@ fun PlaylistSelectionScreen(
     if (showTelegramPinDialog) {
         PinDialog(
             title = "Keamanan Playlist Telegram",
-            subtitle = "Masukkan PIN NSiO untuk membuka playlist dan media Telegram.",
-            expectedPin = settings.serverPin,
+            subtitle = "Masukkan PIN Telegram untuk membuka playlist dan media Telegram.",
+            expectedPin = TelegramPinStore.getPin(context).orEmpty(),
             onSuccess = {
                 viewModel.unlockTelegramAccess()
                 val pending = pendingTelegramFilter
