@@ -21,7 +21,8 @@ object MediaRefreshPolicy {
                 progressMs = previous.progressMs,
                 lastWatchedAt = previous.lastWatchedAt,
                 isFavorite = previous.isFavorite,
-                createdAt = previous.createdAt
+                createdAt = previous.createdAt,
+                availabilityStatus = previous.availabilityStatus
             )
         }
         // Keep removed source entries when they still represent user-owned history or favorites.
