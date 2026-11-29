@@ -103,7 +103,11 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             state.message.startsWith("Mengulangi permintaan penutupan") ||
             state.message.startsWith("TDLib belum menyelesaikan penutupan") ||
             state.message.startsWith("TDLib menolak permintaan penutupan") ||
-            state.message.startsWith("TDLib terlambat mengakui")
+            state.message.startsWith("TDLib terlambat mengakui") ||
+            state.message.startsWith("Menghapus sesi lokal Telegram") ||
+            state.message.startsWith("TDLib menerima penghapusan data lokal") ||
+            state.message.startsWith("TDLib belum menyelesaikan penghapusan sesi lokal") ||
+            state.message.startsWith("TDLib gagal menghapus sesi lokal")
         ) {
             Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
         }
