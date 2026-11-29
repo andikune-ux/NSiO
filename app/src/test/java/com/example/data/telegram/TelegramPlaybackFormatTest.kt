@@ -31,4 +31,31 @@ class TelegramPlaybackFormatTest {
         assertEquals("image/jpeg", telegramPlaybackMimeType("image/jpeg", "telegram://media/1/2/3.jpg"))
     }
 
+
+    @Test
+    fun legacyTelegramHttpsRowsAreRewrittenToTdlibMediaUris() {
+        assertEquals(
+            "telegram://media/-100123/456/789.mp4",
+            telegramPlaybackUrl(
+                "https://cdn.telegram.example/video/old-token.mp4",
+                "chatId=-100123&messageId=456&fileId=789&mimeType=video/mp4"
+            )
+        )
+    }
+
+    @Test
+    fun telegramPlaybackUriUsesMimeWhenLegacyUrlHasNoExtension() {
+        assertEquals(
+            "telegram://media/123/456/789.webm",
+            telegramPlaybackUrl(
+                "https://expired.example/stream",
+                "chatId=123&messageId=456&fileId=789&mimeType=video/webm"
+            )
+        )
+    }
+
+    @Test
+    fun incompleteTelegramMetadataNeverFallsBackToHttpUrl() {
+        assertNull(telegramPlaybackUrl("https://expired.example/video.mp4", "chatId=123&messageId=456"))
+    }
 }
