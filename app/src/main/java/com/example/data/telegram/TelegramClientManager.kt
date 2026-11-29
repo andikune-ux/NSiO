@@ -985,87 +985,57 @@ object TelegramClientManager {
 
     fun removeUnavailableCandidates(context: Context, chatId: Long, messageIds: Set<Long>): Boolean {
         if (messageIds.isEmpty()) return true
-        val preferences = context.applicationContext.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-        val key = "candidates_$chatId"
-        val current = runCatching { JSONArray(preferences.getString(key, "[]") ?: "[]") }.getOrElse { JSONArray() }
-        val retained = JSONArray()
-        for (index in 0 until current.length()) {
-            val item = current.optJSONObject(index) ?: continue
-            if (item.optLong("messageId") !in messageIds) retained.put(item)
-        }
-        val committed = preferences.edit().putString(key, retained.toString()).commit()
+        val app = context.applicationContext
+        migrateLegacyCandidateCache(app, chatId)
+        val removed = runCatching {
+            TelegramMediaCatalogStore(app).use { it.remove(chatId, messageIds) }
+        }.getOrDefault(false)
         if (mutableState.value.mediaChatId == chatId) {
-            mutableState.value = mutableState.value.copy(
-                media = mutableState.value.media.filterNot { it.messageId in messageIds }
-            )
+            val remaining = loadCachedMediaCandidates(chatId)
+            mutableState.value = mutableState.value.copy(media = remaining)
         }
-        return committed
+        return removed
     }
 
-    /** Persist only media metadata discovered from a source; this never imports it into a playlist. */
+    /** Persist only metadata for discovered photos/videos; never downloads video bodies. */
     fun cacheDiscoveredMedia(chatId: Long, mediaItems: List<TelegramMedia>) {
         if (mediaItems.isEmpty()) return
         val app = appContext ?: return
-        val preferences = app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-        val key = "candidates_$chatId"
-        val cached = runCatching {
-            val array = JSONArray(preferences.getString(key, "[]") ?: "[]")
-            buildMap<Long, TelegramMedia> {
-                for (index in 0 until array.length()) {
-                    val item = array.optJSONObject(index) ?: continue
-                    val messageId = item.optLong("messageId", 0L)
-                    if (messageId <= 0L) continue
-                    put(messageId, TelegramMedia(
-                        chatId = chatId,
-                        messageId = messageId,
-                        title = item.optString("title"),
-                        fileId = item.optInt("fileId"),
-                        isPhoto = item.optBoolean("isPhoto"),
-                        mimeType = item.optString("mimeType"),
-                        caption = item.optString("caption"),
-                        createdAt = item.optLong("createdAt"),
-                        thumbnailFileId = item.optInt("thumbnailFileId")
-                    ))
-                }
-            }
-        }.getOrDefault(emptyMap()).toMutableMap()
-        mediaItems.forEach { cached[it.messageId] = it }
-        // The media picker is a media-only catalog, not a message-history view.
-        // Keep every discovered media entry; pagination is the only request boundary.
-        val bounded = cached.values.sortedByDescending { it.createdAt }
-        val array = JSONArray()
-        bounded.forEach { media ->
-            array.put(JSONObject().apply {
-                put("messageId", media.messageId)
-                put("title", media.title)
-                put("fileId", media.fileId)
-                put("isPhoto", media.isPhoto)
-                put("mimeType", media.mimeType)
-                put("caption", media.caption)
-                put("createdAt", media.createdAt)
-                put("thumbnailFileId", media.thumbnailFileId)
-            })
+        migrateLegacyCandidateCache(app, chatId)
+        val saved = runCatching {
+            TelegramMediaCatalogStore(app).use { it.upsert(chatId, mediaItems) }
+            true
+        }.getOrDefault(false)
+        if (!saved) {
+            android.util.Log.w("NSiO.Telegram", "Unable to persist Telegram media metadata for chat $chatId")
+            return
         }
-        preferences.edit().putString(key, array.toString()).apply()
         if (mutableState.value.mediaChatId == chatId) {
-            val merged = mutableState.value.media.associateBy { it.messageId }.toMutableMap()
-            mediaItems.forEach { merged[it.messageId] = it }
-            mutableState.value = mutableState.value.copy(
-                media = merged.values.sortedByDescending { it.createdAt }
-            )
+            mutableState.value = mutableState.value.copy(media = loadCachedMediaCandidates(chatId))
         }
     }
 
     fun cachedMediaCandidates(chatId: Long): List<TelegramMedia> =
         loadCachedMediaCandidates(chatId)
 
-    /** Restore the persisted candidate list for the explicit media picker only. */
-    private fun loadCachedMediaCandidates(chatId: Long): List<TelegramMedia> {
-        val app = appContext ?: return emptyList()
-        val stored = app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-            .getString("candidates_$chatId", "[]") ?: "[]"
-        return runCatching {
-            val array = JSONArray(stored)
+    fun cachedMediaFileIds(chatId: Long): Set<Int> {
+        val app = appContext ?: return emptySet()
+        migrateLegacyCandidateCache(app, chatId)
+        return runCatching { TelegramMediaCatalogStore(app).use { it.fileIds(chatId) } }.getOrDefault(emptySet())
+    }
+
+    fun cachedMediaFileIdsOutside(chatId: Long): Set<Int> {
+        val app = appContext ?: return emptySet()
+        return runCatching { TelegramMediaCatalogStore(app).use { it.fileIds(chatId, outsideChat = true) } }.getOrDefault(emptySet())
+    }
+
+    /** Migrate the previous bounded SharedPreferences catalog once into SQLite. */
+    private fun migrateLegacyCandidateCache(context: Context, chatId: Long) {
+        val preferences = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+        val key = "candidates_$chatId"
+        val legacy = preferences.getString(key, null) ?: return
+        val parsed = runCatching {
+            val array = JSONArray(legacy)
             buildList {
                 for (index in 0 until array.length()) {
                     val item = array.optJSONObject(index) ?: continue
@@ -1083,12 +1053,32 @@ object TelegramClientManager {
                         thumbnailFileId = item.optInt("thumbnailFileId")
                     ))
                 }
-            }.sortedByDescending { it.createdAt }
-        }.getOrDefault(emptyList())
+            }
+        }.getOrElse {
+            android.util.Log.w("NSiO.Telegram", "Legacy Telegram media metadata is unreadable for chat $chatId", it)
+            emptyList()
+        }
+        val migrated = runCatching {
+            TelegramMediaCatalogStore(context).use { it.upsert(chatId, parsed) }
+            true
+        }.getOrDefault(false)
+        if (migrated) preferences.edit().remove(key).commit()
+    }
+
+    /** Restore the unbounded metadata catalog for the explicit media picker only. */
+    private fun loadCachedMediaCandidates(chatId: Long): List<TelegramMedia> {
+        val app = appContext ?: return emptyList()
+        migrateLegacyCandidateCache(app, chatId)
+        return runCatching { TelegramMediaCatalogStore(app).use { it.list(chatId) } }
+            .getOrDefault(emptyList())
     }
 
     fun clearCachedMediaCandidates(context: Context, chatId: Long): Boolean {
-        val cleared = context.applicationContext.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+        val app = context.applicationContext
+        val catalogCleared = runCatching {
+            TelegramMediaCatalogStore(app).use { it.clear(chatId) }
+        }.getOrDefault(false)
+        val preferencesCleared = app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
             .edit()
             .remove("candidates_$chatId")
             .remove("candidate_verify_cursor_$chatId")
@@ -1108,7 +1098,7 @@ object TelegramClientManager {
                 hasMoreMedia = false
             )
         }
-        return cleared
+        return catalogCleared && preferencesCleared
     }
 
     /** Load the newest media in one configured chat for explicit user selection. */
