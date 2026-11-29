@@ -611,8 +611,7 @@ object TelegramClientManager {
             val completed = java.util.concurrent.atomic.AtomicBoolean(false)
             var cursor = 0
             var inFlight = 0
-            lateinit var pump: () -> Unit
-            pump = {
+            fun pump() {
                 val batch = synchronized(lock) {
                     buildList {
                         while (inFlight < 12 && cursor < ids.size) {
