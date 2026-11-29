@@ -30,13 +30,13 @@ internal class TelegramCacheDiagnosticDataSource(
         opened = true
         TelegramPlaybackDiagnostics.record(
             "CacheDataSource dibuka",
-            "uri=\${safeUri(dataSpec.uri)}; posisi=\${dataSpec.position}; panjang=\${dataSpec.length}; key=\${dataSpec.key.orEmpty()}"
+            "uri=${safeUri(dataSpec.uri)}; posisi=${dataSpec.position}; panjang=${dataSpec.length}; key=${dataSpec.key.orEmpty()}"
         )
         return try {
             val resolvedLength = delegate.open(dataSpec)
             TelegramPlaybackDiagnostics.record(
                 "CacheDataSource open berhasil",
-                "posisi=\${dataSpec.position}; panjang diminta=\${dataSpec.length}; panjang hasil=$resolvedLength; uri=\${safeUri(dataSpec.uri)}"
+                "posisi=${dataSpec.position}; panjang diminta=${dataSpec.length}; panjang hasil=$resolvedLength; uri=${safeUri(dataSpec.uri)}"
             )
             resolvedLength
         } catch (error: Throwable) {
@@ -55,7 +55,7 @@ internal class TelegramCacheDiagnosticDataSource(
             if (successfulReads <= 3) {
                 TelegramPlaybackDiagnostics.record(
                     "CacheDataSource read berhasil",
-                    "posisi awal baca=\${readPosition - count}; diminta=$length; diterima=$count; posisi berikut=$readPosition; total diterima=$bytesRead"
+                    "posisi awal baca=${readPosition - count}; diminta=$length; diterima=$count; posisi berikut=$readPosition; total diterima=$bytesRead"
                 )
             }
         } else if (count == -1) {
@@ -97,15 +97,15 @@ internal class TelegramCacheDiagnosticDataSource(
                     it.name == "getReason" && it.parameterCount == 0
                 }?.invoke(cause)
             }.getOrNull()
-            "#$index \${cause.javaClass.name}: \${cause.message.orEmpty()}\${if (reason != null) "; reason=$reason" else ""}"
+            "#$index ${cause.javaClass.name}: ${cause.message.orEmpty()}${if (reason != null) "; reason=$reason" else ""}"
         }.joinToString(" -> ")
         TelegramPlaybackDiagnostics.record(
             "CacheDataSource gagal saat $stage",
-            "posisi DataSpec=\${spec?.position}; panjang DataSpec=\${spec?.length}; posisi baca aktual=$readPosition; byte diterima=$bytesRead; jumlah read=$successfulReads; uri=\${spec?.uri?.let(::safeUri)}; rantai=$chain"
+            "posisi DataSpec=${spec?.position}; panjang DataSpec=${spec?.length}; posisi baca aktual=$readPosition; byte diterima=$bytesRead; jumlah read=$successfulReads; uri=${spec?.uri?.let(::safeUri)}; rantai=$chain"
         )
         android.util.Log.e("NSiO.TelegramCache", "CacheDataSource $stage failed at readPosition=$readPosition bytesRead=$bytesRead", error)
     }
 
     private fun safeUri(uri: Uri): String =
-        "\${uri.scheme}://\${uri.host}\${uri.encodedPath.orEmpty()}"
+        "${uri.scheme}://${uri.host}${uri.encodedPath.orEmpty()}"
 }
