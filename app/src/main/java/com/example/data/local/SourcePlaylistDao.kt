@@ -20,6 +20,9 @@ interface SourcePlaylistDao {
     @Query("SELECT * FROM source_playlists WHERE profileId = :profileId ORDER BY updatedAt DESC")
     suspend fun getForProfile(profileId: String): List<SourcePlaylist>
 
+    @Query("SELECT * FROM source_playlists")
+    suspend fun getAll(): List<SourcePlaylist>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(playlist: SourcePlaylist)
 
