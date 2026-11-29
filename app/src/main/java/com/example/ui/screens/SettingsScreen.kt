@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import android.widget.Toast
+import com.example.ui.components.Toast
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
