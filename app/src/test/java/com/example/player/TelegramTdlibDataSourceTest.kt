@@ -96,6 +96,58 @@ class TelegramTdlibDataSourceTest {
     }
 
     @Test
+    fun openResolvesFileIdFromTheExactTelegramMessageBeforeReadingFileSize() {
+        var resolvedIdentity: Triple<Long, Long, Int>? = null
+        var requestedFileId = 0
+        val bytes = ByteArray(64) { it.toByte() }
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { id -> requestedFileId = id; bytes.size.toLong() },
+            identityResolver = { chatId, messageId, expectedFileId ->
+                resolvedIdentity = Triple(chatId, messageId, expectedFileId)
+                987
+            },
+            rangeReader = { id, offset, limit ->
+                assertEquals(987, id)
+                bytes.copyOfRange(offset.toInt(), minOf(bytes.size.toLong(), offset + limit).toInt())
+            },
+            beginStreamLease = { true },
+            endStreamLease = {}
+        )
+        try {
+            source.open(DataSpec.Builder().setUri(uri).setLength(24L).build())
+            assertEquals(Triple(123L, 456L, 789), resolvedIdentity)
+            assertEquals("File size must be requested only after identity refresh", 987, requestedFileId)
+            val output = ByteArray(24)
+            assertEquals(24, source.read(output, 0, output.size))
+            assertArrayEquals(bytes.copyOfRange(0, 24), output)
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun openStopsBeforeFileRequestWhenExactMessageIdentityCannotBeResolved() {
+        var fileMetadataRequested = false
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { fileMetadataRequested = true; 64L },
+            identityResolver = { _, _, _ -> throw IOException("FILE_REFERENCE_EXPIRED") },
+            rangeReader = { _, _, _ -> byteArrayOf(1) },
+            beginStreamLease = { true },
+            endStreamLease = {}
+        )
+        try {
+            source.open(DataSpec.Builder().setUri(uri).build())
+            throw AssertionError("Playback must not continue with an unverified file identity")
+        } catch (error: IOException) {
+            assertTrue(error.message.orEmpty().contains("Gagal memverifikasi identitas"))
+            assertTrue(error.cause?.message.orEmpty().contains("FILE_REFERENCE_EXPIRED"))
+        } finally {
+            source.close()
+        }
+        assertEquals(false, fileMetadataRequested)
+    }
+
+    @Test
     fun dataSourceReadsInitialRangeThenSupportsForwardAndBackwardSeek() {
         val bytes = ByteArray(1024) { (it * 7).toByte() }
         assertArrayEquals(bytes.copyOfRange(0, 180), readAt(bytes, 0L, 180L))
