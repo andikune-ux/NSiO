@@ -72,12 +72,15 @@ internal class TelegramTdlibDataSource(
             val expectedFileId = identityParts[2].substringBefore('.').toIntOrNull()
                 ?.takeIf { it > 0 }
                 ?: throw IOException("ID file Telegram tidak valid.")
+            TelegramPlaybackDiagnostics.record("Validasi identitas", "Memverifikasi file Telegram. chatId akhir=${chatId.toString().takeLast(4)}, messageId akhir=${messageId.toString().takeLast(4)}, fileId awal=$expectedFileId")
             fileId = try {
                 identityResolver(chatId, messageId, expectedFileId).takeIf { it > 0 }
                     ?: throw IOException("TDLib tidak memberikan ID file Telegram yang valid untuk pesan asal.")
             } catch (error: Exception) {
+                TelegramPlaybackDiagnostics.record("Gagal validasi identitas", "fileId awal=$expectedFileId; ${error.javaClass.name}: ${error.message.orEmpty()}")
                 throw IOException("Gagal memverifikasi identitas file Telegram dari pesan $chatId/$messageId.", error)
             }
+            TelegramPlaybackDiagnostics.record("Identitas terverifikasi", "fileId=$fileId; ukuran byte dan sumber akan diperiksa berikutnya.")
             position = dataSpec.position
             if (position < 0L) throw IOException("Posisi pembacaan video Telegram tidak boleh negatif.")
             val metadataSize = try {
@@ -86,6 +89,7 @@ internal class TelegramTdlibDataSource(
                 throw IOException("Tidak dapat membaca metadata file Telegram.", error)
             }
             totalLength = metadataSize.takeIf { it > 0L } ?: C.LENGTH_UNSET.toLong()
+            TelegramPlaybackDiagnostics.record("Metadata file", "fileId=$fileId; ukuran=${metadataSize} byte; posisi awal=$position")
             android.util.Log.d(
                 "NSiO.Telegram",
                 "Playback source ready: chatId=$chatId messageId=$messageId fileId=$fileId size=$metadataSize start=$position"
@@ -146,6 +150,7 @@ internal class TelegramTdlibDataSource(
                 }
             }
         } catch (error: Exception) {
+            TelegramPlaybackDiagnostics.record("Gagal membaca rentang TDLib", "fileId=$fileId; offset=$position; limit=$wanted; ${error.javaClass.name}: ${error.message.orEmpty()}")
             throw IOException("Gagal mengambil rentang video Telegram: fileId=$fileId, byte=$position.", error)
         } finally {
             synchronized(readLifecycleLock) {
@@ -158,6 +163,7 @@ internal class TelegramTdlibDataSource(
                 chunkLength = 0
                 return
             }
+            TelegramPlaybackDiagnostics.record("Rentang TDLib kosong", "TDLib mengembalikan 0 byte sebelum EOF. fileId=$fileId; offset=$position; ukuran total=$totalLength")
             android.util.Log.e(
                 "NSiO.Telegram",
                 "TDLib returned an empty non-EOF range: fileId=$fileId, byte=$position, totalLength=$totalLength"
