@@ -1562,14 +1562,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (isTelegramPlaylist) {
                 val app = getApplication<Application>()
                 val chatId = playlist.url.removePrefix("telegram://chat/").toLongOrNull()
-                val thumbnailDirectory = File(app.cacheDir, "telegram/thumbnails").canonicalFile
+                val thumbnailDirectories = listOf(
+                    File(app.cacheDir, "telegram/thumbnails"),
+                    File(app.filesDir, "telegram/thumbnails")
+                ).map { it.canonicalFile }.toSet()
                 val importedDirectory = File(app.filesDir, "telegram/imported").canonicalFile
                 profileItems.forEach { item ->
                     val thumbnail = runCatching { Uri.parse(item.thumbnailUrl) }.getOrNull()
                     val file = thumbnail?.takeIf { it.scheme == "file" }?.path?.let(::File)
                     val canonical = file?.let { runCatching { it.canonicalFile }.getOrNull() }
                     if (canonical != null && canonical.isFile &&
-                        canonical.parentFile == thumbnailDirectory &&
+                        canonical.parentFile in thumbnailDirectories &&
                         mediaDao.countReferencesOutsidePlaylist(item.thumbnailUrl, playlist.id) == 0
                     ) {
                         runCatching { canonical.delete() }
@@ -1594,9 +1597,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val avatar = runCatching { Uri.parse(playlist.thumbnailUrl) }.getOrNull()
                     val avatarFile = avatar?.takeIf { it.scheme == "file" }?.path?.let(::File)
                     val canonicalAvatar = avatarFile?.let { runCatching { it.canonicalFile }.getOrNull() }
-                    val avatarDirectory = File(app.cacheDir, "telegram/profiles").canonicalFile
+                    val avatarDirectories = listOf(
+                        File(app.cacheDir, "telegram/profiles"),
+                        File(app.filesDir, "telegram/profiles")
+                    ).map { it.canonicalFile }.toSet()
                     if (canonicalAvatar != null && canonicalAvatar.isFile &&
-                        canonicalAvatar.parentFile == avatarDirectory
+                        canonicalAvatar.parentFile in avatarDirectories
                     ) runCatching { canonicalAvatar.delete() }
                 }
                 chatId?.let { id ->
