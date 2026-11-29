@@ -9,9 +9,9 @@ permissions:
   contents: write
   actions: write
 concurrency:
-  # Serialize the complete workflow so artifact cleanup from one run cannot
-  # delete the pinned TDLib runtime needed by another concurrent run.
-  group: nsio-main-${{ github.ref }}
+  # Keep current main runs serialized. The v2 group separates this workflow
+  # from a legacy run whose artifact-cleanup job stalled before these changes.
+  group: nsio-main-v2-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
