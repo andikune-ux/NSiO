@@ -131,6 +131,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         resetInProgress = true
         val reset = runCatching { TelegramAccountReset.resetLegacyAccountOnce(context) }.getOrDefault(false)
         resetReady = reset
+        pinEnabled = TelegramPinStore.isEnabled(context)
         resetInProgress = false
         if (!reset) feedback = "Reset data akun Telegram belum berhasil. NSiO tidak akan membuka sesi baru sebelum database lama berhasil ditutup dan dibersihkan."
     }
