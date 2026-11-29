@@ -110,6 +110,13 @@ class MainActivity : ComponentActivity() {
             var cacheResetRunning by remember { mutableStateOf(false) }
             var secretMessage by remember { mutableStateOf<String?>(null) }
             var pendingCrashLog by remember { mutableStateOf(CrashLogStore.read(context)) }
+            LaunchedEffect(Unit) {
+                repeat(30) {
+                    if (pendingCrashLog != null) return@LaunchedEffect
+                    kotlinx.coroutines.delay(500L)
+                    pendingCrashLog = CrashLogStore.read(context)
+                }
+            }
             var showCacheResetConfirm by remember { mutableStateOf(false) }
             var showShortcutUpdatePopup by remember { mutableStateOf(false) }
             var shortcutUpdateChecking by remember { mutableStateOf(false) }
@@ -300,7 +307,7 @@ class MainActivity : ComponentActivity() {
                 AlertDialog(
                     // Keep the report visible until the user explicitly returns to the app.
                     onDismissRequest = {},
-                    title = { Text("NSiO berhenti tiba-tiba") },
+                    title = { Text("Laporan Gangguan Terakhir NSiO") },
                     text = {
                         Material3Text(
                             text = crashLog,
