@@ -342,7 +342,7 @@ class MainActivity : ComponentActivity() {
                     onCopy = {
                         context.getSystemService(ClipboardManager::class.java)
                             ?.setPrimaryClip(ClipData.newPlainText("NSiO Error Log", crashLog.report))
-                        android.widget.Toast.makeText(context, "Log berhasil disalin.", android.widget.Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Log berhasil disalin.", Toast.LENGTH_SHORT).show()
                     },
                     onDelete = {
                         CrashLogStore.delete(context, crashLog.id)
