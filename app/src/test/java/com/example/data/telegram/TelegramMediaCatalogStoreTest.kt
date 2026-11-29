@@ -1,6 +1,5 @@
 package com.example.data.telegram
 
-import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,7 +12,7 @@ import org.robolectric.annotation.Config
 class TelegramMediaCatalogStoreTest {
     @Test
     fun persistsMoreThanFiveHundredMediaEntriesWithoutTruncation() {
-        val context = org.robolectric.RuntimeEnvironment.getApplication<Context>()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
         context.deleteDatabase("telegram_media_catalog.db")
         val entries = (1L..750L).map { messageId ->
             TelegramClientManager.TelegramMedia(
