@@ -105,10 +105,11 @@ class TelegramApiCredentialStore(context: Context) {
 
     /** Remove credentials and the database key when the profile explicitly releases Telegram. */
     fun clearAll() {
-        preferences.edit().clear().commit()
-        runCatching {
-            KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+        check(preferences.edit().clear().commit()) {
+            "Kredensial dan kunci database Telegram gagal dihapus dari penyimpanan lokal."
         }
+        val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+        if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
     }
 
     private fun storeDatabaseEncryptionKey(key: ByteArray) {
