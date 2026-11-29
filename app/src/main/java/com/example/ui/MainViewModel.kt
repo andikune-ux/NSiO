@@ -2801,9 +2801,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (separator <= 0) null else part.substring(0, separator) to part.substring(separator + 1)
                     }.toMap()
                     var updated = current
+                    val legacyFilenameTitle = current.title.substringAfterLast('.').lowercase() in
+                        setOf("mp4", "mkv", "webm", "mov", "avi", "m4v")
                     val titleNeedsRecovery = current.title.isBlank() ||
                         current.title.equals("Video Telegram", true) ||
-                        current.title.equals("Foto Telegram", true)
+                        current.title.equals("Foto Telegram", true) ||
+                        legacyFilenameTitle
                     if (titleNeedsRecovery) {
                         val recoveredTitle = media.caption.lineSequence().firstOrNull()
                             ?.trim()?.takeIf { it.isNotBlank() }
