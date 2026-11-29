@@ -57,7 +57,8 @@ internal class TelegramMediaCatalogStore(context: Context) :
                     put("created_at", media.createdAt)
                     put("thumbnail_file_id", media.thumbnailFileId)
                 }
-                db.insertWithOnConflict("media_candidates", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                val rowId = db.insertWithOnConflict("media_candidates", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                check(rowId != -1L) { "Unable to persist Telegram media metadata for message ${media.messageId}" }
             }
             db.setTransactionSuccessful()
         } finally {
