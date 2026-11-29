@@ -149,30 +149,11 @@ object TelegramCatalogSync {
                                         existing[id] = current
                                         continue
                                     }
-                                    // Persist only Telegram metadata. Full media is fetched on first playback.
-                                    val extension = if (media.isPhoto) "jpg" else resolveTelegramPlaybackFormat(media.mimeType).extension
-                                    val deferredUrl = "telegram://media/${media.chatId}/${media.messageId}/${media.fileId}.$extension"
-                                    val thumbnail = if (media.thumbnailFileId > 0)
-                                        downloadTelegramThumbnail(context, id, media.thumbnailFileId).orEmpty() else ""
-                                    val imported = MediaItem(
-                                        id = id,
-                                        profileId = profile.id,
-                                        title = media.caption.takeIf { it.isNotBlank() }?.lineSequence()?.firstOrNull()?.take(120)
-                                            ?: media.title.ifBlank { if (media.isPhoto) "Foto Telegram" else "Video Telegram" },
-                                        url = deferredUrl,
-                                        thumbnailUrl = thumbnail,
-                                        type = if (media.isPhoto) "PHOTO" else "VIDEO",
-                                        sourceType = "TELEGRAM",
-                                        category = "Telegram",
-                                        playlistId = playlist.id,
-                                        sourceUrl = playlist.url,
-                                        createdAt = media.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                                        extraInfo = "chatId=${media.chatId}&messageId=${media.messageId}&fileId=${media.fileId}&mimeType=${media.mimeType}&thumbnailFileId=${media.thumbnailFileId}",
-                                        caption = media.caption
-                                    )
-                                    database.mediaDao().insertMedia(imported)
-                                    existing[id] = imported
-                                    addedTotal++
+                                    // Discovery and refresh must not auto-add every historical post to Home.
+                                    // A user explicitly selects media in Telegram Integration before it is
+                                    // persisted into the source playlist.
+                                    continue
+
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
