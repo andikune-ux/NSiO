@@ -47,6 +47,7 @@ object TelegramAccountReset {
                 }
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     val succeeded = runCatching {
+                        TelegramCatalogSync.withAccountReset {
                         val database = AppDatabase.getInstance(app)
                         database.withTransaction {
                             database.mediaDao().deleteTelegramAccountEntries()
@@ -78,6 +79,7 @@ object TelegramAccountReset {
 
                         TelegramClientManager.completeAccountReset()
                         true
+                        }
                     }.getOrDefault(false)
 
                     if (continuation.isActive) continuation.resume(succeeded)
