@@ -1624,11 +1624,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                chatId?.let { id ->
-                    app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-                        .edit().remove("last_seen_message_$id").commit()
-                    app.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
-                        .edit().remove(id.toString()).commit()
+                val sourceStillUsed = otherPlaylists.any {
+                    it.url == playlist.url && it.sourceType.startsWith("TELEGRAM", true)
+                }
+                if (!sourceStillUsed) {
+                    chatId?.let { id ->
+                        app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                            .edit().remove("last_seen_message_$id").commit()
+                        app.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
+                            .edit().remove(id.toString()).commit()
+                    }
                 }
             }
             val user = authManager.currentUser
