@@ -28,6 +28,17 @@ class TelegramMessageIdentityTest {
     }
 
     @Test
+    fun recoversIdentityFromTelegramMediaUriWhenLegacyItemIdAndMetadataAreMissing() {
+        val identity = resolveTelegramMessageIdentity(
+            itemId = "legacy-restored-item",
+            extraInfo = "",
+            mediaUrl = "telegram://media/-100123456/987654/321.mp4",
+            sourceUrl = "telegram://chat/-100123456"
+        )
+        assertEquals(TelegramMessageIdentity(-100123456L, 987654L), identity)
+    }
+
+    @Test
     fun returnsNullWhenNoStableMessageCoordinatesRemain() {
         assertNull(resolveTelegramMessageIdentity("legacy-item", "", "https://example.com/video.mp4", ""))
     }
