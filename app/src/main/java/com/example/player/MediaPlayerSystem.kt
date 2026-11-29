@@ -390,7 +390,7 @@ class CS3IPlayer(
                             if (activeMediaCacheKey.startsWith("telegram:")) {
                                 TelegramPlaybackDiagnostics.record(
                                     "Permintaan cache Media3",
-                                    "key=$cacheKey; uri=\${dataSpec.uri.scheme}://\${dataSpec.uri.host}\${dataSpec.uri.encodedPath.orEmpty()}; posisi=\${dataSpec.position}; panjang=\${dataSpec.length}"
+                                    "key=$cacheKey; uri=${dataSpec.uri.scheme}://${dataSpec.uri.host}${dataSpec.uri.encodedPath.orEmpty()}; posisi=${dataSpec.position}; panjang=${dataSpec.length}"
                                 )
                             }
                             cacheKey
