@@ -39,6 +39,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text as Material3Text
 import com.example.ui.components.AppText as Text
+import com.example.player.TelegramPlaybackDiagnostics
+import com.example.player.TelegramPlaybackDiagnosticsDialog
+import com.example.player.TelegramPlaybackLog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
@@ -113,6 +116,8 @@ class MainActivity : ComponentActivity() {
             var crashHistory by remember { mutableStateOf(CrashLogStore.readHistory(context)) }
             var showCrashHistory by remember { mutableStateOf(false) }
             var selectedCrashLog by remember { mutableStateOf<CrashLogEntry?>(null) }
+            var showTelegramPlaybackDiagnostics by remember { mutableStateOf(false) }
+            var telegramPlaybackLogs by remember { mutableStateOf(TelegramPlaybackDiagnostics.readHistory(context)) }
             LaunchedEffect(Unit) {
                 repeat(30) {
                     if (pendingCrashLog != null) return@LaunchedEffect
@@ -150,6 +155,7 @@ class MainActivity : ComponentActivity() {
                                 "103" -> "PANDUAN GESTUR NSiO\\n• Gunakan gestur yang tersedia pada pemutar media.\\n• Gunakan DPAD/remote untuk berpindah fokus.\\n• Tekan Back untuk kembali."
                                 "104" -> { viewModel.toggleDisplayMode(); "Mode tampilan diganti. Periksa Pengaturan untuk melihat mode aktif." }
                                 "111" -> { crashHistory = CrashLogStore.readHistory(context); showCrashHistory = true; null }
+                                "445" -> { telegramPlaybackLogs = TelegramPlaybackDiagnostics.readHistory(context); showTelegramPlaybackDiagnostics = true; null }
                                 "333" -> "INFORMASI SISTEM\\nPerangkat: ${Build.MANUFACTURER} ${Build.MODEL}\\nAndroid: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\\nArsitektur: ${Build.SUPPORTED_ABIS.joinToString()}"
                                 "555" -> {
                                     val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -303,6 +309,26 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = { showShortcutUpdatePopup = false }) { Text("NANTI") }
                         }
                     }
+                )
+            }
+
+            if (showTelegramPlaybackDiagnostics) {
+                TelegramPlaybackDiagnosticsDialog(
+                    entries = telegramPlaybackLogs,
+                    onCopy = { report ->
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("NSiO • Diagnostik Telegram", report))
+                        Toast.makeText(context, "Log diagnostik berhasil disalin.", Toast.LENGTH_SHORT).show()
+                    },
+                    onDelete = { id ->
+                        TelegramPlaybackDiagnostics.delete(context, id)
+                        telegramPlaybackLogs = TelegramPlaybackDiagnostics.readHistory(context)
+                    },
+                    onClear = {
+                        TelegramPlaybackDiagnostics.clear(context)
+                        telegramPlaybackLogs = emptyList()
+                    },
+                    onDismiss = { showTelegramPlaybackDiagnostics = false }
                 )
             }
 
