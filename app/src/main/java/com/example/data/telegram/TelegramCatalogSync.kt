@@ -197,7 +197,7 @@ object TelegramCatalogSync {
 
                     val messageId = mediaId.substringAfterLast(':').toLongOrNull() ?: continue
                     val recovered = kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.TelegramMedia?> { continuation ->
-                        TelegramClientManager.loadMessageMedia(chatId, messageId) { media ->
+                        TelegramClientManager.refreshMediaMessage(chatId, messageId) { media ->
                             if (continuation.isActive) continuation.resumeWith(Result.success(media))
                         }
                     } ?: continue
