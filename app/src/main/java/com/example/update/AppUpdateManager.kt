@@ -20,6 +20,7 @@ import org.json.JSONObject
 
 object AppUpdateManager {
     private const val RELEASE_API = "https://api.github.com/repos/andikune-ux/NSiO/releases?per_page=100&page=1"
+    private const val RELEASE_PAGE = "https://github.com/andikune-ux/NSiO/releases/latest"
     private const val PREFS = "nsio_app_updates"
     private const val KEY_DOWNLOAD_ID = "download_id"
     private const val KEY_VERSION = "download_version"
@@ -110,8 +111,22 @@ object AppUpdateManager {
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
         try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                throw IllegalStateException("GitHub merespons HTTP ${connection.responseCode}")
+            val responseCode = connection.responseCode
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                val apiError = runCatching {
+                    connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+                // GitHub's unauthenticated Releases API is rate-limited. When it
+                // returns 403/429, resolve the same public latest release page instead
+                // of making users wait for the API quota to reset.
+                if (responseCode == 403 || responseCode == 429 || responseCode >= 500) {
+                    fetchLatestFromReleasePage(current)?.let { return@withContext it }
+                }
+                val detail = apiError.take(240).takeIf { it.isNotBlank() }
+                throw IllegalStateException(
+                    "GitHub merespons HTTP $responseCode" +
+                        (detail?.let { ": $it" } ?: "")
+                )
             }
             val releases = org.json.JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
             val json = selectLatestStableRelease(releases)
@@ -145,6 +160,74 @@ object AppUpdateManager {
                 releasePage = json.optString("html_url").takeIf { it.startsWith("https://github.com/andikune-ux/NSiO/releases/") }
                     ?: "https://github.com/andikune-ux/NSiO/releases"
             )
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Fallback that does not consume the GitHub REST API quota. The public
+     * /releases/latest page identifies the latest stable tag; release APK names
+     * follow the immutable NSiO-${tag}.apk convention.
+     */
+    private fun fetchLatestFromReleasePage(current: String): Release? {
+        val pageConnection = (URL(RELEASE_PAGE).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            setRequestProperty("Accept", "text/html")
+            setRequestProperty("User-Agent", "NSiO-Android-Updater")
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        val html = try {
+            if (pageConnection.responseCode != HttpURLConnection.HTTP_OK) return null
+            pageConnection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            pageConnection.disconnect()
+        }
+        val tag = extractLatestReleaseTag(html) ?: return null
+        val latest = normalizeVersionTag(tag)
+        if (parseVersion(latest) == null || parseVersion(current) == null) return null
+        val assetName = "NSiO-$tag.apk"
+        val downloadUrl = "https://github.com/andikune-ux/NSiO/releases/download/$tag/$assetName"
+        if (!isTrustedReleaseUrl(downloadUrl)) return null
+        val size = fetchReleaseAssetSize(downloadUrl)
+        if (size <= 0L || size > MAX_APK_SIZE) return null
+        val releasePage = "https://github.com/andikune-ux/NSiO/releases/tag/$tag"
+        return Release(
+            available = compareVersions(latest, current) > 0,
+            currentVersion = current,
+            latestVersion = latest,
+            downloadUrl = downloadUrl,
+            assetName = assetName,
+            assetSize = size,
+            notes = "Rilis stabil terbaru NSiO.",
+            releasePage = releasePage
+        )
+    }
+
+    internal fun extractLatestReleaseTag(html: String): String? {
+        val patterns = listOf(
+            Regex("""/andikune-ux/NSiO/releases/tag/([^/"'?#]+)"""),
+            Regex("""https://github\\.com/andikune-ux/NSiO/releases/tag/([^/"'?#]+)""")
+        )
+        return patterns.firstNotNullOfOrNull { pattern ->
+            pattern.find(html)?.groupValues?.getOrNull(1)
+        }?.takeIf { it.isNotBlank() }
+    }
+
+    private fun fetchReleaseAssetSize(downloadUrl: String): Long {
+        val connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "HEAD"
+            instanceFollowRedirects = true
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            setRequestProperty("User-Agent", "NSiO-Android-Updater")
+        }
+        return try {
+            if (connection.responseCode !in 200..299) 0L
+            else connection.getHeaderFieldLong("Content-Length", -1L)
         } finally {
             connection.disconnect()
         }

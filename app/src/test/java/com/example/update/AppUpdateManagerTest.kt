@@ -55,6 +55,18 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun extractsStableReleaseTagFromGithubLatestReleasePage() {
+        val html = """
+            <html>
+              <meta property="og:url" content="https://github.com/andikune-ux/NSiO/releases/tag/v.2.29.1962">
+              <a href="/andikune-ux/NSiO/releases/tag/v.2.29.1962">Release</a>
+            </html>
+        """.trimIndent()
+        assertEquals("v.2.29.1962", AppUpdateManager.extractLatestReleaseTag(html))
+        assertNull(AppUpdateManager.extractLatestReleaseTag("<html>No release link</html>"))
+    }
+
+    @Test
     fun comparesVersionsNumerically() {
         assertTrue(AppUpdateManager.compareVersions("1.10.0", "1.9.9") > 0)
         assertTrue(AppUpdateManager.compareVersions("1.0.3", "1.0.2") > 0)
