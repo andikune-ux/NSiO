@@ -20,6 +20,11 @@ internal fun resolveTelegramPlaybackFormat(rawMimeType: String?): TelegramPlayba
         "video/3gpp", "video/3gpp2" -> TelegramPlaybackFormat("3gp", mime)
         "video/mp2t" -> TelegramPlaybackFormat("ts", "video/mp2t")
         "video/x-flv" -> TelegramPlaybackFormat("flv", "video/x-flv")
+        "image/jpeg", "image/jpg" -> TelegramPlaybackFormat("jpg", "image/jpeg")
+        "image/png" -> TelegramPlaybackFormat("png", "image/png")
+        "image/webp" -> TelegramPlaybackFormat("webp", "image/webp")
+        "image/gif" -> TelegramPlaybackFormat("gif", "image/gif")
+        "image/avif" -> TelegramPlaybackFormat("avif", "image/avif")
         else -> TelegramPlaybackFormat("bin", null)
     }
 }
@@ -37,6 +42,11 @@ internal fun telegramPlaybackMimeType(rawMimeType: String?, rawUrl: String): Str
         "3gp", "3g2" -> "video/3gpp"
         "ts", "m2ts" -> "video/mp2t"
         "flv" -> "video/x-flv"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "avif" -> "image/avif"
         else -> null
     }
 }
