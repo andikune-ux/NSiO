@@ -1634,10 +1634,12 @@ object TelegramClientManager {
             return
         }
 
+        val completedFileIds = ConcurrentHashMap.newKeySet<Int>()
         val completed = java.util.concurrent.atomic.AtomicInteger(0)
         val deleted = java.util.concurrent.atomic.AtomicInteger(0)
         val failed = java.util.concurrent.atomic.AtomicInteger(0)
         fun finishOne(fileId: Int, success: Boolean, retryLater: Boolean = false) {
+            if (!completedFileIds.add(fileId)) return
             if (success) {
                 pendingUnreferencedFileCleanup.remove(fileId)
                 unreferencedFileCleanupRetries.remove(fileId)
