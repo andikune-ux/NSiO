@@ -379,6 +379,7 @@ fun HomeScreen(
             } else true
         }
         matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories && item.sourceType != "SERVER"
+        }
     }
 
     val filteredList = remember(filteredItems, selectedSort) {
