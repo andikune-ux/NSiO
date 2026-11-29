@@ -115,6 +115,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             state.message.startsWith("TDLib terlambat mengakui") ||
             state.message.startsWith("Mengakhiri sesi Telegram NSiO") ||
             state.message.startsWith("Server menerima logout sesi NSiO") ||
+            state.message.startsWith("Logout sesi NSiO terkonfirmasi") ||
             state.message.startsWith("Telegram belum mengonfirmasi logout sesi NSiO") ||
             state.message.startsWith("Logout Telegram gagal")
         ) {
@@ -223,7 +224,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                             Text(state.accountName.ifBlank { "Akun Telegram" }, fontWeight = FontWeight.Bold)
                                             Text("Telegram terhubung", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                                         }
-                                        TextButton(onClick = { showLogoutDialog = true }) { Text("Keluar semua sesi", color = MaterialTheme.colorScheme.error) }
+                                        TextButton(onClick = { showLogoutDialog = true }) { Text("Logout NSiO", color = MaterialTheme.colorScheme.error) }
                                     }
                                 }
                             }
@@ -564,7 +565,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                             resetReady = true
                             viewModel.unlockTelegramAccess()
                             feedback = null
-                        } else feedback = "Reset gagal karena TDLib belum tertutup dengan aman."
+                        } else feedback = "Logout server atau pembersihan lokal belum berhasil. Data lokal Telegram tetap dipertahankan sampai logout terkonfirmasi."
                     }
                 }) { Text("Logout NSiO & hapus data lokal", color = MaterialTheme.colorScheme.error) }
             },
