@@ -2758,7 +2758,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Recover only the Telegram message currently needed by a visible media card.
      * No chat-history scan or video download is performed here.
      */
-    fun ensureTelegramMediaMetadata(item: MediaItem) {
+    fun ensureTelegramMediaMetadata(item: MediaItem, resumePlayback: Boolean = false) {
         if (!item.sourceType.startsWith("TELEGRAM", true) || !telegramMetadataRecoveryInFlight.add(item.id)) return
         val initialFields = item.extraInfo.split('&').mapNotNull { part ->
             val separator = part.indexOf('=')
@@ -2768,11 +2768,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val messageId = initialFields["messageId"]?.toLongOrNull()
         if (chatId == null || messageId == null) {
             telegramMetadataRecoveryInFlight.remove(item.id)
+            if (resumePlayback) showStatus("Identitas pesan Telegram tidak tersedia di data lokal. Sinkronkan sumber Telegram untuk memulihkannya.")
             return
         }
         // Skip excess visible-card requests instead of building an unbounded TDLib queue.
         if (!telegramMetadataRecoverySlots.tryAcquire()) {
             telegramMetadataRecoveryInFlight.remove(item.id)
+            if (resumePlayback) showStatus("Antrean pemulihan metadata Telegram sedang penuh. Coba putar kembali sebentar lagi.")
             return
         }
 
@@ -2784,7 +2786,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (continuation.isActive) continuation.resume(refreshed)
                         }
                     }
-                } ?: return@launch
+                } ?: run {
+                    if (resumePlayback) showStatus("Telegram tidak mengembalikan metadata pesan. Periksa koneksi dan akses akun, lalu sinkronkan sumber.")
+                    return@launch
+                }
+                if (media.fileId <= 0) {
+                    if (resumePlayback) showStatus("Telegram mengembalikan identitas file yang tidak valid. Metadata belum dapat dipakai untuk pemutaran.")
+                    return@launch
+                }
 
                 // Re-read the row before writing so a concurrent user rename or
                 // other metadata edit is never overwritten by this recovery pass.
@@ -2844,10 +2853,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (updated != current) runCatching { mediaDao.updateMedia(updated) }
+                if (resumePlayback) {
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        if (_currentlyPlaying.value?.id == item.id) {
+                            if (telegramPlaybackUrl(updated.url, updated.extraInfo) != null) {
+                                playMedia(updated)
+                            } else {
+                                showStatus("Metadata Telegram sudah diperiksa, tetapi identitas streaming masih belum lengkap. Sinkronkan ulang sumber tersebut.")
+                            }
+                        }
+                    }
+                }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
                 android.util.Log.w("NSiO.TelegramMetadata", "Metadata recovery failed for ${item.id}", error)
+                if (resumePlayback) showStatus("Pemulihan metadata Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}")
             } finally {
                 telegramMetadataRecoverySlots.release()
                 telegramMetadataRecoveryInFlight.remove(item.id)
@@ -2901,8 +2922,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 headers.remove("thumbnailFileId")
                 val telegramUrl = telegramPlaybackUrl(item.url, item.extraInfo)
                 if (telegramUrl == null) {
-                    ensureTelegramMediaMetadata(item)
-                    showStatus("Metadata file Telegram belum lengkap. NSiO sedang memperbarui identitas pesan; coba putar lagi setelah pembaruan selesai.")
+                    showStatus("Metadata Telegram belum lengkap. NSiO sedang memulihkan identitas pesan dan akan melanjutkan pemutaran otomatis jika berhasil.")
+                    ensureTelegramMediaMetadata(item, resumePlayback = true)
                     return
                 }
                 val mimeType = telegramPlaybackMimeType(declaredMimeType, telegramUrl)
