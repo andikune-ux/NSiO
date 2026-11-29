@@ -772,22 +772,6 @@ object TelegramClientManager {
         })
     }
 
-    /** Re-fetch one already-selected post without walking its surrounding chat history. */
-    fun loadMessageMedia(chatId: Long, messageId: Long, onFinished: (TelegramMedia?) -> Unit) {
-        val activeClient = client
-        if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
-            onFinished(null)
-            return
-        }
-        activeClient.send(TdApi.GetMessage(chatId, messageId)) { result ->
-            if (client !== activeClient || result !is TdApi.Message) {
-                onFinished(null)
-            } else {
-                onFinished(extractMedia(chatId, result))
-            }
-        }
-    }
-
     /** Fetch authoritative title/type/photo metadata for a configured source. */
     fun refreshSourceChat(chatId: Long, onFinished: (TelegramChat?) -> Unit) {
         val activeClient = client
