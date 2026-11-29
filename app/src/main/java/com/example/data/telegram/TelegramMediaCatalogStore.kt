@@ -17,7 +17,7 @@ internal class TelegramMediaCatalogStore(context: Context) :
         File(context.applicationContext.filesDir, "telegram/telegram_media_catalog.db")
             .apply { parentFile?.mkdirs() }.absolutePath,
         null,
-        1
+        2
     ) {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -36,20 +36,61 @@ internal class TelegramMediaCatalogStore(context: Context) :
             )""".trimIndent()
         )
         db.execSQL("CREATE INDEX idx_telegram_media_chat_created ON media_candidates(chat_id, created_at DESC)")
+        createTitleNumberTables(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createTitleNumberTables(db)
+    }
 
-    fun upsert(chatId: Long, mediaItems: List<TelegramClientManager.TelegramMedia>) {
+    private fun createTitleNumberTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS media_title_numbers (
+            chat_id INTEGER NOT NULL,
+            message_id INTEGER NOT NULL,
+            number INTEGER NOT NULL,
+            PRIMARY KEY(chat_id, message_id),
+            UNIQUE(chat_id, number)
+        )""".trimIndent())
+    }
+
+    fun upsert(
+        chatId: Long,
+        mediaItems: List<TelegramClientManager.TelegramMedia>,
+        sourceTitle: String
+    ) {
         if (mediaItems.isEmpty()) return
         val db = writableDatabase
         db.beginTransaction()
         try {
             mediaItems.forEach { media ->
+                val captionTitle = media.caption.lineSequence().firstOrNull()?.trim()
+                    ?.takeIf { it.isNotBlank() }?.take(120)
+                val title = if (!media.isPhoto && captionTitle == null) {
+                    val existingNumber = db.rawQuery(
+                        "SELECT number FROM media_title_numbers WHERE chat_id = ? AND message_id = ?",
+                        arrayOf(chatId.toString(), media.messageId.toString())
+                    ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else null }
+                    val number = existingNumber ?: run {
+                        val next = db.rawQuery(
+                            "SELECT COALESCE(MAX(number), 0) + 1 FROM media_title_numbers WHERE chat_id = ?",
+                            arrayOf(chatId.toString())
+                        ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 1 }
+                        val mapping = ContentValues().apply {
+                            put("chat_id", chatId)
+                            put("message_id", media.messageId)
+                            put("number", next)
+                        }
+                        check(db.insertWithOnConflict("media_title_numbers", null, mapping, SQLiteDatabase.CONFLICT_IGNORE) != -1L) {
+                            "Unable to persist Telegram title number for message ${media.messageId}"
+                        }
+                        next
+                    }
+                    "${sourceTitle.ifBlank { "Telegram" }} $number"
+                } else captionTitle ?: media.title
                 val values = ContentValues().apply {
                     put("chat_id", chatId)
                     put("message_id", media.messageId)
-                    put("title", media.title)
+                    put("title", title)
                     put("file_id", media.fileId)
                     put("is_photo", if (media.isPhoto) 1 else 0)
                     put("mime_type", media.mimeType)
