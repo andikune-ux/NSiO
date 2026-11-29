@@ -1646,7 +1646,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (!app.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
                                 .edit().remove(id.toString()).commit()
                         ) localCleanupWarnings += "metadata avatar sumber gagal dibersihkan"
-                        TelegramClientManager.clearCachedMediaCandidates(app, id)
+                        if (!TelegramClientManager.clearCachedMediaCandidates(app, id)) {
+                            localCleanupWarnings += "katalog kandidat Telegram gagal dibersihkan"
+                        }
                     }
                 }
             }
