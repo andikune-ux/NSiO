@@ -2924,6 +2924,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+
+    /**
+     * Refresh only the Telegram playlist that owns the failed item, then retry playback.
+     * A unique title/caption match may recover a canonical row when an older row lost its message ID.
+     */
+    fun refreshTelegramSourceAndResume(item: MediaItem) {
+        if (!item.sourceType.startsWith("TELEGRAM", true)) return
+        val profileId = _activeProfile.value?.id ?: item.profileId
+        if (profileId.isBlank()) {
+            showStatus("Profil NSiO belum siap. Coba lagi setelah profil dimuat.")
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val identity = com.example.data.telegram.resolveTelegramMessageIdentity(
+                    itemId = item.id, extraInfo = item.extraInfo, mediaUrl = item.url, sourceUrl = item.sourceUrl
+                )
+                val playlists = sourcePlaylistDao.getForProfile(profileId)
+                    .filter { it.sourceType.startsWith("TELEGRAM", true) }
+                val playlist = playlists.firstOrNull { it.id == item.playlistId }
+                    ?: identity?.let { message ->
+                        playlists.firstOrNull {
+                            it.url.trim().removePrefix("telegram://chat/").substringBefore('/').toLongOrNull() == message.chatId
+                        }
+                    }
+                    ?: run {
+                        val sourceChatId = item.sourceUrl.trim().removePrefix("telegram://chat/").substringBefore('/').toLongOrNull()
+                        sourceChatId?.let { chatId ->
+                            playlists.firstOrNull {
+                                it.url.trim().removePrefix("telegram://chat/").substringBefore('/').toLongOrNull() == chatId
+                            }
+                        }
+                    }
+                if (playlist == null) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        showStatus("Playlist asal video tidak ditemukan. Data lokal dipertahankan.")
+                    }
+                    return@launch
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    showStatus("Menyinkronkan sumber Telegram ${playlist.name}…")
+                }
+                TelegramCatalogSync.run(getApplication<Application>(), database, profileId, playlist.id)
+                val rows = mediaDao.getMediaListForProfile(profileId)
+                    .filter { it.playlistId == playlist.id && it.sourceType.startsWith("TELEGRAM", true) }
+                val exact = rows.firstOrNull { it.id == item.id }
+                val normalizedTitle = item.title.trim().lowercase()
+                val normalizedCaption = item.caption.trim().lowercase()
+                val titleMatches = if (normalizedTitle.isBlank() || normalizedTitle in setOf("video telegram", "foto telegram")) {
+                    emptyList()
+                } else rows.filter {
+                    it.title.trim().lowercase() == normalizedTitle ||
+                        (normalizedCaption.isNotBlank() && it.caption.trim().lowercase() == normalizedCaption)
+                }
+                val recovered = exact?.takeIf { telegramPlaybackUrl(it.url, it.extraInfo) != null }
+                    ?: titleMatches.singleOrNull()?.takeIf { telegramPlaybackUrl(it.url, it.extraInfo) != null }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    if (recovered != null) {
+                        playMedia(recovered)
+                        showStatus("Identitas video berhasil dipulihkan. Melanjutkan pemutaran.")
+                    } else {
+                        showStatus("Sinkronisasi selesai, tetapi pesan asal video belum dapat dipastikan. Video lain dengan judul serupa tidak akan dipilih otomatis.")
+                    }
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("NSiO.TelegramPlayback", "Refresh source before playback failed for ${item.id}", error)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    showStatus("Sinkronisasi Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}. Data lama tetap dipertahankan.")
+                }
+            }
+        }
+    }
+
     fun playMedia(item: MediaItem) {
         if (item.sourceType.startsWith("TELEGRAM", true) && !_isTelegramUnlocked.value) {
             showStatus("Playlist Telegram terkunci. Buka Daftar Playlist dan verifikasi PIN NSiO terlebih dahulu.")
