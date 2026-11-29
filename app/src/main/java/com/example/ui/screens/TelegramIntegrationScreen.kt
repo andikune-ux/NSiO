@@ -65,6 +65,7 @@ import coil.compose.AsyncImage
 import com.example.data.security.TelegramApiCredentialStore
 import com.example.data.security.TelegramPinStore
 import com.example.data.telegram.TelegramClientManager
+import com.example.data.telegram.TelegramCatalogSync
 import com.example.data.telegram.TelegramAccountReset
 import kotlinx.coroutines.launch
 import com.example.ui.MainViewModel
@@ -73,6 +74,7 @@ import com.example.ui.MainViewModel
 fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val state by TelegramClientManager.state.collectAsState()
+    val syncProgress by TelegramCatalogSync.progress.collectAsState()
     val playlists by viewModel.sourcePlaylists.collectAsState()
     val credentialStore = remember(context) { TelegramApiCredentialStore(context) }
     var apiId by remember { mutableStateOf("") }
@@ -491,6 +493,45 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     if (refreshingAllTelegram) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                     else androidx.compose.material3.Icon(Icons.Default.Refresh, contentDescription = "Refresh semua sumber")
                     Text("Refresh semua", fontSize = 10.sp)
+                }
+            }
+        }
+        if (syncProgress.running || syncProgress.status.isNotBlank()) {
+            item(key = "telegram-refresh-progress") {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (syncProgress.running) CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                        Text(
+                            syncProgress.activeSource.ifBlank { syncProgress.status },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (syncProgress.totalSources > 0) {
+                            Text(
+                                "${syncProgress.completedSources}/${syncProgress.totalSources} sumber",
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text(
+                        syncProgress.status,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (syncProgress.running) {
+                        Text(
+                            "Batch ${syncProgress.batchesProcessed} • ${syncProgress.mediaDiscovered} media baru ditemukan",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
