@@ -67,6 +67,7 @@ object TelegramClientManager {
     private val thumbnailDownloadsInFlight = ConcurrentHashMap.newKeySet<Int>()
     private val botInteractionChecksInFlight = ConcurrentHashMap.newKeySet<Long>()
     private val verifiedBotChats = ConcurrentHashMap.newKeySet<Long>()
+    private val sourceChatMetadata = ConcurrentHashMap<Long, TelegramChat>()
     private val latestFileUpdates = ConcurrentHashMap<Int, TdApi.File>()
     private val cacheCleanupLock = Any()
     private val activeDownloadCallbacks = java.util.concurrent.atomic.AtomicInteger(0)
@@ -820,6 +821,7 @@ object TelegramClientManager {
                 isArchived = chat.positions.any { it.list is TdApi.ChatListArchive },
                 photoPath = mutableState.value.chats.firstOrNull { it.id == chatId }?.photoPath.orEmpty()
             )
+            sourceChatMetadata[chatId] = metadata
             onFinished(metadata)
         }
     }
@@ -1185,6 +1187,7 @@ object TelegramClientManager {
 
     fun downloadChatPhoto(chatId: Long, onFinished: (String?) -> Unit) {
         val chat = mutableState.value.chats.firstOrNull { it.id == chatId }
+            ?: sourceChatMetadata[chatId]
         val fileId = chat?.photoFileId ?: 0
         if (fileId <= 0) {
             onFinished(null)
@@ -1704,6 +1707,7 @@ object TelegramClientManager {
         thumbnailDownloadsInFlight.clear()
         botInteractionChecksInFlight.clear()
         verifiedBotChats.clear()
+        sourceChatMetadata.clear()
         latestFileUpdates.clear()
         chatsLoading = false
         mediaHistoryLoading = false
