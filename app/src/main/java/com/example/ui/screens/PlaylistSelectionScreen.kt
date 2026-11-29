@@ -150,7 +150,7 @@ fun PlaylistSelectionScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(playlist.name, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val importedCount = mediaItems.count { it.playlistId == playlist.id }
-                            val sourceLabel = if (playlist.sourceType == "TELEGRAM_POST") "Postingan Telegram" else "Channel / Grup Telegram"
+                            val sourceLabel = "Sumber Telegram"
                             Text(
                                 if (importedCount == 0) "$sourceLabel • belum ada media" else "$sourceLabel • $importedCount media",
                                 fontSize = 10.sp,
