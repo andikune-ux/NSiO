@@ -168,6 +168,19 @@ fun PlayerScreen(
     isInPipMode: Boolean = false
 ) {
     val playerState by viewModel.player.playerState.collectAsState()
+    var telegramBufferingTimedOut by remember(media.id) { mutableStateOf(false) }
+    val latestPlayerState by rememberUpdatedState(playerState)
+    LaunchedEffect(media.id, media.sourceType, playerState.isBuffering, playerState.isPlaying) {
+        val isTelegramMedia = media.sourceType.startsWith("TELEGRAM", ignoreCase = true)
+        if (!isTelegramMedia || !playerState.isBuffering || playerState.isPlaying) {
+            telegramBufferingTimedOut = false
+        } else {
+            delay(15_000L)
+            if (latestPlayerState.isBuffering && !latestPlayerState.isPlaying) {
+                telegramBufferingTimedOut = true
+            }
+        }
+    }
     val previewUrl = playerState.selectedPluginStreamUrl?.takeIf { it.isNotBlank() } ?: media.url
     val previewHeaders = remember(playerState.selectedPluginStreamUrl, playerState.pluginStreams) {
         playerState.pluginStreams.firstOrNull { it.url == playerState.selectedPluginStreamUrl }
@@ -2084,8 +2097,9 @@ fun PlayerScreen(
             }
         }
 
-        // Liquid Glass Error Overlay
-        if (playerState.error != null) {
+        // Show recovery controls for a real player error or sustained Telegram buffering.
+        // A paused/stopped player alone must never trigger this overlay.
+        if (playerState.error != null || telegramBufferingTimedOut) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2135,7 +2149,8 @@ fun PlayerScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = playerState.error ?: "Tidak dapat memutar video.",
+                                text = playerState.error
+                                    ?: "Pemutaran Telegram tertahan lebih dari 15 detik. Periksa koneksi dan perbarui metadata pesan sebelum mencoba lagi.",
                                 fontSize = 12.sp,
                                 color = Color(0xFFE2E8F0),
                                 textAlign = TextAlign.Center,
