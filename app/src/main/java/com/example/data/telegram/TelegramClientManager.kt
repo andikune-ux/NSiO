@@ -795,24 +795,46 @@ object TelegramClientManager {
                 position.list is TdApi.ChatListMain || position.list is TdApi.ChatListArchive
             }
             if (inAccountDialogs) upsertChat(chat)
-            val kind = when (val type = chat.type) {
-                is TdApi.ChatTypeSupergroup -> if (type.isChannel) "Channel" else "Grup"
-                is TdApi.ChatTypeBasicGroup -> "Grup"
-                is TdApi.ChatTypePrivate -> if (chatId in verifiedBotChats) "Bot" else
-                    mutableState.value.chats.firstOrNull { it.id == chatId }?.kind ?: "Sumber"
-                else -> "Sumber"
+
+            fun finish(kind: String) {
+                if (client !== activeClient) {
+                    onFinished(null)
+                    return
+                }
+                val metadata = TelegramChat(
+                    id = chat.id,
+                    title = chat.title,
+                    kind = kind,
+                    unreadCount = chat.unreadCount,
+                    photoFileId = chat.photo?.small?.id ?: 0,
+                    isArchived = chat.positions.any { it.list is TdApi.ChatListArchive },
+                    photoPath = mutableState.value.chats.firstOrNull { it.id == chatId }?.photoPath.orEmpty()
+                )
+                sourceChatMetadata[chatId] = metadata
+                onFinished(metadata)
             }
-            val metadata = TelegramChat(
-                id = chat.id,
-                title = chat.title,
-                kind = kind,
-                unreadCount = chat.unreadCount,
-                photoFileId = chat.photo?.small?.id ?: 0,
-                isArchived = chat.positions.any { it.list is TdApi.ChatListArchive },
-                photoPath = mutableState.value.chats.firstOrNull { it.id == chatId }?.photoPath.orEmpty()
-            )
-            sourceChatMetadata[chatId] = metadata
-            onFinished(metadata)
+
+            when (val type = chat.type) {
+                is TdApi.ChatTypeSupergroup -> finish(if (type.isChannel) "Channel" else "Grup")
+                is TdApi.ChatTypeBasicGroup -> finish("Grup")
+                is TdApi.ChatTypePrivate -> {
+                    if (chatId in verifiedBotChats) {
+                        finish("Bot")
+                    } else {
+                        activeClient.send(TdApi.GetUser(type.userId)) { userResult ->
+                            if (client !== activeClient) {
+                                onFinished(null)
+                                return@send
+                            }
+                            val isBot = userResult is TdApi.User && userResult.type is TdApi.UserTypeBot
+                            if (isBot) verifiedBotChats.add(chatId)
+                            val previousKind = mutableState.value.chats.firstOrNull { it.id == chatId }?.kind
+                            finish(if (isBot) "Bot" else previousKind ?: "Sumber")
+                        }
+                    }
+                }
+                else -> finish("Sumber")
+            }
         }
     }
 
