@@ -455,6 +455,7 @@ object TelegramClientManager {
     private var pendingFilesDirectory: String = ""
     private var pendingDatabaseKey: ByteArray = byteArrayOf()
     @Volatile private var pendingHadExistingDatabase: Boolean = false
+    @Volatile private var pendingAccountResetNotice: String = ""
 
     private fun handleUpdate(update: TdApi.Object) {
         when (update) {
@@ -1504,12 +1505,14 @@ object TelegramClientManager {
             val terminateWarning = (terminateResult as? TdApi.Error)?.let {
                 "Telegram gagal mengakhiri sesi lain (${it.code}): ${it.message}. "
             }.orEmpty()
+            pendingAccountResetNotice = terminateWarning
             mutableState.value = mutableState.value.copy(message = terminateWarning + "Mengakhiri sesi Telegram NSiO…")
             activeClient.send(TdApi.LogOut()) { logoutResult ->
                 val logoutWarning = (logoutResult as? TdApi.Error)?.let {
                     "Logout cloud Telegram gagal (${it.code}): ${it.message}. Data lokal tetap akan ditutup dan direset; periksa sesi Telegram dari perangkat lain. "
                 }.orEmpty()
-                mutableState.value = mutableState.value.copy(message = terminateWarning + logoutWarning + "Menutup database TDLib lokal…")
+                pendingAccountResetNotice = terminateWarning + logoutWarning
+                mutableState.value = mutableState.value.copy(message = pendingAccountResetNotice + "Menutup database TDLib lokal…")
                 synchronized(this) {
                     if (completed.get()) return@synchronized
                     if (client !== activeClient) {
@@ -1549,7 +1552,9 @@ object TelegramClientManager {
         pendingDatabaseKey = byteArrayOf()
         pendingHadExistingDatabase = false
         appContext?.getSharedPreferences("telegram_source_catalog", Context.MODE_PRIVATE)?.edit()?.clear()?.commit()
-        mutableState.value = State(message = "Data akun Telegram lama telah direset. Masukkan API ID dan API HASH untuk memulai akun baru.")
+        val notice = pendingAccountResetNotice
+        pendingAccountResetNotice = ""
+        mutableState.value = State(message = if (notice.isBlank()) "Data akun Telegram lama telah direset. Masukkan API ID dan API HASH untuk memulai akun baru." else "Data lokal Telegram telah direset. PERINGATAN: $notice Periksa sesi aktif di Telegram dari perangkat lain.")
     }
 
     @Synchronized
