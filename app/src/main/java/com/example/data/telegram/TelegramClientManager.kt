@@ -1314,9 +1314,21 @@ object TelegramClientManager {
                         val returnedMessages = result.messages.toList()
                         val messages = if (cursor == 0L) returnedMessages
                             else returnedMessages.filter { it.id < cursor }
-                        if (messages.isEmpty()) {
-                            finish()
-                            return@send
+                        when (telegramHistoryPageAction(
+                            returnedMessageCount = returnedMessages.size,
+                            usableMessageCount = messages.size,
+                            reachedKnownBoundary = knownNewestMessageId > 0L &&
+                                messages.any { it.id <= knownNewestMessageId }
+                        )) {
+                            TelegramHistoryPageAction.COMPLETE -> {
+                                finish()
+                                return@send
+                            }
+                            TelegramHistoryPageAction.STALLED -> {
+                                finish("TDLib mengembalikan halaman riwayat yang tidak bergerak; checkpoint lama dipertahankan.")
+                                return@send
+                            }
+                            TelegramHistoryPageAction.CONTINUE -> Unit
                         }
 
                         val pageNewestId = messages.maxOfOrNull { it.id } ?: 0L
@@ -1338,11 +1350,7 @@ object TelegramClientManager {
                         val acknowledge = {
                             if (acknowledged.compareAndSet(false, true) && !completed) {
                                 cursorMessageId = pageOldestId
-                                when {
-                                    reachedBoundary -> finish()
-                                    returnedMessages.size < 100 -> finish()
-                                    else -> loadPage()
-                                }
+                                if (reachedBoundary) finish() else loadPage()
                             }
                         }
                         onPage(media, pageOldestId, acknowledge)
