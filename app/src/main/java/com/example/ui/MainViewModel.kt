@@ -1653,8 +1653,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         sourceDownloads.forEach { download ->
                             val localPath = download.localPath
                             val canDeleteLocalFile = localPath.isNotBlank() && localPath !in otherDownloadPaths
-                            downloadManager.cancelDownload(download.id, deleteLocalFile = canDeleteLocalFile)
-                            if (canDeleteLocalFile) {
+                            val cancelResult = runCatching {
+                                downloadManager.cancelDownload(download.id, deleteLocalFile = canDeleteLocalFile)
+                            }
+                            if (cancelResult.isFailure) {
+                                localCleanupWarnings += "unduhan Telegram ${download.title} gagal dihentikan; file dipertahankan"
+                            } else if (canDeleteLocalFile) {
                                 val finalFile = File(localPath)
                                 val partialFile = File("$localPath.part")
                                 if (finalFile.exists() && !finalFile.delete()) {
@@ -1664,8 +1668,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     localCleanupWarnings += "file sementara Telegram ${partialFile.name} gagal dihapus"
                                 }
                             }
-                            runCatching { database.downloadDao().deleteDownload(download) }
-                                .onFailure { localCleanupWarnings += "catatan unduhan Telegram gagal dihapus" }
                         }
                         val telegramState = app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                         val removedFileIds = mutableSetOf<Int>()
