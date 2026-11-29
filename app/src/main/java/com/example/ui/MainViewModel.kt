@@ -890,8 +890,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun filterPreferenceKey(profileId: String) = "home_filter_$profileId"
 
-    private fun loadSelectedFilter(profileId: String): String =
-        catalogPreferences.getString(filterPreferenceKey(profileId), "ALL") ?: "ALL"
+    private fun loadSelectedFilter(profileId: String): String {
+        val saved = catalogPreferences.getString(filterPreferenceKey(profileId), "ALL") ?: "ALL"
+        // Migrate the removed Server filter so older profiles do not open on an empty catalog.
+        return if (saved == "SERVER") "ALL" else saved
+    }
 
     private fun sortPreferenceKey(profileId: String) = "home_sort_$profileId"
 
