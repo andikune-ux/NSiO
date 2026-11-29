@@ -534,18 +534,6 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     }
                 }
             }
-            item {
-                Button(
-                    onClick = {
-                        val chosen = state.chats.filter { it.id in selectedChats }
-                        chosen.forEach { viewModel.addTelegramChatPlaylist(it.id, it.title) }
-                        selectedChats = emptySet()
-                        Toast.makeText(context, "${chosen.size} playlist Telegram ditambahkan.", Toast.LENGTH_SHORT).show()
-                    },
-                    enabled = selectedChats.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Tambahkan ${selectedChats.size} playlist") }
-            }
         }
 
         item {
@@ -695,4 +683,5 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             }
         )
     }
+}
 }
