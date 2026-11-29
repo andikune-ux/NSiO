@@ -25,17 +25,22 @@ object TelegramAccountReset {
     private const val RESET_KEY = "account_store_v2_completed"
     private val migrationMutex = Mutex()
 
-    suspend fun resetLegacyAccountOnce(context: Context): Boolean = migrationMutex.withLock {
-        val app = context.applicationContext
-        val marker = app.getSharedPreferences(RESET_PREFS, Context.MODE_PRIVATE)
-        if (marker.getBoolean(RESET_KEY, false)) return@withLock true
-        val succeeded = resetAccount(app)
-        if (succeeded) {
-            check(marker.edit().putBoolean(RESET_KEY, true).commit()) {
-                "Penanda reset akun Telegram gagal disimpan."
+    suspend fun resetLegacyAccountOnce(context: Context): Boolean {
+        migrationMutex.lock()
+        try {
+            val app = context.applicationContext
+            val marker = app.getSharedPreferences(RESET_PREFS, Context.MODE_PRIVATE)
+            if (marker.getBoolean(RESET_KEY, false)) return true
+            val succeeded = resetAccount(app)
+            if (succeeded) {
+                check(marker.edit().putBoolean(RESET_KEY, true).commit()) {
+                    "Penanda reset akun Telegram gagal disimpan."
+                }
             }
+            return succeeded
+        } finally {
+            migrationMutex.unlock()
         }
-        succeeded
     }
     suspend fun resetAccount(context: Context): Boolean =
         suspendCancellableCoroutine { continuation ->
