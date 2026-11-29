@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.locks.ReentrantLock
+import java.util.concurrent.Semaphore
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -76,8 +76,11 @@ object TelegramClientManager {
     private val verifiedBotChats = ConcurrentHashMap.newKeySet<Long>()
     private val sourceChatMetadata = ConcurrentHashMap<Long, TelegramChat>()
     private val latestFileUpdates = ConcurrentHashMap<Int, TdApi.File>()
-    // TDLib has one mutable local download window per file; serialize range reads.
-    private val fileRangeLocks = Array(64) { ReentrantLock() }
+    // TDLib has one mutable local download window per file. Range reads and full downloads
+    // share the same fair permit so their DownloadFile windows can never race.
+    private val fileOperationPermits = Array(64) { Semaphore(1, true) }
+    private val queuedFullDownloads = ConcurrentHashMap.newKeySet<Int>()
+    private val activeDownloadPermits = ConcurrentHashMap<Int, Semaphore>()
     private val cacheCleanupLock = Any()
     private val activeDownloadCallbacks = java.util.concurrent.atomic.AtomicInteger(0)
     private val activeMediaStreams = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1444,7 +1447,8 @@ object TelegramClientManager {
         val chat = mutableState.value.chats.firstOrNull { it.id == chatId }
             ?: sourceChatMetadata[chatId]
         val fileId = chat?.photoFileId ?: 0
-        if (fileId <= 0) {
+        val activeClient = client
+        if (fileId <= 0 || activeClient == null) {
             onFinished(null)
             return
         }
@@ -1452,42 +1456,20 @@ object TelegramClientManager {
             onFinished(null)
             return
         }
-        client?.send(TdApi.DownloadFile(fileId, 16, 0L, 0L, true)) { result ->
-            when (result) {
-                is TdApi.File -> {
-                    val local = result.local
-                    if (local.isDownloadingCompleted && local.path.isNotBlank()) {
-                        completeDownload(fileId, local.path)
-                    }
-                }
-                is TdApi.Error -> completeDownload(fileId, null)
-            }
-        } ?: run {
-            completeDownload(fileId, null)
-        }
+        startFullDownload(fileId, 16, activeClient)
     }
 
     fun downloadMedia(media: TelegramMedia, onFinished: (String?) -> Unit) {
-        val activeClient = client ?: run { onFinished(null); return }
+        val activeClient = client
+        if (activeClient == null || media.fileId <= 0) {
+            onFinished(null)
+            return
+        }
         if (!registerDownloadCallback(media.fileId, onFinished)) {
             onFinished(null)
             return
         }
-        activeClient.send(TdApi.DownloadFile(media.fileId, 32, 0L, 0L, true), { result ->
-            when (result) {
-                is TdApi.File -> {
-                    val local = result.local
-                    if (local.isDownloadingCompleted && local.path.isNotBlank()) {
-                        completeDownload(media.fileId, local.path)
-                    }
-                    // Otherwise UpdateFile completes the callback when TDLib finishes downloading.
-                }
-                is TdApi.Error -> {
-                    completeDownload(media.fileId, null)
-                    mutableState.value = mutableState.value.copy(message = "Unduhan Telegram gagal: ${result.message}")
-                }
-            }
-        })
+        startFullDownload(media.fileId, 32, activeClient)
     }
 
     /**
@@ -1504,8 +1486,13 @@ object TelegramClientManager {
     fun readFileRangeBlocking(fileId: Int, offset: Long, limit: Long): ByteArray {
         if (cacheCleanupInProgress) throw java.io.IOException("Cache Telegram sedang dibersihkan.")
         require(fileId > 0 && offset >= 0L && limit > 0L) { "Rentang file Telegram tidak valid." }
-        val rangeLock = fileRangeLocks[(fileId and Int.MAX_VALUE) % fileRangeLocks.size]
-        rangeLock.lock()
+        val operationPermit = fileOperationPermits[(fileId and Int.MAX_VALUE) % fileOperationPermits.size]
+        try {
+            operationPermit.acquire()
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw java.io.IOException("Pembacaan video Telegram dibatalkan sebelum dimulai.", interrupted)
+        }
         try {
             if (cacheCleanupInProgress) throw java.io.IOException("Cache Telegram sedang dibersihkan.")
             val current = getFileBlocking(fileId)
@@ -1520,7 +1507,7 @@ object TelegramClientManager {
             val ready = awaitFileRange(fileId, offset, limit, requested)
             return copyAvailableFileRange(ready, offset, limit)
         } finally {
-            rangeLock.unlock()
+            operationPermit.release()
         }
     }
 
@@ -1627,19 +1614,7 @@ object TelegramClientManager {
             onFinished(null)
             return
         }
-        // Multiple visible cards can request the same poster during recomposition.
-        // Keep one TDLib download and fan its result out to every waiting callback.
-        if (!thumbnailDownloadsInFlight.add(fileId)) return
-        activeClient.send(TdApi.DownloadFile(fileId, 8, 0L, 0L, true)) { result ->
-            when (result) {
-                is TdApi.File -> {
-                    if (result.local.isDownloadingCompleted && result.local.path.isNotBlank()) {
-                        completeDownload(fileId, result.local.path)
-                    }
-                }
-                is TdApi.Error -> completeDownload(fileId, null)
-            }
-        }
+        startFullDownload(fileId, 8, activeClient)
     }
 
     /** Clear stale UI references after Telegram preview files are evicted. */
@@ -1915,7 +1890,82 @@ object TelegramClientManager {
             true
         }
 
+    /**
+     * Queue a full-file DownloadFile operation behind any active range read for the same
+     * TDLib file. The permit remains held until UpdateFile confirms completion or an error
+     * path finishes the callback, not merely until TDLib acknowledges the request.
+     */
+    private fun startFullDownload(fileId: Int, priority: Int, activeClient: Client) {
+        if (!queuedFullDownloads.add(fileId)) return
+        val permit = fileOperationPermits[(fileId and Int.MAX_VALUE) % fileOperationPermits.size]
+        Thread({
+            var acquired = false
+            try {
+                permit.acquire()
+                acquired = true
+                if (!queuedFullDownloads.contains(fileId)) {
+                    permit.release()
+                    return@Thread
+                }
+                if (client !== activeClient || cacheCleanupInProgress) {
+                    permit.release()
+                    acquired = false
+                    completeDownload(fileId, null)
+                    return@Thread
+                }
+                activeDownloadPermits[fileId] = permit
+                if (!queuedFullDownloads.contains(fileId)) {
+                    activeDownloadPermits.remove(fileId, permit)
+                    permit.release()
+                    acquired = false
+                    return@Thread
+                }
+                activeClient.send(TdApi.DownloadFile(fileId, priority, 0L, 0L, true)) { result ->
+                    when (result) {
+                        is TdApi.File -> {
+                            val local = result.local
+                            if (local.isDownloadingCompleted && local.path.isNotBlank()) {
+                                completeDownload(fileId, local.path)
+                            }
+                            // Otherwise UpdateFile owns completion and releases the permit.
+                        }
+                        is TdApi.Error -> {
+                            completeDownload(fileId, null)
+                            mutableState.value = mutableState.value.copy(
+                                message = "Unduhan Telegram gagal: ${result.message}"
+                            )
+                        }
+                        else -> completeDownload(fileId, null)
+                    }
+                }
+                // Ownership of the acquired permit transfers to completeDownload().
+                acquired = false
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                if (acquired) {
+                    activeDownloadPermits.remove(fileId, permit)
+                    permit.release()
+                }
+                queuedFullDownloads.remove(fileId)
+                completeDownload(fileId, null)
+            } catch (error: Exception) {
+                if (acquired) {
+                    activeDownloadPermits.remove(fileId, permit)
+                    permit.release()
+                }
+                queuedFullDownloads.remove(fileId)
+                android.util.Log.w("NSiO.Telegram", "Unable to start full download for file $fileId.", error)
+                completeDownload(fileId, null)
+            }
+        }, "NSiO-Telegram-download-$fileId").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     private fun completeDownload(fileId: Int, path: String?) {
+        queuedFullDownloads.remove(fileId)
+        activeDownloadPermits.remove(fileId)?.release()
         thumbnailDownloadsInFlight.remove(fileId)
         val callbacks = synchronized(cacheCleanupLock) {
             downloadCallbacks.remove(fileId)?.also { activeDownloadCallbacks.addAndGet(it.size) }

@@ -6,10 +6,20 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 @UnstableApi
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class TelegramTdlibDataSourceTest {
     private val uri = Uri.parse("telegram://media/123/456/789.mp4")
 
@@ -75,4 +85,36 @@ class TelegramTdlibDataSourceTest {
         assertArrayEquals(bytes.copyOfRange(0, 96), actual)
         assertEquals(true, requests >= 2)
     }
+    @Test
+    fun closeInterruptsOnlyTheBlockedDataSourceRead() {
+        val enteredRangeRead = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
+        var released = 0
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { 1024L },
+            rangeReader = { _, _, _ ->
+                enteredRangeRead.countDown()
+                CountDownLatch(1).await()
+                byteArrayOf(1)
+            },
+            beginStreamLease = { true },
+            endStreamLease = { released++ }
+        )
+        source.open(DataSpec.Builder().setUri(uri).setLength(64L).build())
+        val reader = Thread {
+            try {
+                source.read(ByteArray(16), 0, 16)
+            } catch (error: Throwable) {
+                failure.set(error)
+            }
+        }
+        reader.start()
+        assertTrue("Range reader did not start", enteredRangeRead.await(2, TimeUnit.SECONDS))
+        source.close()
+        reader.join(2_000L)
+        assertTrue("Closing the DataSource must release its blocked read", !reader.isAlive)
+        assertTrue("Blocked read should fail as an IOException", failure.get() is IOException)
+        assertEquals(1, released)
+    }
+
 }

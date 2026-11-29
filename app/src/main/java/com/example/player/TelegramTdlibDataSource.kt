@@ -32,6 +32,8 @@ internal class TelegramTdlibDataSource(
     private var chunkPosition = 0
     private var chunkLength = 0
     private var streamLeaseHeld = false
+    @Volatile private var closed = true
+    @Volatile private var activeReadThread: Thread? = null
 
     override fun addTransferListener(transferListener: TransferListener) = Unit
 
@@ -41,6 +43,7 @@ internal class TelegramTdlibDataSource(
             throw IOException("Cache Telegram sedang dibersihkan. Coba putar ulang sebentar lagi.")
         }
         streamLeaseHeld = true
+        closed = false
         try {
             currentUri = dataSpec.uri
             fileId = dataSpec.uri.lastPathSegment.orEmpty()
@@ -74,6 +77,7 @@ internal class TelegramTdlibDataSource(
 
     @Throws(IOException::class)
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (closed) throw IOException("Pembacaan video Telegram sudah ditutup.")
         if (length == 0) return 0
         if (bytesRemaining == 0L || (totalLength != C.LENGTH_UNSET.toLong() && position >= totalLength)) {
             return C.RESULT_END_OF_INPUT
@@ -99,10 +103,19 @@ internal class TelegramTdlibDataSource(
             chunkLength = 0
             return
         }
+        val readingThread = Thread.currentThread()
+        activeReadThread = readingThread
         chunk = try {
-            rangeReader(fileId, position, wanted)
+            if (closed) throw IOException("Pembacaan video Telegram sudah dibatalkan.")
+            rangeReader(fileId, position, wanted).also {
+                if (closed || Thread.currentThread().isInterrupted) {
+                    throw IOException("Pembacaan video Telegram sudah dibatalkan.")
+                }
+            }
         } catch (error: Exception) {
             throw IOException("Gagal mengambil rentang video Telegram: fileId=$fileId, byte=$position.", error)
+        } finally {
+            if (activeReadThread === readingThread) activeReadThread = null
         }
         if (chunk.isEmpty()) {
             if (totalLength != C.LENGTH_UNSET.toLong() && position >= totalLength) {
@@ -120,7 +133,11 @@ internal class TelegramTdlibDataSource(
     override fun getResponseHeaders(): Map<String, List<String>> = emptyMap()
 
     override fun close() {
-        // Keep TDLib's upstream file protected until Media3 has finished this read.
+        // Media3 may close from another thread while TDLib is waiting for a byte range.
+        // Interrupt only this DataSource's active read; never cancel the shared TDLib file.
+        closed = true
+        activeReadThread?.interrupt()
+        activeReadThread = null
         currentUri = null
         fileId = 0
         position = 0L
