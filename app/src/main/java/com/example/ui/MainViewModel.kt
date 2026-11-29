@@ -2765,7 +2765,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val media = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
-                    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                    kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.TelegramMedia?> { continuation ->
                         TelegramClientManager.refreshMediaMessage(chatId, messageId) { refreshed ->
                             if (continuation.isActive) continuation.resume(refreshed)
                         }
