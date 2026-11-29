@@ -13,17 +13,24 @@ class TelegramSourceLinkPolicyTest {
     }
 
     @Test
-    fun parsesPublicPostAndDropsTrackingQueryAndFragment() {
+    fun normalizesPublicPostLinkToItsSourceChat() {
         val result = TelegramSourceLinkPolicy.parse("https://t.me/ExampleChannel/123?single#share")
-        assertEquals("https://t.me/ExampleChannel/123", result.url)
-        assertEquals("TELEGRAM_POST", result.sourceType)
+        assertEquals("https://t.me/ExampleChannel", result.url)
+        assertEquals("TELEGRAM_CHAT", result.sourceType)
     }
 
     @Test
-    fun normalizesPublicPreviewPostLink() {
+    fun normalizesPublicPreviewPostLinkToItsSourceChat() {
         val result = TelegramSourceLinkPolicy.parse("https://t.me/s/ExampleChannel/123")
-        assertEquals("https://t.me/ExampleChannel/123", result.url)
-        assertEquals("TELEGRAM_POST", result.sourceType)
+        assertEquals("https://t.me/ExampleChannel", result.url)
+        assertEquals("TELEGRAM_CHAT", result.sourceType)
+    }
+
+    @Test
+    fun normalizesPrivateChannelPostLinkToItsSourceChat() {
+        val result = TelegramSourceLinkPolicy.parse("https://t.me/c/123456/789")
+        assertEquals("https://t.me/c/123456", result.url)
+        assertEquals("TELEGRAM_CHAT", result.sourceType)
     }
 
     @Test
