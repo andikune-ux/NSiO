@@ -934,14 +934,14 @@ object TelegramClientManager {
     private fun extractMedia(chatId: Long, message: TdApi.Message): TelegramMedia? {
         return when (val content = message.content) {
             is TdApi.MessageVideo -> content.video?.video?.let {
-                TelegramMedia(chatId, message.id, content.video.fileName.orEmpty().ifBlank { "Video Telegram" }, it.id, false, content.video.mimeType.orEmpty().ifBlank { "video/mp4" }, content.caption?.text.orEmpty(), message.date * 1000L, content.video.thumbnail?.file?.id ?: 0)
+                TelegramMedia(chatId, message.id, content.video.fileName.orEmpty().ifBlank { "Video Telegram" }, it.id, false, telegramDocumentMimeType(content.video.mimeType, content.video.fileName).orEmpty(), content.caption?.text.orEmpty(), message.date * 1000L, content.video.thumbnail?.file?.id ?: 0)
             }
             is TdApi.MessageAnimation -> content.animation?.let { animation ->
                 TelegramMedia(
                     chatId, message.id,
                     animation.fileName.orEmpty().ifBlank { "Animasi Telegram" },
                     animation.animation.id, false,
-                    animation.mimeType.orEmpty().ifBlank { "video/mp4" },
+                    telegramDocumentMimeType(animation.mimeType, animation.fileName).orEmpty(),
                     content.caption?.text.orEmpty(), message.date * 1000L,
                     animation.thumbnail?.file?.id ?: 0
                 )
