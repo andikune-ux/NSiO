@@ -1563,6 +1563,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val app = getApplication<Application>()
                 val chatId = playlist.url.removePrefix("telegram://chat/").toLongOrNull()
                 val thumbnailDirectory = File(app.cacheDir, "telegram/thumbnails").canonicalFile
+                val importedDirectory = File(app.filesDir, "telegram/imported").canonicalFile
                 profileItems.forEach { item ->
                     val thumbnail = runCatching { Uri.parse(item.thumbnailUrl) }.getOrNull()
                     val file = thumbnail?.takeIf { it.scheme == "file" }?.path?.let(::File)
@@ -1572,6 +1573,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         mediaDao.countReferencesOutsidePlaylist(item.thumbnailUrl, playlist.id) == 0
                     ) {
                         runCatching { canonical.delete() }
+                    }
+
+                    // Remove only legacy Telegram-imported video bodies owned by this playlist.
+                    // Never delete user Downloads, arbitrary file:// entries, or shared files.
+                    val mediaUri = runCatching { Uri.parse(item.url) }.getOrNull()
+                    val mediaFile = mediaUri?.takeIf { it.scheme == "file" }?.path?.let(::File)
+                    val canonicalMedia = mediaFile?.let { runCatching { it.canonicalFile }.getOrNull() }
+                    if (canonicalMedia != null && canonicalMedia.isFile &&
+                        canonicalMedia.parentFile == importedDirectory &&
+                        mediaDao.countReferencesOutsidePlaylist(item.url, playlist.id) == 0
+                    ) {
+                        runCatching { canonicalMedia.delete() }
                     }
                 }
                 val otherPlaylists = sourcePlaylistDao.getForProfile(playlist.profileId)
