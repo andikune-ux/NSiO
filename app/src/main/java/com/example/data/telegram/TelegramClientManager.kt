@@ -288,7 +288,7 @@ object TelegramClientManager {
     }
 
     private fun persistPendingUnreferencedFileCleanup() {
-        val snapshot = pendingUnreferencedFileCleanup.mapTo(linkedSetOf(), Int::toString)
+        val snapshot = pendingUnreferencedFileCleanup.map { it.toString() }.toSet()
         appContext?.getSharedPreferences("telegram_cache_cleanup", Context.MODE_PRIVATE)
             ?.edit()?.putStringSet("pending_file_ids", snapshot)?.commit()
     }
@@ -1603,12 +1603,12 @@ object TelegramClientManager {
         }
     }
 
-    /** Remove TDLib's downloaded local copy after it has been placed in NSiO's bounded cache. */
+    /** Remove TDLib's temporary local copy when no stream/download is using it. */
     fun deleteDownloadedFile(fileId: Int) {
         if (fileId <= 0) return
-        client?.send(TdApi.DeleteFile(fileId)) { result ->
-            if (result is TdApi.Error) {
-                android.util.Log.w("NSiO.Telegram", "TDLib local file cleanup failed: ${result.message}")
+        deleteUnreferencedDownloadedFiles(setOf(fileId)) { _, failed ->
+            if (failed > 0) {
+                android.util.Log.w("NSiO.Telegram", "TDLib local file cleanup deferred for $fileId")
             }
         }
     }
