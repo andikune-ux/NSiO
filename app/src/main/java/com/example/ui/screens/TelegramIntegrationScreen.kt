@@ -187,7 +187,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                 4 -> { Text("Verifikasi dua langkah"); OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password 2FA") }, visualTransformation = PasswordVisualTransformation()); Button(onClick = { runCatching { TelegramClientManager.submitPassword(password) }.onFailure { feedback = it.localizedMessage } }, modifier = Modifier.fillMaxWidth()) { Text("Masuk") } }
                                 else -> { Text("Telegram terhubung"); Text(state.accountName.ifBlank { "Akun Telegram" }); TextButton(onClick = { showLogoutDialog = true }) { Text("Reset akun / Keluar") } }
                             }
-                            if (state.stage == TelegramClientManager.AuthStage.INITIALIZING || state.isAuthenticating) Text(state.message, fontSize = 11.sp)
+                            if (state.stage == TelegramClientManager.AuthStage.INITIALIZING || state.isAuthenticating) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp); Text(state.message, fontSize = 11.sp) } else if (state.stage != TelegramClientManager.AuthStage.NOT_CONFIGURED) Text(state.message, fontSize = 11.sp, color = if (state.stage == TelegramClientManager.AuthStage.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (feedback != null) Text(feedback!!, color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
                         }
                     }
@@ -420,12 +420,12 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
             title = { Text("Keluar dari Telegram?") },
-            text = { Text("Semua data akun dan folder Telegram, termasuk unduhan Telegram serta playlist sumber Telegram, akan dihapus. Data non-Telegram dan tata letak NSiO dipertahankan.") },
+            text = { Text("Semua sesi Telegram aktif akan diakhiri. Database, kredensial, cache, metadata, unduhan, dan playlist sumber Telegram di perangkat ini akan dihapus. Data non-Telegram dan tata letak NSiO tetap dipertahankan.") },
             confirmButton = {
                 TextButton(onClick = {
                     showLogoutDialog = false
                     coroutineScope.launch { val ok = TelegramAccountReset.resetAccount(context); if (ok) { loginStep = 0; apiId = ""; apiHash = ""; phone = ""; code = ""; password = ""; credentialsSaved = false; feedback = null } else feedback = "Reset gagal karena TDLib belum tertutup dengan aman." }
-                }) { Text("Keluar", color = MaterialTheme.colorScheme.error) }
+                }) { Text("Keluar dari semua sesi", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) { Text("Batal") }
