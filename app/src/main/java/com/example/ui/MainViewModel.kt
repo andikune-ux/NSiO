@@ -2858,7 +2858,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     // Background catalogue enrichment remains bounded and non-blocking.
                     slotAcquired = slots.tryAcquire()
-                    if (!slotAcquired) return@launch
+                    if (!slotAcquired) {
+                        // If Play was pressed while this card request was queued,
+                        // promote it to the dedicated playback lane instead of dropping it.
+                        telegramMetadataRecoveryInFlight.remove(item.id, request)
+                        if (request.resumePlayback.get()) ensureTelegramMediaMetadata(item, resumePlayback = true)
+                        return@launch
+                    }
                 }
 
                 // TDLib can be slow on large channels or weak connections. 45 seconds
@@ -3072,6 +3078,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val recovered = exact?.takeIf { telegramPlaybackUrl(it.url, it.extraInfo) != null }
                     ?: titleMatches.singleOrNull()?.takeIf { telegramPlaybackUrl(it.url, it.extraInfo) != null }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    // A playlist refresh can finish after the user has switched videos.
+                    if (_currentlyPlaying.value?.id != item.id) return@withContext
                     if (recovered != null) {
                         _playbackPreparationMessage.value = null
                         _telegramPlaybackPreparationFailed.value = false
