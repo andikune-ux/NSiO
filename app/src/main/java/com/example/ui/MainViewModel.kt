@@ -1640,6 +1640,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (!sourceStillUsed) {
                     chatId?.let { id ->
+                        val telegramState = app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                        val removedFileIds = mutableSetOf<Int>()
+                        val retainedFileIds = mutableSetOf<Int>()
+                        fun collectTelegramFileIds(extraInfo: String, target: MutableSet<Int>) {
+                            extraInfo.split('&').forEach { entry ->
+                                val parts = entry.split('=', limit = 2)
+                                if (parts.size == 2 && (parts[0] == "fileId" || parts[0] == "thumbnailFileId")) {
+                                    parts[1].toIntOrNull()?.takeIf { it > 0 }?.let(target::add)
+                                }
+                            }
+                        }
+                        profileItems.forEach { collectTelegramFileIds(it.extraInfo, removedFileIds) }
+                        val allMediaRows = mediaDao.getAllMediaList()
+                        allMediaRows.filterNot { it.playlistId == playlist.id }
+                            .filter { it.sourceType.startsWith("TELEGRAM", true) || it.url.startsWith("telegram://", true) }
+                            .forEach { collectTelegramFileIds(it.extraInfo, retainedFileIds) }
+                        telegramState.all.forEach { (key, value) ->
+                            if (!key.startsWith("candidates_") || value !is String) return@forEach
+                            val sourceId = key.removePrefix("candidates_").toLongOrNull()
+                            runCatching {
+                                val array = org.json.JSONArray(value)
+                                for (index in 0 until array.length()) {
+                                    val item = array.optJSONObject(index) ?: continue
+                                    val target = if (sourceId == id) removedFileIds else retainedFileIds
+                                    target.add(item.optInt("fileId", 0))
+                                    target.add(item.optInt("thumbnailFileId", 0))
+                                }
+                            }
+                        }
+                        removedFileIds.removeAll(retainedFileIds)
+                        if (removedFileIds.isNotEmpty()) {
+                            val cleanupResult = kotlinx.coroutines.suspendCancellableCoroutine<Pair<Int, Int>> { continuation ->
+                                TelegramClientManager.deleteUnreferencedDownloadedFiles(removedFileIds) { deleted, failed ->
+                                    if (continuation.isActive) continuation.resume(deleted to failed)
+                                }
+                            }
+                            if (cleanupResult.second > 0) {
+                                localCleanupWarnings += "${cleanupResult.second} file cache TDLib tidak berhasil dihapus"
+                            }
+                        }
                         if (!app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                                 .edit().remove("last_seen_message_$id").commit()
                         ) localCleanupWarnings += "checkpoint sumber Telegram gagal dibersihkan"
