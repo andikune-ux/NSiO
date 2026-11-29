@@ -35,7 +35,13 @@ object TelegramAccountReset {
             val app = context.applicationContext
             val marker = app.getSharedPreferences(RESET_PREFS, Context.MODE_PRIVATE)
             if (marker.getBoolean(LOGOUT_CLEANUP_PENDING_KEY, false)) {
-                return resetAccountInternal(app, logoutRemote = true)
+                val resumed = resetAccountInternal(app, logoutRemote = true)
+                if (resumed && !marker.getBoolean(RESET_KEY, false)) {
+                    check(marker.edit().putBoolean(RESET_KEY, true).commit()) {
+                        "Penanda reset akun Telegram gagal disimpan setelah pemulihan logout."
+                    }
+                }
+                return resumed
             }
             if (marker.getBoolean(RESET_KEY, false)) return true
             val succeeded = resetAccountInternal(app, logoutRemote = false)
