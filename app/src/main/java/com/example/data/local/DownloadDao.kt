@@ -26,6 +26,9 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE mediaId LIKE 'telegram:%' OR url LIKE 'telegram://%'")
     suspend fun getTelegramDownloads(): List<DownloadItem>
 
+    @Query("SELECT * FROM downloads")
+    suspend fun getAllDownloadsSnapshot(): List<DownloadItem>
+
     @Query("DELETE FROM downloads WHERE mediaId LIKE 'telegram:%' OR url LIKE 'telegram://%'")
     suspend fun deleteTelegramDownloads()
 
