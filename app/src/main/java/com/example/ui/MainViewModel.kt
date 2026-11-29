@@ -1651,9 +1651,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             .filter { it.isNotBlank() }
                             .toSet()
                         sourceDownloads.forEach { download ->
-                            downloadManager.cancelDownload(download.id)
                             val localPath = download.localPath
-                            if (localPath.isNotBlank() && localPath !in otherDownloadPaths) {
+                            val canDeleteLocalFile = localPath.isNotBlank() && localPath !in otherDownloadPaths
+                            downloadManager.cancelDownload(download.id, deleteLocalFile = canDeleteLocalFile)
+                            if (canDeleteLocalFile) {
                                 val finalFile = File(localPath)
                                 val partialFile = File("$localPath.part")
                                 if (finalFile.exists() && !finalFile.delete()) {
