@@ -1021,6 +1021,69 @@ object TelegramClientManager {
     }
 
     /**
+     * Resolve the playable file from one exact Telegram message before Media3 opens it.
+     * This is a bounded, single-message lookup; it never scans chat history or downloads
+     * the media body. A changed file_id is returned to the caller for this playback.
+     */
+    fun resolvePlaybackFileIdBlocking(
+        chatId: Long,
+        messageId: Long,
+        expectedFileId: Int,
+        timeoutSeconds: Long = 25L
+    ): Int {
+        require(chatId != 0L && messageId > 0L && expectedFileId > 0) {
+            "Identitas media Telegram tidak lengkap."
+        }
+        if (mutableState.value.stage != AuthStage.READY || client == null) {
+            throw java.io.IOException("Sesi Telegram belum siap untuk memverifikasi pesan asal.")
+        }
+        val delivered = java.util.concurrent.atomic.AtomicBoolean(true)
+        val latch = CountDownLatch(1)
+        val response = AtomicReference<MessageMediaLookup?>()
+        refreshMediaMessage(
+            chatId = chatId,
+            messageId = messageId,
+            shouldDeliver = { delivered.get() }
+        ) { result ->
+            if (delivered.get()) {
+                response.set(result)
+                latch.countDown()
+            }
+        }
+        val completed = try {
+            latch.await(timeoutSeconds, TimeUnit.SECONDS)
+        } catch (interrupted: InterruptedException) {
+            delivered.set(false)
+            Thread.currentThread().interrupt()
+            throw java.io.IOException("Verifikasi pesan Telegram dibatalkan.", interrupted)
+        }
+        if (!completed) {
+            delivered.set(false)
+            throw java.io.IOException("Verifikasi pesan Telegram melewati batas waktu ($timeoutSeconds detik).")
+        }
+        val lookup = response.get()
+            ?: throw java.io.IOException("TDLib tidak mengembalikan hasil verifikasi pesan Telegram.")
+        if (lookup.confirmedUnavailable) {
+            throw java.io.IOException("Pesan Telegram asal tidak ditemukan atau sudah tidak berisi media.")
+        }
+        lookup.failure?.let { failure ->
+            throw java.io.IOException("Gagal memverifikasi pesan Telegram: $failure")
+        }
+        val media = lookup.media
+            ?: throw java.io.IOException("Media tidak ditemukan pada pesan Telegram asal.")
+        if (media.chatId != chatId || media.messageId != messageId || media.fileId <= 0 || media.isPhoto) {
+            throw java.io.IOException("Media yang dikembalikan TDLib tidak cocok dengan identitas video yang diminta.")
+        }
+        if (media.fileId != expectedFileId) {
+            android.util.Log.i(
+                "NSiO.Telegram",
+                "Playback file identity refreshed for chat=$chatId message=$messageId; previousFileId=$expectedFileId newFileId=${media.fileId}"
+            )
+        }
+        return media.fileId
+    }
+
+    /**
      * Playback recovery first primes the exact chat in TDLib's local database, then
      * requests only the known message. This is not a history scan.
      */

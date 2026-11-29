@@ -512,16 +512,19 @@ class CS3IPlayer(
                         // Retry only source/network/parser I/O failures. Decoder, DRM and
                         // renderer failures should be surfaced directly instead of cycling
                         // through unrelated provider URLs.
+                        val isTelegramPlayback = activeMediaCacheKey?.startsWith("telegram:") == true
                         val isRecoverableSourceFailure = httpError != null ||
                             causes.any { it is IOException }
-                        if (isRecoverableSourceFailure && tryNextPluginStream()) return
+                        // A Telegram file failure must be diagnosed/recovered against its exact
+                        // chat/message identity, never by switching to an unrelated plugin URL.
+                        if (!isTelegramPlayback && isRecoverableSourceFailure && tryNextPluginStream()) return
 
                         // Expired/session-bound links can be refreshed by asking the provider
                         // to resolve the source again, but never start concurrent refreshes.
                         val isCloudStreamSource = runCatching {
                             isCloudStreamSourceActive?.invoke() == true
                         }.getOrDefault(false)
-                        if (isCloudStreamSource && responseCode in setOf(401, 403, 404)) {
+                        if (!isTelegramPlayback && isCloudStreamSource && responseCode in setOf(401, 403, 404)) {
                             val refreshHandler = onCloudStreamRefreshRequested
                             if (refreshHandler != null && !cloudStreamRefreshInProgress) {
                                 cloudStreamRefreshInProgress = true

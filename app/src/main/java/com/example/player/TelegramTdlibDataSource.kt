@@ -17,6 +17,7 @@ import kotlin.math.min
 @UnstableApi
 internal class TelegramTdlibDataSource(
     private val fileSizeProvider: (Int) -> Long = { TelegramClientManager.getFileBlocking(it).size },
+    private val identityResolver: (Long, Long, Int) -> Int = { _, _, fileId -> fileId },
     private val rangeReader: (Int, Long, Long) -> ByteArray = { id, offset, limit ->
         TelegramClientManager.readFileRangeBlocking(id, offset, limit)
     },
@@ -68,9 +69,15 @@ internal class TelegramTdlibDataSource(
             if (identityParts.size != 3 || chatId == null || messageId == null || messageId <= 0L) {
                 throw IOException("Identitas chat atau pesan Telegram pada alamat media tidak valid.")
             }
-            fileId = identityParts[2].substringBefore('.').toIntOrNull()
+            val expectedFileId = identityParts[2].substringBefore('.').toIntOrNull()
                 ?.takeIf { it > 0 }
                 ?: throw IOException("ID file Telegram tidak valid.")
+            fileId = try {
+                identityResolver(chatId, messageId, expectedFileId).takeIf { it > 0 }
+                    ?: throw IOException("TDLib tidak memberikan ID file Telegram yang valid untuk pesan asal.")
+            } catch (error: Exception) {
+                throw IOException("Gagal memverifikasi identitas file Telegram dari pesan $chatId/$messageId.", error)
+            }
             position = dataSpec.position
             if (position < 0L) throw IOException("Posisi pembacaan video Telegram tidak boleh negatif.")
             val metadataSize = try {
@@ -185,7 +192,11 @@ internal class TelegramTdlibDataSource(
     }
 
     internal class Factory : DataSource.Factory {
-        override fun createDataSource(): DataSource = TelegramTdlibDataSource()
+        override fun createDataSource(): DataSource = TelegramTdlibDataSource(
+            identityResolver = { chatId, messageId, fileId ->
+                TelegramClientManager.resolvePlaybackFileIdBlocking(chatId, messageId, fileId)
+            }
+        )
     }
 
     companion object {
