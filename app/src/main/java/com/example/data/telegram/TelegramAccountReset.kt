@@ -6,6 +6,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.security.TelegramApiCredentialStore
 import com.example.data.security.TelegramPinStore
 import com.example.player.DriveMediaCache
+import com.example.data.download.VideoDownloadManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,9 +56,24 @@ object TelegramAccountReset {
                     val succeeded = runCatching {
                         TelegramCatalogSync.withAccountReset {
                         val database = AppDatabase.getInstance(app)
+                        // Stop Telegram-owned download workers before deleting their local files.
+                        val telegramDownloads = database.downloadDao().getTelegramDownloads()
+                        val downloadManager = VideoDownloadManager.getInstance(app)
+                        telegramDownloads.forEach { download ->
+                            downloadManager.cancelDownload(download.id)
+                            val finalFile = File(download.localPath)
+                            val partialFile = File("${download.localPath}.part")
+                            check(!partialFile.exists() || partialFile.delete()) {
+                                "File sementara unduhan Telegram gagal dihapus: ${partialFile.name}"
+                            }
+                            check(!finalFile.exists() || finalFile.delete()) {
+                                "File unduhan Telegram gagal dihapus: ${finalFile.name}"
+                            }
+                        }
                         database.withTransaction {
                             database.mediaDao().deleteTelegramAccountEntries()
                             database.sourcePlaylistDao().deleteTelegramAccountPlaylists()
+                            database.downloadDao().deleteTelegramDownloads()
                         }
 
                         check(DriveMediaCache.resetTelegram(app)) {
