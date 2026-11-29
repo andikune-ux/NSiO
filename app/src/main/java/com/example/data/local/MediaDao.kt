@@ -96,6 +96,9 @@ interface MediaDao {
         if (merged.isNotEmpty()) insertAll(merged)
     }
 
+    @Query("DELETE FROM media_items WHERE UPPER(sourceType) LIKE 'TELEGRAM%' OR url LIKE 'telegram://%' OR playlistId IN (SELECT id FROM source_playlists WHERE UPPER(sourceType) LIKE 'TELEGRAM%')")
+    suspend fun deleteTelegramAccountEntries()
+
     @Query("SELECT COUNT(*) FROM media_items WHERE playlistId = :playlistId")
     suspend fun countForPlaylist(playlistId: String): Int
 
