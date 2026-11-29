@@ -23,6 +23,12 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE mediaId = :mediaId AND url = :url AND status IN ('PENDING', 'DOWNLOADING', 'PAUSED') ORDER BY createdAt DESC LIMIT 1")
     suspend fun getResumableDownloadForMedia(mediaId: String, url: String): DownloadItem?
 
+    @Query("SELECT * FROM downloads WHERE mediaId LIKE 'telegram:%' OR url LIKE 'telegram://%'")
+    suspend fun getTelegramDownloads(): List<DownloadItem>
+
+    @Query("DELETE FROM downloads WHERE mediaId LIKE 'telegram:%' OR url LIKE 'telegram://%'")
+    suspend fun deleteTelegramDownloads()
+
     @Update
     suspend fun updateDownload(item: DownloadItem)
 
