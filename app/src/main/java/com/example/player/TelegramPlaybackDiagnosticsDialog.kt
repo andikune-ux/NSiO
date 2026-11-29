@@ -95,7 +95,7 @@ fun TelegramPlaybackDiagnosticsDialog(
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (entries.isNotEmpty()) {
-                        TextButton(onClick = { onCopy(TelegramPlaybackDiagnostics.exportAllFrom(entries)) }) { Text("Salin semua") }
+                        TextButton(onClick = { onCopy(entries.joinToString("\\n\\n----------------------------------------\\n\\n") { it.report }) }) { Text("Salin semua") }
                         TextButton(onClick = { confirmClear = true }) { Text("Hapus semua") }
                     }
                     TextButton(onClick = onDismiss) { Text("Kembali") }
