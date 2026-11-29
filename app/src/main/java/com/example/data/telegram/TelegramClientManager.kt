@@ -1187,7 +1187,7 @@ object TelegramClientManager {
             val cursor = mediaHistoryCursorMessageId
             activeClient.send(
                 TdApi.SearchChatMessages(
-                    chatId, "", 0, cursor, if (cursor == 0L) 0 else -1, 100,
+                    chatId, null, "", null, cursor, if (cursor == 0L) 0 else -1, 100,
                     TdApi.SearchMessagesFilterPhotoAndVideo()
                 )
             ) { result ->
@@ -1291,7 +1291,7 @@ object TelegramClientManager {
             val cursor = cursorMessageId
             activeClient.send(
                 TdApi.SearchChatMessages(
-                    chatId, "", 0, cursor, if (cursor == 0L) 0 else -1, 100,
+                    chatId, null, "", null, cursor, if (cursor == 0L) 0 else -1, 100,
                     TdApi.SearchMessagesFilterPhotoAndVideo()
                 )
             ) { result ->
@@ -1374,7 +1374,7 @@ object TelegramClientManager {
             val cursor = cursorMessageId
             activeClient.send(
                 TdApi.SearchChatMessages(
-                    chatId, "", 0, cursor, if (cursor == 0L) 0 else -1, 100,
+                    chatId, null, "", null, cursor, if (cursor == 0L) 0 else -1, 100,
                     TdApi.SearchMessagesFilterPhotoAndVideo()
                 )
             ) { result ->
