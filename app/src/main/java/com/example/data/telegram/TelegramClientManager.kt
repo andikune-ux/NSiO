@@ -1412,6 +1412,12 @@ object TelegramClientManager {
         val completed = java.util.concurrent.atomic.AtomicBoolean(false)
         val timeout = Runnable { if (completed.compareAndSet(false, true)) onClosed(false) }
         initializationHandler.postDelayed(timeout, 25_000L)
+        val finishAfterTdlibClosed = {
+            initializationHandler.removeCallbacks(timeout)
+            if (completed.compareAndSet(false, true)) onClosed(true)
+        }
+        // Also handle TDLib revoking this client while terminating other sessions.
+        pendingLifecycleCloseCallback = finishAfterTdlibClosed
         // Revoke other active Telegram sessions, then log out this NSiO session.
         activeClient.send(TdApi.TerminateAllOtherSessions()) {
             activeClient.send(TdApi.LogOut()) {
