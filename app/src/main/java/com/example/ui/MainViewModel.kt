@@ -1172,8 +1172,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { cloudRepository.syncSourcePlaylists(user.uid, profileId, listOf(playlist)) }
                 }
                 showStatus("Sumber Telegram '${playlist.name}' siap dan identitas profil sumber disimpan.")
-                // Start the first import immediately; do not wait for HomeScreen's 30-minute cycle.
-                syncTelegramPlaylists()
+                // Scan only the newly selected source immediately. The result reports
+                // a complete scan or a real failure; it does not claim success prematurely.
+                refreshTelegramPlaylist(playlist.id)
             }.onFailure {
                 showStatus("Gagal menambahkan sumber Telegram: ${it.localizedMessage ?: "kesalahan database"}")
             }
