@@ -46,6 +46,9 @@ interface MediaDao {
     @Query("UPDATE media_items SET thumbnailUrl = :thumbnailUrl WHERE id = :id")
     suspend fun updateThumbnailUrl(id: String, thumbnailUrl: String)
 
+    @Query("UPDATE media_items SET availabilityStatus = :status WHERE id = :id")
+    suspend fun updateAvailabilityStatus(id: String, status: String)
+
     @Query("UPDATE media_items SET thumbnailUrl = '' WHERE thumbnailUrl LIKE 'file:%/telegram/%'")
     suspend fun clearTelegramCachedThumbnails()
 
