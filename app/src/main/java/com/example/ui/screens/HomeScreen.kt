@@ -1703,7 +1703,16 @@ fun HomeScreen(
                                             }
                                         }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_telegram_${playlist.id}")) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Default.Send, contentDescription = null, tint = if (active) accentColor else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                                if (playlist.thumbnailUrl.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = playlist.thumbnailUrl,
+                                                        contentDescription = "Avatar ${playlist.name}",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(20.dp).clip(CircleShape)
+                                                    )
+                                                } else {
+                                                    Icon(Icons.Default.Send, contentDescription = null, tint = if (active) accentColor else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                                }
                                                 Spacer(Modifier.width(9.dp))
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(playlist.name, color = if (active) accentColor else MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
