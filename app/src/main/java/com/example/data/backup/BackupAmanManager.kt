@@ -128,7 +128,7 @@ object BackupAmanManager {
         rootObj.put("settings", settingsArr)
 
         val mediaArr = JSONArray()
-        media.forEach { m ->
+        media.filterNot { BackupUtils.isTelegramMediaForBackup(it) }.forEach { m ->
             mediaArr.put(JSONObject().apply {
                 put("id", m.id)
                 put("profileId", m.profileId)
@@ -220,7 +220,11 @@ object BackupAmanManager {
         withContext(Dispatchers.IO) {
             try {
                 val profileCount = database.profileDao().getAllProfilesList().size
-                val mediaCount = database.mediaDao().getAllMediaList().size
+                val telegramPlaylistIds = database.sourcePlaylistDao().getAll()
+                    .filter(BackupUtils::isTelegramPlaylistForBackup)
+                    .mapTo(hashSetOf()) { it.id }
+                val mediaCount = database.mediaDao().getAllMediaList()
+                    .count { !BackupUtils.isTelegramMediaForBackup(it, telegramPlaylistIds) }
                 val text = buildString {
                     appendLine(LINE)
                     appendLine("NSiO - BACKUP AMAN / STRUKTUR APLIKASI")
