@@ -162,7 +162,7 @@ object TelegramCatalogSync {
                     }
                 }
 
-                val pages = Channel<Pair<List<TelegramClientManager.TelegramMedia>, () -> Unit>>(capacity = 1)
+                val pages = Channel<Triple<List<TelegramClientManager.TelegramMedia>, Long, () -> Unit>>(capacity = 1)
                 val scanFinished = CompletableDeferred<Pair<String?, Long>>()
                 val mediaState = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                 val checkpointKey = "last_seen_message_$chatId"
@@ -170,8 +170,8 @@ object TelegramCatalogSync {
                 TelegramClientManager.loadNewChatMedia(
                     chatId,
                     previousCheckpoint,
-                    { page, acknowledge ->
-                        if (pages.trySend(page to acknowledge).isFailure) acknowledge()
+                    { page, oldestMessageId, acknowledge ->
+                        if (pages.trySend(Triple(page, oldestMessageId, acknowledge)).isFailure) acknowledge()
                     },
                     { failure, newestMessageId ->
                         scanFinished.complete(failure to newestMessageId)
@@ -225,7 +225,7 @@ object TelegramCatalogSync {
                 }
 
                 try {
-                    for ((page, acknowledge) in pages) {
+                    for ((page, oldestMessageId, acknowledge) in pages) {
                         try {
                             for (media in page) {
                                 val id = "telegram:${profile.id}:${media.chatId}:${media.messageId}"
