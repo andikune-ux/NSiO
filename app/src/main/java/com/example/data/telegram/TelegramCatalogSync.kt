@@ -190,45 +190,49 @@ object TelegramCatalogSync {
 
                 val existing = database.mediaDao().getPlaylistItems(playlist.id).associateBy { it.id }.toMutableMap()
 
-                // Verify cached, not-yet-selected candidates in bounded GetMessages batches.
-                // TDLib returns a null slot for a message that no longer exists; request-level
-                // failures leave the entire batch untouched so transient outages cannot prune it.
+                // Verify candidates one-by-one by exact message ID. GetMessages can omit
+                // missing messages and shift result positions, so it is unsafe for deletion decisions.
+                // Rotate a bounded window to keep each refresh incremental and eventually revisit all candidates.
                 val selectedMessageIds = existing.keys.mapNotNull { it.substringAfterLast(':').toLongOrNull() }.toSet()
-                val unselectedCandidates = TelegramClientManager.cachedMediaCandidates(chatId)
+                val allUnselectedCandidates = TelegramClientManager.cachedMediaCandidates(chatId)
                     .map { it.messageId }
                     .distinct()
                     .filterNot { it in selectedMessageIds }
+                val candidateState = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                val candidateCursorKey = "candidate_verify_cursor_$chatId"
+                val previousCandidateCursor = candidateState.getLong(candidateCursorKey, 0L)
+                val candidateStart = allUnselectedCandidates.indexOfFirst { it == previousCandidateCursor }
+                    .let { if (it < 0) 0 else (it + 1) % allUnselectedCandidates.size.coerceAtLeast(1) }
+                val unselectedCandidates = if (allUnselectedCandidates.isEmpty()) emptyList() else
+                    (allUnselectedCandidates.drop(candidateStart) + allUnselectedCandidates.take(candidateStart)).take(40)
                 var candidateChecked = 0
                 var candidateUnavailable = 0
-                for (candidateBatch in unselectedCandidates.chunked(100)) {
-                    val batchResult = withTimeoutOrNull(15_000L) {
-                        kotlinx.coroutines.suspendCancellableCoroutine<Pair<Map<Long, TelegramClientManager.MessageMediaLookup>?, String?>> { continuation ->
-                            TelegramClientManager.lookupMessagesMedia(chatId, candidateBatch) { lookups, failure ->
-                                if (continuation.isActive) continuation.resumeWith(Result.success(lookups to failure))
+                var lastCandidateCursor = previousCandidateCursor
+                for (messageId in unselectedCandidates) {
+                    val lookup = withTimeoutOrNull(8_000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.MessageMediaLookup> { continuation ->
+                            TelegramClientManager.lookupMessageMedia(chatId, messageId) { result ->
+                                if (continuation.isActive) continuation.resumeWith(Result.success(result))
                             }
                         }
-                    } ?: (null to "Pemeriksaan kandidat timeout")
-                    val lookups = batchResult.first
-                    if (lookups == null) {
-                        Log.w(TAG, "Kandidat Telegram sumber $chatId dipertahankan karena verifikasi batch gagal: ${batchResult.second}")
-                        continue
-                    }
-                    val unavailableIds = candidateBatch.filter { lookups[it]?.confirmedUnavailable == true }.toSet()
-                    val refreshedCandidates = candidateBatch.mapNotNull { lookups[it]?.media }
-                    if (refreshedCandidates.isNotEmpty()) {
-                        TelegramClientManager.cacheDiscoveredMedia(chatId, refreshedCandidates)
-                    }
-                    if (unavailableIds.isNotEmpty()) {
-                        if (!TelegramClientManager.removeUnavailableCandidates(context, chatId, unavailableIds)) {
-                            failures += "Katalog kandidat sumber '${playlist.name}' gagal menyimpan penghapusan terkonfirmasi"
-                        } else {
-                            candidateUnavailable += unavailableIds.size
+                    } ?: TelegramClientManager.MessageMediaLookup(failure = "Pemeriksaan kandidat timeout")
+                    when {
+                        lookup.confirmedUnavailable -> {
+                            if (!TelegramClientManager.removeUnavailableCandidate(context, chatId, messageId)) {
+                                failures += "Kandidat pesan $messageId gagal dihapus dari sumber '${playlist.name}'"
+                            } else {
+                                candidateUnavailable++
+                            }
                         }
+                        lookup.media != null -> TelegramClientManager.cacheDiscoveredMedia(chatId, listOf(lookup.media))
+                        else -> Log.w(TAG, "Kandidat pesan $messageId dipertahankan karena verifikasi gagal: ${lookup.failure}")
                     }
-                    candidateChecked += candidateBatch.size
+                    candidateChecked++
+                    lastCandidateCursor = messageId
+                    candidateState.edit().putLong(candidateCursorKey, lastCandidateCursor).apply()
                     mutableProgress.value = mutableProgress.value.copy(
                         activeSource = playlist.name,
-                        status = "Memeriksa katalog kandidat • $candidateChecked/${unselectedCandidates.size} • $candidateUnavailable tidak tersedia"
+                        status = "Memeriksa kandidat • $candidateChecked/${unselectedCandidates.size} • $candidateUnavailable tidak tersedia"
                     )
                 }
 
