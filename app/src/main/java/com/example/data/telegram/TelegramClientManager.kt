@@ -1279,6 +1279,9 @@ object TelegramClientManager {
             onFinished("Telegram belum terhubung.", knownNewestMessageId)
             return
         }
+        // Read the chat history itself instead of relying on SearchChatMessages' media
+        // filter. TDLib search can omit channel/group posts and video documents depending
+        // on their indexing/filter state. We still extract only supported media metadata.
         var cursorMessageId = 0L
         var newestMessageId = knownNewestMessageId
         var loadedMedia = 0L
@@ -1298,29 +1301,23 @@ object TelegramClientManager {
             }
             val cursor = cursorMessageId
             activeClient.send(
-                TdApi.SearchChatMessages(
-                    chatId, null, "", null, cursor, if (cursor == 0L) 0 else -1, 100,
-                    TdApi.SearchMessagesFilterPhotoAndVideo()
-                )
+                TdApi.GetChatHistory(chatId, cursor, 0, 100, false)
             ) { result ->
                 when (result) {
-                    is TdApi.FoundChatMessages, is TdApi.Messages -> {
-                        val returnedMessages = when (result) {
-                            is TdApi.FoundChatMessages -> result.messages.toList()
-                            is TdApi.Messages -> result.messages.toList()
-                            else -> emptyList()
-                        }
+                    is TdApi.Messages -> {
+                        val returnedMessages = result.messages.toList()
                         val messages = if (cursor == 0L) returnedMessages
                             else returnedMessages.filter { it.id < cursor }
                         if (messages.isEmpty()) {
                             finish()
                             return@send
                         }
+
                         val pageNewestId = messages.maxOfOrNull { it.id } ?: 0L
                         val pageOldestId = messages.minOfOrNull { it.id } ?: 0L
                         if (pageNewestId > newestMessageId) newestMessageId = pageNewestId
                         if (pageOldestId <= 0L || (cursor != 0L && pageOldestId >= cursor)) {
-                            finish("Cursor pencarian media Telegram tidak bergerak maju; checkpoint lama dipertahankan.")
+                            finish("Cursor riwayat Telegram tidak bergerak ke pesan yang lebih lama; checkpoint lama dipertahankan.")
                             return@send
                         }
 
@@ -1337,14 +1334,15 @@ object TelegramClientManager {
                                 cursorMessageId = pageOldestId
                                 when {
                                     reachedBoundary -> finish()
+                                    returnedMessages.size < 100 -> finish()
                                     else -> loadPage()
                                 }
                             }
                         }
                         onPage(media, pageOldestId, acknowledge)
                     }
-                    is TdApi.Error -> finish("Gagal mencari media Telegram setelah $loadedMedia media: ${result.message}")
-                    else -> finish("Telegram memberikan respons pencarian media yang tidak dikenal.")
+                    is TdApi.Error -> finish("Gagal membaca riwayat Telegram setelah $loadedMedia media: ${result.message}")
+                    else -> finish("Telegram memberikan respons riwayat chat yang tidak dikenal.")
                 }
             }
         }
