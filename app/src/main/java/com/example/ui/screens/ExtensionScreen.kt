@@ -96,6 +96,7 @@ import coil.request.ImageRequest
 import okhttp3.Headers
 import com.example.ui.MainViewModel
 import com.example.data.model.SourcePlaylist
+import com.example.data.security.TelegramPinStore
 import com.example.ui.components.PinDialog
 import com.example.ui.components.liquidGlass
 import com.example.ui.theme.AccentRed
@@ -107,6 +108,7 @@ fun SourceManagementScreen(
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
+    val context = LocalContext.current
     val mediaList by viewModel.mediaList.collectAsState()
     val plugins by viewModel.pluginManager.installedPlugins.collectAsState()
     val repos by viewModel.pluginManager.repositories.collectAsState()
@@ -234,7 +236,7 @@ fun SourceManagementScreen(
         PinDialog(
             title = "Keamanan Integrasi Telegram",
             subtitle = "Masukkan PIN untuk mengakses integrasi dan playlist Telegram",
-            expectedPin = settings.serverPin,
+            expectedPin = TelegramPinStore.getPin(context).orEmpty(),
             onSuccess = {
                 viewModel.unlockTelegramAccess()
                 showTelegramPinDialog = false
