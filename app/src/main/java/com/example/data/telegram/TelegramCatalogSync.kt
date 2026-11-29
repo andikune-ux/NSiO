@@ -181,9 +181,55 @@ object TelegramCatalogSync {
 
                 val existing = database.mediaDao().getPlaylistItems(playlist.id).associateBy { it.id }.toMutableMap()
 
-                // Repair selected/previously restored media directly by message ID. This avoids
-                // requiring the refresh cursor to revisit old history just to recover a title,
-                // stream file identity, or thumbnail that was evicted from local cache.
+                // Verify selected messages by stable Telegram message ID. Only TDLib's
+                // authoritative 404 (or a message that still exists but no longer contains
+                // photo/video media) marks an entry unavailable. Network/auth/rate-limit
+                // errors preserve the existing playlist row and playback state.
+                val verifiedMedia = mutableMapOf<String, TelegramClientManager.TelegramMedia>()
+                var verifiedCount = 0
+                var unavailableCount = 0
+                for ((mediaId, savedItem) in existing.toMap()) {
+                    val messageId = mediaId.substringAfterLast(':').toLongOrNull() ?: continue
+                    val lookup = withTimeoutOrNull(8_000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.MessageMediaLookup> { continuation ->
+                            TelegramClientManager.lookupMessageMedia(chatId, messageId) { result ->
+                                if (continuation.isActive) continuation.resumeWith(Result.success(result))
+                            }
+                        }
+                    } ?: TelegramClientManager.MessageMediaLookup(failure = "Pemeriksaan pesan timeout")
+                    when {
+                        lookup.confirmedUnavailable -> {
+                            val unavailable = savedItem.copy(availabilityStatus = "UNAVAILABLE")
+                            if (unavailable != savedItem) {
+                                database.mediaDao().updateMedia(unavailable)
+                                existing[mediaId] = unavailable
+                            }
+                            if (!TelegramClientManager.removeUnavailableCandidate(context, chatId, messageId)) {
+                                failures += "Kandidat pesan $messageId gagal dibersihkan dari sumber '${playlist.name}'"
+                            }
+                            unavailableCount++
+                        }
+                        lookup.media != null -> {
+                            verifiedMedia[mediaId] = lookup.media
+                            if (savedItem.availabilityStatus != "AVAILABLE") {
+                                val available = savedItem.copy(availabilityStatus = "AVAILABLE")
+                                database.mediaDao().updateMedia(available)
+                                existing[mediaId] = available
+                            }
+                            verifiedCount++
+                        }
+                        else -> {
+                            Log.w(TAG, "Status media $messageId tidak berubah karena verifikasi gagal: ${lookup.failure}")
+                        }
+                    }
+                    mutableProgress.value = mutableProgress.value.copy(
+                        activeSource = playlist.name,
+                        status = "Memverifikasi media tersimpan • $verifiedCount tersedia • $unavailableCount tidak tersedia"
+                    )
+                }
+
+                // Repair metadata only from messages verified as present. Do not replace a
+                // valid user title; recover missing title, stream identity and thumbnail.
                 for ((mediaId, savedItem) in existing.toMap()) {
                     val thumbnailUri = runCatching { Uri.parse(savedItem.thumbnailUrl) }.getOrNull()
                     val thumbnailMissing = savedItem.thumbnailUrl.isBlank() ||
@@ -194,13 +240,10 @@ object TelegramCatalogSync {
                         savedItem.title.equals("Foto Telegram", true)
                     val streamReferenceMissing = !savedItem.url.startsWith("telegram://media/", true)
                     if (!thumbnailMissing && !genericTitle && !streamReferenceMissing) continue
+                    if (savedItem.availabilityStatus == "UNAVAILABLE") continue
 
                     val messageId = mediaId.substringAfterLast(':').toLongOrNull() ?: continue
-                    val recovered = kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.TelegramMedia?> { continuation ->
-                        TelegramClientManager.refreshMediaMessage(chatId, messageId) { media ->
-                            if (continuation.isActive) continuation.resumeWith(Result.success(media))
-                        }
-                    } ?: continue
+                    val recovered = verifiedMedia[mediaId] ?: continue
                     val recoveredThumbnail = if (thumbnailMissing && recovered.thumbnailFileId > 0) {
                         downloadTelegramThumbnail(context, mediaId, recovered.thumbnailFileId).orEmpty()
                     } else savedItem.thumbnailUrl
