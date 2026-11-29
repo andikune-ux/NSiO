@@ -97,6 +97,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             state.message.startsWith("Daftar grup dan channel") ||
             state.message.startsWith("Gagal memuat seluruh dialog") ||
             state.message.startsWith("Respons tidak dikenal saat memuat dialog") ||
+            state.message.startsWith("Mengakhiri sesi Telegram") ||
             state.message.startsWith("Mengirim permintaan penutupan") ||
             state.message.startsWith("Permintaan diterima TDLib") ||
             state.message.startsWith("Mengulangi permintaan penutupan") ||
@@ -188,7 +189,12 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                         else { TelegramPinStore.clear(context); pinEnabled = false; viewModel.unlockTelegramAccess() }
                     })
                 }
-                if (resetInProgress) { CircularProgressIndicator() } else {
+                if (resetInProgress) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(state.message.takeIf { it.isNotBlank() && it != "Telegram belum dihubungkan." } ?: "Menyiapkan penyimpanan Telegram baru…", fontSize = 11.sp)
+                    }
+                } else {
                     AnimatedContent(targetState = loginStep, transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut()) }, label = "telegram_login_steps") { step ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             when (step) {
