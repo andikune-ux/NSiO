@@ -2943,20 +2943,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val playlists = sourcePlaylistDao.getForProfile(profileId)
                     .filter { it.sourceType.startsWith("TELEGRAM", true) }
-                val playlist = playlists.firstOrNull { it.id == item.playlistId }
-                    ?: identity?.let { message ->
-                        playlists.firstOrNull {
-                            it.url.trim().removePrefix("telegram://chat/").substringBefore('/').toLongOrNull() == message.chatId
-                        }
-                    }
-                    ?: run {
-                        val sourceChatId = item.sourceUrl.trim().removePrefix("telegram://chat/").substringBefore('/').toLongOrNull()
-                        sourceChatId?.let { chatId ->
-                            playlists.firstOrNull {
-                                it.url.trim().removePrefix("telegram://chat/").substringBefore('/').toLongOrNull() == chatId
-                            }
-                        }
-                    }
+                fun SourcePlaylist.chatIdOrNull(): Long? =
+                    url.trim().removePrefix("telegram://chat/").substringBefore('/').substringBefore('?').toLongOrNull()
+                val playlistById = playlists.singleOrNull { it.id == item.playlistId }
+                val identityMatches = identity?.let { message ->
+                    playlists.filter { it.chatIdOrNull() == message.chatId }
+                }.orEmpty()
+                val sourceChatId = item.sourceUrl.trim()
+                    .removePrefix("telegram://chat/").substringBefore('/').substringBefore('?').toLongOrNull()
+                val sourceMatches = sourceChatId?.let { chatId ->
+                    playlists.filter { it.chatIdOrNull() == chatId }
+                }.orEmpty()
+                // Never pick the first of multiple playlists that point to the same chat.
+                val playlist = playlistById
+                    ?: identityMatches.singleOrNull()
+                    ?: sourceMatches.singleOrNull()
                 if (playlist == null) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                         showStatus("Playlist asal video tidak ditemukan. Data lokal dipertahankan.")
@@ -2966,7 +2967,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     showStatus("Menyinkronkan sumber Telegram ${playlist.name}…")
                 }
+                // A zero count is valid when no new media exists, so verify the
+                // sync lifecycle and completion state instead of interpreting the count.
                 TelegramCatalogSync.run(getApplication<Application>(), database, profileId, playlist.id)
+                val syncState = TelegramClientManager.state.value
+                val syncProgress = TelegramCatalogSync.progress.value
+                if (syncState.stage != TelegramClientManager.AuthStage.READY ||
+                    syncProgress.running ||
+                    syncProgress.totalSources != 1 ||
+                    syncProgress.completedSources != syncProgress.totalSources ||
+                    !syncProgress.status.startsWith("Refresh selesai")
+                ) {
+                    val reason = when {
+                        syncState.stage != TelegramClientManager.AuthStage.READY ->
+                            "Sesi Telegram belum siap (${syncState.stage})."
+                        syncProgress.totalSources == 0 ->
+                            "Playlist tidak ikut diproses oleh sinkronisasi."
+                        else -> syncProgress.status.ifBlank { "Status sinkronisasi belum dapat dipastikan." }
+                    }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        showStatus("$reason Pemutaran tidak diulang menggunakan data lama.")
+                    }
+                    return@launch
+                }
                 val rows = mediaDao.getMediaListForProfile(profileId)
                     .filter { it.playlistId == playlist.id && it.sourceType.startsWith("TELEGRAM", true) }
                 val exact = rows.firstOrNull { it.id == item.id }
