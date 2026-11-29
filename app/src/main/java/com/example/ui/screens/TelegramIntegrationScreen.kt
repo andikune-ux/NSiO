@@ -635,7 +635,6 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                             loginStep = 0
                             apiId = ""; apiHash = ""; phone = ""; code = ""; password = ""
                             credentialsSaved = false
-                            pinEnabled = TelegramPinStore.isEnabled(context)
                             resetReady = true
                             viewModel.unlockTelegramAccess()
                             feedback = null
