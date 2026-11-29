@@ -43,14 +43,15 @@ object TelegramAccountReset {
                 }
                 return resumed
             }
-            if (marker.getBoolean(RESET_KEY, false)) return true
-            val succeeded = resetAccountInternal(app, logoutRemote = false)
-            if (succeeded) {
+            // Opening the integration screen is not consent to reset an account.
+            // Preserve any existing TDLib session, credentials, PIN, catalog and playlists.
+            // Only a previously confirmed explicit logout may resume destructive cleanup.
+            if (!marker.getBoolean(RESET_KEY, false)) {
                 check(marker.edit().putBoolean(RESET_KEY, true).commit()) {
-                    "Penanda reset akun Telegram gagal disimpan."
+                    "Penanda migrasi aman Telegram gagal disimpan."
                 }
             }
-            return succeeded
+            return true
         } finally {
             migrationMutex.unlock()
         }
