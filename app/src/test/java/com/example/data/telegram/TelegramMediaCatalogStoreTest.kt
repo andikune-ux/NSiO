@@ -1,6 +1,7 @@
 package com.example.data.telegram
 
 import org.junit.Assert.assertEquals
+import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,7 +14,7 @@ class TelegramMediaCatalogStoreTest {
     @Test
     fun persistsMoreThanFiveHundredMediaEntriesWithoutTruncation() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
-        context.deleteDatabase("telegram_media_catalog.db")
+        File(context.filesDir, "telegram").deleteRecursively()
         val entries = (1L..750L).map { messageId ->
             TelegramClientManager.TelegramMedia(
                 chatId = -100123L,
