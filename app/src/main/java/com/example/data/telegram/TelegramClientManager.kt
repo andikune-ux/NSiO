@@ -1074,7 +1074,12 @@ object TelegramClientManager {
 
     fun clearCachedMediaCandidates(context: Context, chatId: Long): Boolean {
         val cleared = context.applicationContext.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-            .edit().remove("candidates_$chatId").commit()
+            .edit()
+            .remove("candidates_$chatId")
+            .remove("candidate_verify_cursor_$chatId")
+            .remove("selected_verify_cursor_$chatId")
+            .remove("last_seen_message_$chatId")
+            .commit()
         if (mutableState.value.mediaChatId == chatId) {
             mediaHistoryRequestToken++
             mediaHistoryLoading = false
