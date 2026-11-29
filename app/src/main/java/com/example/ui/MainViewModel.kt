@@ -1665,7 +1665,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     val item = array.optJSONObject(index) ?: continue
                                     val target = if (sourceId == id) removedFileIds else retainedFileIds
                                     target.add(item.optInt("fileId", 0))
-                                    target.add(item.optInt("thumbnailFileId", 0))
                                 }
                             }
                         }
