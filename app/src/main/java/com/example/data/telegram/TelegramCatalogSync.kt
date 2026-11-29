@@ -184,14 +184,19 @@ object TelegramCatalogSync {
                     }
                 }
 
+                val existing = database.mediaDao().getPlaylistItems(playlist.id).associateBy { it.id }.toMutableMap()
                 val pages = Channel<Triple<List<TelegramClientManager.TelegramMedia>, Long, () -> Unit>>(capacity = 1)
                 val scanFinished = CompletableDeferred<Pair<String?, Long>>()
                 val mediaState = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                 val checkpointKey = "last_seen_message_$chatId"
                 val previousCheckpoint = mediaState.getLong(checkpointKey, 0L)
+                // A checkpoint can survive an interrupted/legacy import while the playlist
+                // itself is still empty. Backfill accessible history instead of skipping it.
+                val initialBackfill = existing.isEmpty()
+                val scanCheckpoint = if (initialBackfill) 0L else previousCheckpoint
                 TelegramClientManager.loadNewChatMedia(
                     chatId,
-                    previousCheckpoint,
+                    scanCheckpoint,
                     { page, oldestMessageId, acknowledge ->
                         if (pages.trySend(Triple(page, oldestMessageId, acknowledge)).isFailure) acknowledge()
                     },
@@ -201,7 +206,6 @@ object TelegramCatalogSync {
                     }
                 )
 
-                val existing = database.mediaDao().getPlaylistItems(playlist.id).associateBy { it.id }.toMutableMap()
                 var unnamedMediaSequence = existing.values.count {
                     it.caption.isBlank() && it.title.startsWith(playlist.name, ignoreCase = true)
                 } + 1
