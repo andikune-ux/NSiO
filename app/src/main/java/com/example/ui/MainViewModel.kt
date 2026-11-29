@@ -2969,6 +2969,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+
+                // Also handle a Play tap that promotes this request after metadata
+                // resolution has already passed the first playback decision point.
+                if (request.resumePlayback.get() &&
+                    _currentlyPlaying.value?.id == item.id &&
+                    telegramPlaybackUrl(updated.url, updated.extraInfo) != null
+                ) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        if (_currentlyPlaying.value?.id == item.id &&
+                            _playbackPreparationMessage.value != null
+                        ) {
+                            _playbackPreparationMessage.value = null
+                            _telegramPlaybackPreparationFailed.value = false
+                            playMedia(updated, skipTelegramMetadataRefresh = true)
+                        }
+                    }
+                }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
