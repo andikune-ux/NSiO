@@ -958,10 +958,10 @@ object TelegramClientManager {
         }
         preferences.edit().putString(key, array.toString()).apply()
         if (mutableState.value.mediaChatId == chatId) {
+            val merged = mutableState.value.media.associateBy { it.messageId }.toMutableMap()
+            mediaItems.forEach { merged[it.messageId] = it }
             mutableState.value = mutableState.value.copy(
-                media = (mutableState.value.media + mediaItems)
-                    .distinctBy { it.messageId }
-                    .sortedByDescending { it.createdAt }
+                media = merged.values.sortedByDescending { it.createdAt }
             )
         }
     }
@@ -1070,10 +1070,11 @@ object TelegramClientManager {
                         val newMedia = messages.mapNotNull { extractMedia(chatId, it) }
                         if (newMedia.isNotEmpty()) {
                             cacheDiscoveredMedia(chatId, newMedia)
-                            val merged = (mutableState.value.media + newMedia)
-                                .distinctBy { it.messageId }
-                                .sortedByDescending { it.createdAt }
-                            mutableState.value = mutableState.value.copy(media = merged)
+                            val merged = mutableState.value.media.associateBy { it.messageId }.toMutableMap()
+                            newMedia.forEach { merged[it.messageId] = it }
+                            mutableState.value = mutableState.value.copy(
+                                media = merged.values.sortedByDescending { it.createdAt }
+                            )
                         }
                         if (mediaHistoryExhausted) {
                             finish("Seluruh media yang dapat diakses sudah diperiksa.")
