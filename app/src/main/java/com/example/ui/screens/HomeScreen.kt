@@ -1332,7 +1332,7 @@ fun HomeScreen(
                                     .sortedWith(String.CASE_INSENSITIVE_ORDER)
                                     .map { "CATEGORY:$it" to it }
                                 val playlistFilters = sourcePlaylists
-                                    .filterNot { it.sourceType.equals("SERVER", ignoreCase = true) }
+                                    .filterNot { it.sourceType.equals("SERVER", ignoreCase = true) || it.sourceType.startsWith("TELEGRAM", true) }
                                     .map { playlist ->
                                     "PLAYLIST:${playlist.id}" to "Playlist: ${playlist.name}"
                                 }
