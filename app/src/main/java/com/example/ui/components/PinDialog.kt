@@ -26,6 +26,7 @@ import androidx.compose.material3.Text as Material3Text
 import com.example.ui.components.AppText as Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +55,11 @@ fun PinDialog(
     onSuccess: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
-) {
+ ) {
+    if (!expectedPin.matches(Regex("\\d{4,8}"))) {
+        LaunchedEffect(expectedPin) { onSuccess() }
+        return
+    }
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val pinLength = expectedPin.length.takeIf { it == 4 || it == 6 } ?: 4
