@@ -355,7 +355,9 @@ fun HomeScreen(
                 item.title.contains(searchQuery, ignoreCase = true) ||
                 item.category.contains(searchQuery, ignoreCase = true)
         val matchesExpandedSource = expandedSourceType == null || item.sourceType.equals(expandedSourceType, ignoreCase = true)
-        val matchesVideoCategories = selectedVideoFilters.isEmpty() || selectedVideoFilters.any { category -> matchesVideoCategory(category, "${item.type} ${item.category} ${item.title}") }
+        val matchesVideoCategories = item.sourceType.startsWith("TELEGRAM", true) ||
+            selectedVideoFilters.isEmpty() ||
+            selectedVideoFilters.any { category -> matchesVideoCategory(category, "${item.type} ${item.category} ${item.title}") }
         val isDriveMedia = MediaSourceClassifier.isDriveMedia(item, drivePlaylistIds)
         val matchesFilter = when (selectedFilter) {
             "ALL_SOURCES" -> isDriveMedia || item.sourceType == "CLOUDSTREAM" || item.sourceType.startsWith("TELEGRAM", true)
@@ -385,8 +387,7 @@ fun HomeScreen(
                 item.sourceType == "CLOUDSTREAM" && item.repositoryId == selectedFilter.removePrefix("CLOUDSTREAM_REPO:")
             } else true
         }
-        val matchesTelegramHomeMedia = true // Telegram playlists may contain both photos and videos.
-        matchesServerAccess && matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories && matchesTelegramHomeMedia
+        matchesServerAccess && matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories
     }
 
     val filteredList = when (selectedSort) {
