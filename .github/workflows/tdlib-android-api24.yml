@@ -1,6 +1,10 @@
 name: NSiO TDLib Android API 24 — Permanent pinned runtime
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/tdlib-android-api24.yml
 permissions:
   contents: read
 
@@ -10,20 +14,37 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Download pinned TDLib release asset
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download permanent pinned TDLib release asset
+        shell: bash
         run: |
           set -euo pipefail
           TAG="tdlib-1.8.70-api24"
           ARCHIVE="NSiO-TDLib-1.8.70-Android-API24.tar.gz"
-          gh release view "$TAG" >/dev/null
-          gh release download "$TAG" --pattern "$ARCHIVE" --pattern "$ARCHIVE.sha256" --dir "$RUNNER_TEMP"
+          EXPECTED_SHA256="66877fe3634faecb2c9a341f4b8b13eabad23b24c861dae86e456882541d6bee"
+          BASE="https://github.com/andikune-ux/NSiO/releases/download/$TAG"
+          for attempt in $(seq 1 5); do
+            if curl --fail --location --silent --show-error "$BASE/$ARCHIVE" --output "$RUNNER_TEMP/$ARCHIVE" &&
+               curl --fail --location --silent --show-error "$BASE/$ARCHIVE.sha256" --output "$RUNNER_TEMP/$ARCHIVE.sha256"; then
+              break
+            fi
+            rm -f "$RUNNER_TEMP/$ARCHIVE" "$RUNNER_TEMP/$ARCHIVE.sha256"
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::Permanent TDLib release asset could not be downloaded after 5 attempts."
+              exit 1
+            fi
+            sleep 5
+          done
           cd "$RUNNER_TEMP"
+          ACTUAL_SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
+            echo "::error::TDLib archive digest mismatch. Expected $EXPECTED_SHA256, got $ACTUAL_SHA256."
+            exit 1
+          fi
           sha256sum -c "$ARCHIVE.sha256"
           mkdir -p tdlib-api24
           tar -xzf "$ARCHIVE" -C tdlib-api24
       - name: Validate pinned Java and JNI payload
+        shell: bash
         run: |
           set -euo pipefail
           ROOT="$RUNNER_TEMP/tdlib-api24"
@@ -32,4 +53,4 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do
             test -s "$ROOT/jniLibs/$abi/libtdjni.so"
           done
-          echo "Permanent TDLib 1.8.70 API 24 runtime is present and checksum-valid."
+          echo "Permanent TDLib 1.8.70 API 24 runtime is present, independently SHA-256 pinned, and checksum-valid."
