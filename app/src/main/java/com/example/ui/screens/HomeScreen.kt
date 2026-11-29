@@ -392,6 +392,37 @@ fun HomeScreen(
     }
     }
 
+    val sourceGroups = remember(filteredList) {
+        filteredList.groupBy { it.sourceType.uppercase() }
+            .toSortedMap(compareBy<String> {
+                when (it) {
+                    "LINK" -> 0
+                    "DRIVE" -> 1
+                    "STREAM" -> 2
+                    "REPO" -> 3
+                    "CLOUDSTREAM" -> 4
+                    "FILE" -> 5
+                    else -> 6
+                }
+            }.thenBy { it })
+    }
+    val cloudStreamSectionGroups = remember(sourceGroups, orderedCloudStreamPluginFilters) {
+        val pluginOrder = orderedCloudStreamPluginFilters.mapIndexed { index, pair -> pair.first to index }.toMap()
+        sourceGroups["CLOUDSTREAM"].orEmpty()
+            .flatMap { mediaItem ->
+                mediaItem.category.split(" • ")
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .map { sectionName -> sectionName to mediaItem }
+            }
+            .groupBy { (sectionName, mediaItem) -> mediaItem.pluginId to sectionName }
+            .toSortedMap(
+                compareBy<Pair<String, String>> { pluginOrder[it.first] ?: Int.MAX_VALUE }
+                    .thenBy { it.second.lowercase() }
+            )
+            .mapValues { (_, memberships) -> memberships.map { it.second }.distinctBy { it.id } }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -764,19 +795,6 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        val sourceGroups = filteredList
-                            .groupBy { it.sourceType.uppercase() }
-                            .toSortedMap(compareBy<String> {
-                                when (it) {
-                                    "LINK" -> 0
-                                    "DRIVE" -> 1
-                                    "STREAM" -> 2
-                                    "REPO" -> 3
-                                    "CLOUDSTREAM" -> 4
-                                    "FILE" -> 5
-                                    else -> 6
-                                }
-                            }.thenBy { it })
                         sourceGroups.forEach { (sourceType, sourceItems) ->
                             item(
                                 key = "source_header_$sourceType",
@@ -842,27 +860,13 @@ fun HomeScreen(
                                 }
                             }
                             if (sourceType == "CLOUDSTREAM") {
-                                val pluginOrder = orderedCloudStreamPluginFilters.mapIndexed { index, pair ->
-                                    pair.first to index
-                                }.toMap()
                                 val pluginNames = orderedCloudStreamPluginFilters.associate { it.first to it.second }
-                                val sectionGroups = sourceItems
-                                    .flatMap { mediaItem ->
-                                        mediaItem.category.split(" • ")
-                                            .map { it.trim() }
-                                            .filter { it.isNotBlank() }
-                                            .map { sectionName -> sectionName to mediaItem }
-                                    }
-                                    .groupBy { (sectionName, mediaItem) -> mediaItem.pluginId to sectionName }
-                                    .toSortedMap(
-                                        compareBy<Pair<String, String>> { pluginOrder[it.first] ?: Int.MAX_VALUE }
-                                            .thenBy { it.second.lowercase() }
-                                    )
+                                val sectionGroups = cloudStreamSectionGroups
 
                                 sectionGroups.forEach { (sectionKey, memberships) ->
                                     val pluginId = sectionKey.first
                                     val sectionName = sectionKey.second
-                                    val sectionItems = memberships.map { it.second }.distinctBy { it.id }
+                                    val sectionItems = memberships
                                     val sectionCatalogKey = "cloudstream:${pluginId}:${sectionName}"
                                     val isSectionExpanded = expandedSourceType == sourceType || expandedCatalogKey == sectionCatalogKey
                                     val pluginName = pluginNames[pluginId] ?: sectionItems.firstOrNull()?.extraInfo.orEmpty()
