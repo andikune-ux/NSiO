@@ -549,10 +549,10 @@ class CS3IPlayer(
                         if (isTelegramPlayback) {
                             val chainReport = causes.mapIndexed { index, item ->
                                 "#$index ${item.javaClass.name}: ${item.message.orEmpty()}"
-                            }.joinToString("\\n")
+                            }.joinToString("\n")
                             TelegramPlaybackDiagnostics.record(
                                 "Kegagalan pemutaran",
-                                "Sumber: Telegram\\nJudul: ${lastTitle.take(160)}\\nPosisi: ${exoPlayer?.currentPosition ?: lastPositionMs} ms\\nKode Media3: ${error.errorCodeName} (${error.errorCode})\\nRantai penyebab:\\n$chainReport"
+                                "Sumber: Telegram\nJudul: ${lastTitle.take(160)}\nPosisi: ${exoPlayer?.currentPosition ?: lastPositionMs} ms\nKode Media3: ${error.errorCodeName} (${error.errorCode})\nRantai penyebab:\n$chainReport"
                             )
                         }
                         val errorDesc = when {
