@@ -337,7 +337,11 @@ fun HomeScreen(
         }
     }
 
-    val filteredItems = mediaList.filter { item ->
+    val filteredItems = remember(
+        mediaList, isTelegramUnlocked, searchQuery, expandedSourceType,
+        selectedVideoFilters, selectedFilter, drivePlaylistIds
+    ) {
+        mediaList.filter { item ->
         val matchesTelegramAccess = !item.sourceType.startsWith("TELEGRAM", true) || isTelegramUnlocked
         val matchesSearch = searchQuery.isEmpty() ||
                 item.title.contains(searchQuery, ignoreCase = true) ||
@@ -377,12 +381,14 @@ fun HomeScreen(
         matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories && item.sourceType != "SERVER"
     }
 
-    val filteredList = when (selectedSort) {
+    val filteredList = remember(filteredItems, selectedSort) {
+        when (selectedSort) {
         "TITLE" -> filteredItems.sortedBy { it.title.trim().lowercase() }
 "CONTINUE" -> WatchHistoryPolicy.continueWatching(filteredItems)
         "HISTORY" -> WatchHistoryPolicy.recentlyWatched(filteredItems)
         "FAVORITES" -> filteredItems.filter { it.isFavorite }.sortedByDescending { it.createdAt }
         else -> filteredItems.sortedByDescending { it.createdAt }
+    }
     }
 
     BoxWithConstraints(
