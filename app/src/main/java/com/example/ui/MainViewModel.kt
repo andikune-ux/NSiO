@@ -82,9 +82,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloads = downloadManager.downloads
     val player = PlayerRuntime.get(application)
     private var cloudStreamVerifierJob: Job? = null
-    private val telegramMetadataRecoveryInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    // Visible Telegram cards may request metadata while scrolling; cap TDLib work to avoid bursts.
-    private val telegramMetadataRecoverySlots = Semaphore(3)
+    private class TelegramMetadataRecoveryRequest(resumePlayback: Boolean) {
+        val resumePlayback = java.util.concurrent.atomic.AtomicBoolean(resumePlayback)
+    }
+    private val telegramMetadataRecoveryInFlight =
+        java.util.concurrent.ConcurrentHashMap<String, TelegramMetadataRecoveryRequest>()
+    // Keep poster lookups away from the playback lane so scrolling cannot starve a video tap.
+    private val telegramMetadataBackgroundSlots = Semaphore(2)
+    private val telegramPlaybackMetadataSlots = Semaphore(1)
 
     init {
         // Reset the previous account store before any TDLib client can reopen it.
@@ -250,8 +255,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _telegramPlaybackPreparationFailed = MutableStateFlow(false)
     val telegramPlaybackPreparationFailed: StateFlow<Boolean> = _telegramPlaybackPreparationFailed.asStateFlow()
 
-    private fun failTelegramPlaybackPreparation(message: String) {
+    private fun failTelegramPlaybackPreparation(itemId: String, message: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            // A late callback from video A must never replace the state of video B.
+            if (_currentlyPlaying.value?.id != itemId) return@launch
             _playbackPreparationMessage.value = null
             _telegramPlaybackPreparationFailed.value = true
             showStatus(message)
@@ -2812,10 +2819,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * No chat-history scan or video download is performed here.
      */
     fun ensureTelegramMediaMetadata(item: MediaItem, resumePlayback: Boolean = false) {
-        if (!item.sourceType.startsWith("TELEGRAM", true) || !telegramMetadataRecoveryInFlight.add(item.id)) return
-        // extraInfo can be absent on older or partially restored rows. The stable
-        // Telegram media ID and playlist source URL retain enough information to
-        // recover the exact message without scanning the whole chat.
+        if (!item.sourceType.startsWith("TELEGRAM", true)) return
+
+        val request = TelegramMetadataRecoveryRequest(resumePlayback)
+        val existing = telegramMetadataRecoveryInFlight.putIfAbsent(item.id, request)
+        if (existing != null) {
+            // Join the in-flight exact-message lookup. Promote it to playback work
+            // rather than dropping the user's Play request behind a card refresh.
+            if (resumePlayback) existing.resumePlayback.set(true)
+            return
+        }
+
         val identity = com.example.data.telegram.resolveTelegramMessageIdentity(
             itemId = item.id,
             extraInfo = item.extraInfo,
@@ -2825,31 +2839,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val chatId = identity?.chatId
         val messageId = identity?.messageId
         if (chatId == null || messageId == null) {
-            telegramMetadataRecoveryInFlight.remove(item.id)
-            if (resumePlayback) failTelegramPlaybackPreparation("Identitas pesan Telegram tidak tersedia. Gunakan Coba Lagi untuk memulihkan sumber asal.")
-            return
-        }
-        // Skip excess visible-card requests instead of building an unbounded TDLib queue.
-        if (!telegramMetadataRecoverySlots.tryAcquire()) {
-            telegramMetadataRecoveryInFlight.remove(item.id)
-            if (resumePlayback) failTelegramPlaybackPreparation("Antrean pemulihan metadata Telegram sedang penuh. Coba lagi sebentar.")
+            telegramMetadataRecoveryInFlight.remove(item.id, request)
+            if (request.resumePlayback.get()) {
+                failTelegramPlaybackPreparation(item.id, "Identitas pesan Telegram tidak tersedia. Gunakan Coba Lagi untuk memulihkan sumber asal.")
+            }
             return
         }
 
+        val slots = if (resumePlayback) telegramPlaybackMetadataSlots else telegramMetadataBackgroundSlots
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            var slotAcquired = false
             try {
-                val media = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                if (resumePlayback) {
+                    // Playback requests wait in their own lane; thumbnail/card traffic
+                    // cannot consume these permits.
+                    slots.acquire()
+                    slotAcquired = true
+                } else {
+                    // Background catalogue enrichment remains bounded and non-blocking.
+                    slotAcquired = slots.tryAcquire()
+                    if (!slotAcquired) return@launch
+                }
+
+                // TDLib can be slow on large channels or weak connections. 45 seconds
+                // avoids treating a normal delayed response as an immediate hard failure.
+                val media = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                     kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.TelegramMedia?> { continuation ->
                         TelegramClientManager.refreshMediaMessage(chatId, messageId) { refreshed ->
                             if (continuation.isActive) continuation.resume(refreshed)
                         }
                     }
                 } ?: run {
-                    if (resumePlayback) failTelegramPlaybackPreparation("Telegram tidak mengembalikan metadata pesan. Periksa koneksi, lalu tekan Coba Lagi.")
+                    if (request.resumePlayback.get()) {
+                        failTelegramPlaybackPreparation(
+                            item.id,
+                            "Telegram belum mengembalikan metadata setelah 45 detik. Sesi dan data lokal tetap dipertahankan; periksa koneksi lalu coba lagi."
+                        )
+                    }
                     return@launch
                 }
                 if (media.fileId <= 0) {
-                    if (resumePlayback) failTelegramPlaybackPreparation("Identitas file Telegram tidak valid. Tekan Coba Lagi untuk mengulang pemulihan.")
+                    if (request.resumePlayback.get()) {
+                        failTelegramPlaybackPreparation(item.id, "Identitas file Telegram tidak valid. Tekan Coba Lagi untuk mengulang pemulihan.")
+                    }
                     return@launch
                 }
 
@@ -2884,16 +2916,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val thumbnailId = fields["thumbnailFileId"]?.toIntOrNull()
                     ?.takeIf { it > 0 } ?: media.thumbnailFileId
                 val refreshedExtension = resolveTelegramPlaybackFormat(media.mimeType).extension
-                val refreshedStreamUrl = "telegram://media/\${media.chatId}/\${media.messageId}/\${media.fileId}.$refreshedExtension"
-                val extra = "chatId=\${media.chatId}&messageId=\${media.messageId}&fileId=\${media.fileId}&mimeType=\${media.mimeType}&thumbnailFileId=$thumbnailId"
+                val refreshedStreamUrl = "telegram://media/${media.chatId}/${media.messageId}/${media.fileId}.$refreshedExtension"
+                val extra = "chatId=${media.chatId}&messageId=${media.messageId}&fileId=${media.fileId}&mimeType=${media.mimeType}&thumbnailFileId=$thumbnailId"
                 if (extra != updated.extraInfo || updated.url != refreshedStreamUrl) {
                     updated = updated.copy(url = refreshedStreamUrl, extraInfo = extra)
                 }
 
-                // Persist the refreshed stream identity and start playback before any
-                // optional thumbnail fetch. A slow thumbnail must never hold the player spinner.
+                // Persist the exact message identity and start playback before any
+                // optional thumbnail fetch. A late metadata result is UI-silent if
+                // the user has already switched to another item.
                 if (updated != current) runCatching { mediaDao.updateMedia(updated) }
-                if (resumePlayback) {
+                if (request.resumePlayback.get()) {
                     viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
                         if (_currentlyPlaying.value?.id == item.id) {
                             if (telegramPlaybackUrl(updated.url, updated.extraInfo) != null) {
@@ -2901,12 +2934,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 _telegramPlaybackPreparationFailed.value = false
                                 playMedia(updated, skipTelegramMetadataRefresh = true)
                             } else {
-                                failTelegramPlaybackPreparation("Metadata Telegram sudah diperiksa, tetapi alamat streaming belum lengkap. Tekan Coba Lagi untuk memulihkan sumber.")
+                                failTelegramPlaybackPreparation(
+                                    item.id,
+                                    "Metadata Telegram sudah diperiksa, tetapi alamat streaming belum lengkap. Tekan Coba Lagi untuk memulihkan sumber."
+                                )
                             }
                         }
                     }
                 }
-                if (thumbnailMissing && thumbnailId > 0 && !resumePlayback) {
+                if (thumbnailMissing && thumbnailId > 0 && !request.resumePlayback.get()) {
                     val downloaded = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
                         kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
                             TelegramClientManager.downloadThumbnail(thumbnailId) { path ->
@@ -2931,14 +2967,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw error
             } catch (error: Exception) {
                 android.util.Log.w("NSiO.TelegramMetadata", "Metadata recovery failed for ${item.id}", error)
-                if (resumePlayback) failTelegramPlaybackPreparation("Pemulihan metadata Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}. Tekan Coba Lagi.")
+                if (request.resumePlayback.get()) {
+                    failTelegramPlaybackPreparation(
+                        item.id,
+                        "Pemulihan metadata Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}. Tekan Coba Lagi."
+                    )
+                }
             } finally {
-                telegramMetadataRecoverySlots.release()
-                telegramMetadataRecoveryInFlight.remove(item.id)
+                if (slotAcquired) slots.release()
+                telegramMetadataRecoveryInFlight.remove(item.id, request)
             }
         }
     }
-
 
     /**
      * Refresh only the Telegram playlist that owns the failed item, then retry playback.
@@ -2991,7 +3031,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: identityMatches.singleOrNull()
                     ?: sourceMatches.singleOrNull()
                 if (playlist == null) {
-                    failTelegramPlaybackPreparation("Playlist asal video tidak ditemukan. Data lokal tetap dipertahankan.")
+                    failTelegramPlaybackPreparation(item.id, "Playlist asal video tidak ditemukan. Data lokal tetap dipertahankan.")
                     return@launch
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -3015,7 +3055,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             "Playlist tidak ikut diproses oleh sinkronisasi."
                         else -> syncProgress.status.ifBlank { "Status sinkronisasi belum dapat dipastikan." }
                     }
-                    failTelegramPlaybackPreparation("$reason Pemutaran tidak diulang menggunakan data lama.")
+                    failTelegramPlaybackPreparation(item.id, "$reason Pemutaran tidak diulang menggunakan data lama.")
                     return@launch
                 }
                 val rows = mediaDao.getMediaListForProfile(profileId)
@@ -3038,14 +3078,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         playMedia(recovered, skipTelegramMetadataRefresh = true)
                         showStatus("Identitas video berhasil dipulihkan. Melanjutkan pemutaran.")
                     } else {
-                        failTelegramPlaybackPreparation("Sinkronisasi selesai, tetapi pesan asal video belum dapat dipastikan. Video lain dengan judul serupa tidak akan dipilih otomatis.")
+                        failTelegramPlaybackPreparation(item.id, "Sinkronisasi selesai, tetapi pesan asal video belum dapat dipastikan. Video lain dengan judul serupa tidak akan dipilih otomatis.")
                     }
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w("NSiO.TelegramPlayback", "Refresh source before playback failed for ${item.id}", error)
-                failTelegramPlaybackPreparation("Sinkronisasi Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}. Data lama tetap dipertahankan.")
+                failTelegramPlaybackPreparation(item.id, "Sinkronisasi Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}. Data lama tetap dipertahankan.")
             }
         }
     }

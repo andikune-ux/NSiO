@@ -77,4 +77,48 @@ class TelegramPlaybackFormatTest {
     fun incompleteTelegramMetadataNeverFallsBackToHttpUrl() {
         assertNull(telegramPlaybackUrl("https://expired.example/video.mp4", "chatId=123&messageId=456"))
     }
+    @Test
+    fun rangeMathSupportsInitialMiddleEndAndBackwardSeekReads() {
+        val prefix = TelegramFileRangeMath.availablePrefix(
+            downloadedPrefixSize = 2_097_152L,
+            pathLength = 2_097_152L,
+            downloadOffset = 0L,
+            downloadCompleted = false
+        )
+        // Initial read, a forward seek, an end-adjacent read, then a backward seek.
+        listOf(0L, 512_000L, 2_000_000L, 128_000L).forEach { offset ->
+            assertEquals(true, TelegramFileRangeMath.contains(offset, 0L, prefix, 2_097_152L))
+        }
+        assertEquals(false, TelegramFileRangeMath.contains(2_097_152L, 0L, prefix, 2_097_152L))
+    }
+
+    @Test
+    fun rangeMathHonorsNonZeroPartialDownloadWindow() {
+        val offsetStart = 4_194_304L
+        val prefix = TelegramFileRangeMath.availablePrefix(
+            downloadedPrefixSize = 700_000L,
+            pathLength = offsetStart + 700_000L,
+            downloadOffset = offsetStart,
+            downloadCompleted = false
+        )
+        assertEquals(true, TelegramFileRangeMath.contains(offsetStart, offsetStart, prefix, offsetStart + 700_000L))
+        assertEquals(true, TelegramFileRangeMath.contains(offsetStart + 699_999L, offsetStart, prefix, offsetStart + 700_000L))
+        assertEquals(false, TelegramFileRangeMath.contains(offsetStart - 1L, offsetStart, prefix, offsetStart + 700_000L))
+        assertEquals(false, TelegramFileRangeMath.contains(offsetStart + 700_000L, offsetStart, prefix, offsetStart + 700_000L))
+        assertEquals(256_000, TelegramFileRangeMath.readableByteCount(512_000L, 256_000L, 300_000L))
+    }
+
+    @Test
+    fun completedFileCanUseActualPhysicalLengthWhenPrefixMetadataLags() {
+        val prefix = TelegramFileRangeMath.availablePrefix(
+            downloadedPrefixSize = 0L,
+            pathLength = 1_500_000L,
+            downloadOffset = 0L,
+            downloadCompleted = true
+        )
+        assertEquals(1_500_000L, prefix)
+        assertEquals(true, TelegramFileRangeMath.contains(1_499_999L, 0L, prefix, 1_500_000L))
+        assertEquals(0, TelegramFileRangeMath.readableByteCount(512_000L, 0L, 0L))
+    }
+
 }

@@ -1517,18 +1517,19 @@ object TelegramClientManager {
             ?: throw java.io.IOException("TDLib belum menyediakan lokasi file Telegram.")
         if (!path.isFile) throw java.io.IOException("File sementara Telegram tidak ditemukan.")
         if (file.size > 0L && offset >= file.size) return ByteArray(0)
+        val availablePrefix = TelegramFileRangeMath.availablePrefix(
+            downloadedPrefixSize = local.downloadedPrefixSize,
+            pathLength = path.length(),
+            downloadOffset = local.downloadOffset,
+            downloadCompleted = local.isDownloadingCompleted
+        )
         val relativeOffset = offset - local.downloadOffset
-        val availablePrefix = if (local.isDownloadingCompleted) {
-            maxOf(local.downloadedPrefixSize.coerceAtLeast(0L), (path.length() - local.downloadOffset).coerceAtLeast(0L))
-        } else {
-            local.downloadedPrefixSize.coerceAtLeast(0L)
-        }
-        if (relativeOffset < 0L || relativeOffset >= availablePrefix) {
+        if (!TelegramFileRangeMath.contains(offset, local.downloadOffset, availablePrefix, path.length())) {
             throw java.io.IOException("Rentang Telegram belum tersedia: posisi=$offset, awal=${local.downloadOffset}, prefix=$availablePrefix.")
         }
         val logicalAvailable = availablePrefix - relativeOffset
         val physicalAvailable = (path.length() - offset).coerceAtLeast(0L)
-        val count = minOf(limit, logicalAvailable, physicalAvailable, Int.MAX_VALUE.toLong()).toInt()
+        val count = TelegramFileRangeMath.readableByteCount(limit, logicalAvailable, physicalAvailable)
         if (count <= 0) throw java.io.IOException("TDLib melaporkan rentang tersedia tetapi byte belum dapat dibaca.")
         return try {
             java.io.RandomAccessFile(path, "r").use { input ->
@@ -1549,15 +1550,14 @@ object TelegramClientManager {
             latestFileUpdates[fileId]?.let { latest = it }
             val local = latest.local
             val path = local.path.takeIf { it.isNotBlank() }?.let(::File)
-            val availablePrefix = if (local.isDownloadingCompleted && path?.isFile == true) {
-                maxOf(local.downloadedPrefixSize.coerceAtLeast(0L), (path.length() - local.downloadOffset).coerceAtLeast(0L))
-            } else {
-                local.downloadedPrefixSize.coerceAtLeast(0L)
-            }
-            val prefixEnd = local.downloadOffset + availablePrefix
+            val availablePrefix = TelegramFileRangeMath.availablePrefix(
+                downloadedPrefixSize = local.downloadedPrefixSize,
+                pathLength = path?.takeIf { it.isFile }?.length() ?: 0L,
+                downloadOffset = local.downloadOffset,
+                downloadCompleted = local.isDownloadingCompleted && path?.isFile == true
+            )
             val hasRequestedBytes = path?.isFile == true &&
-                offset >= local.downloadOffset && offset < prefixEnd &&
-                runCatching { path.length() > offset }.getOrDefault(false)
+                TelegramFileRangeMath.contains(offset, local.downloadOffset, availablePrefix, path.length())
             val confirmedEof = latest.size > 0L && offset >= latest.size &&
                 local.isDownloadingCompleted && path?.isFile == true
             if (hasRequestedBytes || confirmedEof) return latest
