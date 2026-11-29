@@ -2151,7 +2151,11 @@ fun PlayerScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = playerState.error
-                                    ?: "Pemutaran Telegram tertahan lebih dari 15 detik. Periksa koneksi dan perbarui metadata pesan sebelum mencoba lagi.",
+                                    ?: if (telegramPlaybackPreparationFailed) {
+                                        "Identitas atau metadata pesan Telegram belum berhasil dipulihkan. Tekan Coba Lagi untuk mengulang pemulihan sumber asal."
+                                    } else {
+                                        "Pemutaran Telegram tertahan lebih dari 15 detik. Periksa koneksi dan coba pulihkan sumbernya."
+                                    },
                                 fontSize = 12.sp,
                                 color = Color(0xFFE2E8F0),
                                 textAlign = TextAlign.Center,
