@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -118,6 +119,9 @@ fun SourceManagementScreen(
     val isTelegramUnlocked by viewModel.isTelegramUnlocked.collectAsState()
     val pendingCloudStreamDetail by viewModel.pendingCloudStreamDetail.collectAsState()
     var showTelegramPinDialog by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { if (TelegramPinStore.isEnabled(context)) viewModel.lockTelegramAccess() }
+    }
 
     LaunchedEffect(selectedTabIndex, isTelegramUnlocked) {
         if (selectedTabIndex != 2 && TelegramPinStore.isEnabled(context)) viewModel.lockTelegramAccess()
