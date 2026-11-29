@@ -825,6 +825,23 @@ object TelegramClientManager {
             is TdApi.MessageVideo -> content.video?.video?.let {
                 TelegramMedia(chatId, message.id, content.video.fileName.orEmpty().ifBlank { "Video Telegram" }, it.id, false, content.video.mimeType.orEmpty().ifBlank { "video/mp4" }, content.caption?.text.orEmpty(), message.date * 1000L, content.video.thumbnail?.file?.id ?: 0)
             }
+            is TdApi.MessageAnimation -> content.animation?.let { animation ->
+                TelegramMedia(
+                    chatId, message.id,
+                    animation.fileName.orEmpty().ifBlank { "Animasi Telegram" },
+                    animation.animation.id, false,
+                    animation.mimeType.orEmpty().ifBlank { "video/mp4" },
+                    content.caption?.text.orEmpty(), message.date * 1000L,
+                    animation.thumbnail?.file?.id ?: 0
+                )
+            }
+            is TdApi.MessageVideoNote -> content.videoNote?.let { note ->
+                TelegramMedia(
+                    chatId, message.id, "Video Telegram",
+                    note.video.id, false, "video/mp4",
+                    "", message.date * 1000L, note.thumbnail?.file?.id ?: 0
+                )
+            }
             is TdApi.MessagePhoto -> content.photo?.let { photo ->
                 photo.sizes.maxByOrNull { it.width.toLong() * it.height }?.let { largest ->
                     val smallest = photo.sizes.minByOrNull { it.width.toLong() * it.height }
