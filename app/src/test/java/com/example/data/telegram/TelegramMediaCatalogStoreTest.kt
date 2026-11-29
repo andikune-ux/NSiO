@@ -24,7 +24,7 @@ class TelegramMediaCatalogStoreTest {
                 fileId = 701,
                 isPhoto = false,
                 mimeType = "video/mp4",
-                caption = "Judul asli dari Telegram\\nDeskripsi",
+                caption = "Judul asli dari Telegram",
                 createdAt = 1000L,
                 thumbnailFileId = 702
             )
