@@ -1277,7 +1277,7 @@ object TelegramClientManager {
     fun loadNewChatMedia(
         chatId: Long,
         knownNewestMessageId: Long,
-        onPage: (List<TelegramMedia>, oldestMessageId: Long, acknowledge: () -> Unit) -> Unit,
+        onPage: (List<TelegramMedia>, oldestMessageId: Long, acknowledge: (failure: String?) -> Unit) -> Unit,
         onFinished: (failure: String?, newestMessageId: Long) -> Unit
     ) {
         val activeClient = client
@@ -1345,10 +1345,14 @@ object TelegramClientManager {
                         val media = newMessages.mapNotNull { extractMedia(chatId, it) }
                         loadedMedia += media.size
                         val acknowledged = java.util.concurrent.atomic.AtomicBoolean(false)
-                        val acknowledge = {
+                        val acknowledge: (String?) -> Unit = { persistenceFailure ->
                             if (acknowledged.compareAndSet(false, true) && !completed) {
-                                cursorMessageId = pageOldestId
-                                if (reachedBoundary) finish() else loadPage()
+                                if (!persistenceFailure.isNullOrBlank()) {
+                                    finish("Gagal menyimpan halaman riwayat Telegram pada pesan $pageOldestId: $persistenceFailure")
+                                } else {
+                                    cursorMessageId = pageOldestId
+                                    if (reachedBoundary) finish() else loadPage()
+                                }
                             }
                         }
                         onPage(media, pageOldestId, acknowledge)
