@@ -25,10 +25,6 @@ internal fun telegramDocumentMimeType(rawMimeType: String?, fileName: String): S
         "mpeg", "mpg" -> "video/mpeg"
         "ts", "m2ts", "mts" -> "video/mp2t"
         "flv" -> "video/x-flv"
-        "avi" -> "video/x-msvideo"
-        "wmv" -> "video/x-ms-wmv"
-        "mpg", "mpeg" -> "video/mpeg"
-        "ogv" -> "video/ogg"
         "wmv" -> "video/x-ms-wmv"
         "ogv" -> "video/ogg"
         "jpg", "jpeg" -> "image/jpeg"
@@ -39,6 +35,7 @@ internal fun telegramDocumentMimeType(rawMimeType: String?, fileName: String): S
         else -> null
     }
 }
+
 internal fun resolveTelegramPlaybackFormat(rawMimeType: String?): TelegramPlaybackFormat {
     val mime = rawMimeType.orEmpty().substringBefore(';').trim().lowercase()
     return when (mime) {
