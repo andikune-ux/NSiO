@@ -1613,6 +1613,13 @@ object TelegramClientManager {
         }
     }
 
+    /** Queue stale playback files even when TDLib has not been initialized in this process yet. */
+    fun deleteDownloadedFile(context: Context, fileId: Int) {
+        if (fileId <= 0) return
+        appContext = context.applicationContext
+        deleteDownloadedFile(fileId)
+    }
+
     /** Delete only unreferenced TDLib files, while holding the same lease used by playback. */
     fun deleteUnreferencedDownloadedFiles(fileIds: Set<Int>, onFinished: (Int, Int) -> Unit) {
         val targets = fileIds.filter { it > 0 }.distinct()
