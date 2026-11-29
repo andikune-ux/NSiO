@@ -1587,7 +1587,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         runCatching { canonicalMedia.delete() }
                     }
                 }
-                val otherPlaylists = sourcePlaylistDao.getForProfile(playlist.profileId)
+                val otherPlaylists = sourcePlaylistDao.getAll()
                     .filterNot { it.id == playlist.id }
                 val avatarStillUsed = otherPlaylists.any { it.thumbnailUrl == playlist.thumbnailUrl }
                 if (!avatarStillUsed) {
