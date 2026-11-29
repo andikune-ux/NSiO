@@ -69,8 +69,55 @@ object TelegramCatalogSync {
             val playlists = database.sourcePlaylistDao().getForProfile(profile.id)
                 .filter { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) }
                 .filter { onlyPlaylistId == null || it.id == onlyPlaylistId }
-            for (playlist in playlists) {
+            for (storedPlaylist in playlists) {
+                var playlist = storedPlaylist
                 val chatId = playlist.url.removePrefix("telegram://chat/").toLongOrNull() ?: continue
+
+                // Refresh the source's canonical Telegram identity before scanning media.
+                val sourceChat = kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.TelegramChat?> { continuation ->
+                    TelegramClientManager.refreshSourceChat(chatId) { chat ->
+                        if (continuation.isActive) continuation.resumeWith(Result.success(chat))
+                    }
+                }
+                if (sourceChat != null) {
+                    val sourcePhotoState = context.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
+                    val previousPhotoId = sourcePhotoState.getInt(chatId.toString(), 0)
+                    val currentAvatarExists = runCatching {
+                        Uri.parse(playlist.thumbnailUrl).let { uri ->
+                            uri.scheme == "file" && uri.path?.let(::File)?.isFile == true
+                        }
+                    }.getOrDefault(false)
+                    var avatarUrl = playlist.thumbnailUrl
+                    if (sourceChat.photoFileId <= 0) {
+                        avatarUrl = ""
+                    } else if (sourceChat.photoFileId != previousPhotoId || !currentAvatarExists) {
+                        val downloadedAvatar = kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
+                            TelegramClientManager.downloadChatPhoto(chatId) { path ->
+                                if (continuation.isActive) continuation.resumeWith(Result.success(path))
+                            }
+                        }
+                        val avatarFile = downloadedAvatar?.let(::File)
+                        if (avatarFile?.isFile == true && avatarFile.length() > 0L) {
+                            val extension = avatarFile.extension.takeIf { it.isNotBlank() } ?: "jpg"
+                            val avatarDirectory = File(context.cacheDir, "telegram/profiles").apply { mkdirs() }
+                            val durableAvatar = File(avatarDirectory, "$chatId.$extension")
+                            avatarFile.copyTo(durableAvatar, overwrite = true)
+                            TelegramClientManager.deleteDownloadedFile(sourceChat.photoFileId)
+                            avatarUrl = Uri.fromFile(durableAvatar).toString()
+                            sourcePhotoState.edit().putInt(chatId.toString(), sourceChat.photoFileId).apply()
+                        }
+                    }
+                    val canonicalName = sourceChat.title.trim().ifBlank { playlist.name }
+                    if (playlist.name != canonicalName || playlist.thumbnailUrl != avatarUrl) {
+                        playlist = playlist.copy(
+                            name = canonicalName,
+                            thumbnailUrl = avatarUrl,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        database.sourcePlaylistDao().update(playlist)
+                    }
+                }
+
                 val pages = Channel<Pair<List<TelegramClientManager.TelegramMedia>, () -> Unit>>(capacity = 1)
                 val scanFinished = CompletableDeferred<Pair<String?, Long>>()
                 val mediaState = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
