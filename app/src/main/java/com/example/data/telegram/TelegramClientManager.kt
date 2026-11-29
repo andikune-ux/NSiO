@@ -1138,10 +1138,6 @@ object TelegramClientManager {
     }
 
     /**
-     * Load every accessible media entry in sequential 100-message metadata pages.
-     * Text-only messages are ignored and video bodies are never downloaded here.
-     */
-    /**
      * Load the next page of photo/video search results for the explicit media picker.
      * Telegram performs the media filter on the server; text-only messages are never
      * requested as catalog candidates. A short page is not treated as end-of-history:
@@ -1330,12 +1326,6 @@ object TelegramClientManager {
         loadPage()
     }
 
-    /**
-     * Reads the complete accessible chat history in 100-message pages.
-     * A page is acknowledged only after its metadata has been persisted. There is
-     * deliberately no page-count ceiling: large channels continue until TDLib
-     * returns an empty page or the oldest accessible message is reached.
-     */
     /**
      * Streams all accessible photo/video search results in sequential 100-result pages.
      * The server-side filter excludes text-only messages before they reach NSiO. TDLib
