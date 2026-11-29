@@ -152,10 +152,19 @@ object TelegramCatalogSync {
                         }
                     }
                     val canonicalName = sourceChat.title.trim().ifBlank { playlist.name }
-                    if (playlist.name != canonicalName || playlist.thumbnailUrl != avatarUrl) {
+                    val canonicalSourceType = when (sourceChat.kind) {
+                        "Bot" -> "TELEGRAM_BOT"
+                        "Channel" -> "TELEGRAM_CHANNEL"
+                        "Grup" -> "TELEGRAM_GROUP"
+                        else -> playlist.sourceType
+                    }
+                    if (playlist.name != canonicalName || playlist.thumbnailUrl != avatarUrl ||
+                        playlist.sourceType != canonicalSourceType
+                    ) {
                         playlist = playlist.copy(
                             name = canonicalName,
                             thumbnailUrl = avatarUrl,
+                            sourceType = canonicalSourceType,
                             updatedAt = System.currentTimeMillis()
                         )
                         database.sourcePlaylistDao().update(playlist)
