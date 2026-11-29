@@ -261,6 +261,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val playbackPreparationMessage: StateFlow<String?> = _playbackPreparationMessage.asStateFlow()
     private val _telegramPlaybackPreparationFailed = MutableStateFlow(false)
     val telegramPlaybackPreparationFailed: StateFlow<Boolean> = _telegramPlaybackPreparationFailed.asStateFlow()
+    private val _telegramPlaybackPreparationError = MutableStateFlow<String?>(null)
+    val telegramPlaybackPreparationError: StateFlow<String?> = _telegramPlaybackPreparationError.asStateFlow()
 
     private fun failTelegramPlaybackPreparation(itemId: String, message: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
@@ -268,6 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_currentlyPlaying.value?.id != itemId) return@launch
             _playbackPreparationMessage.value = null
             _telegramPlaybackPreparationFailed.value = true
+            _telegramPlaybackPreparationError.value = message
             showStatus(message)
         }
     }
@@ -2829,6 +2832,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!item.sourceType.startsWith("TELEGRAM", true)) return
 
         val request = TelegramMetadataRecoveryRequest(resumePlayback)
+        if (resumePlayback) _telegramPlaybackPreparationError.value = null
         val existing = telegramMetadataRecoveryInFlight.putIfAbsent(item.id, request)
         if (existing != null) {
             // Join the in-flight exact-message lookup. Promote it to playback work
@@ -2855,7 +2859,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             var acquiredLane: Semaphore? = null
-            var metadataResult: kotlinx.coroutines.CompletableDeferred<TelegramClientManager.TelegramMedia?>? = null
+            var metadataResult: kotlinx.coroutines.CompletableDeferred<TelegramClientManager.MessageMediaLookup>? = null
             try {
                 if (resumePlayback) {
                     // Playback gets its own permit, independent of catalogue enrichment.
@@ -2872,7 +2876,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                val resultSignal = kotlinx.coroutines.CompletableDeferred<TelegramClientManager.TelegramMedia?>()
+                val resultSignal = kotlinx.coroutines.CompletableDeferred<TelegramClientManager.MessageMediaLookup>()
                 metadataResult = resultSignal
                 // TDLib itself doesn't expose cancellation for GetMessage. On timeout we
                 // cancel delivery, so a late response cannot mutate the local catalogue.
@@ -2880,8 +2884,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     chatId,
                     messageId,
                     shouldDeliver = { resultSignal.isActive }
-                ) { refreshed ->
-                    resultSignal.complete(refreshed)
+                ) { lookup ->
+                    resultSignal.complete(lookup)
                 }
 
                 // If Play is pressed while a background lookup is already running,
@@ -2923,13 +2927,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
-                val media = timedResult.second
+                val lookup = timedResult.second
+                val media = lookup.media
                 if (media == null) {
                     if (request.resumePlayback.get()) {
-                        failTelegramPlaybackPreparation(
-                            item.id,
-                            "Pesan Telegram tidak mengembalikan media yang dapat diputar. Data lokal dan sesi tetap dipertahankan."
-                        )
+                        val reason = when {
+                            !lookup.failure.isNullOrBlank() -> "TDLib gagal membaca pesan asal: ${lookup.failure}"
+                            lookup.confirmedUnavailable -> "Pesan asal tidak ditemukan atau sudah tidak dapat diakses oleh akun Telegram ini."
+                            else -> "Pesan asal ditemukan, tetapi isinya bukan foto atau video yang didukung."
+                        }
+                        failTelegramPlaybackPreparation(item.id, "$reason Sesi dan data lokal tetap dipertahankan.")
                     }
                     return@launch
                 }
@@ -3075,6 +3082,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _currentlyPlaying.value = item
                     _playbackPreparationMessage.value = "Memulihkan sumber dan identitas pesan Telegram..."
                     _telegramPlaybackPreparationFailed.value = false
+                    _telegramPlaybackPreparationError.value = null
                 }
                 val identity = com.example.data.telegram.resolveTelegramMessageIdentity(
                     itemId = item.id, extraInfo = item.extraInfo, mediaUrl = item.url, sourceUrl = item.sourceUrl
@@ -3180,6 +3188,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _currentlyPlaying.value = item
             _playbackPreparationMessage.value = "Memeriksa identitas pesan dan menyiapkan sumber Telegram..."
             _telegramPlaybackPreparationFailed.value = false
+            _telegramPlaybackPreparationError.value = null
             ensureTelegramMediaMetadata(item, resumePlayback = true)
             return
         }

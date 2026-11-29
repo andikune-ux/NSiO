@@ -198,6 +198,7 @@ fun PlayerScreen(
     }
     val playbackPreparationMessage by viewModel.playbackPreparationMessage.collectAsState()
     val telegramPlaybackPreparationFailed by viewModel.telegramPlaybackPreparationFailed.collectAsState()
+    val telegramPlaybackPreparationError by viewModel.telegramPlaybackPreparationError.collectAsState()
     // Cast callbacks can outlive a playback-position update; always read the latest state.
     val latestCastPlayerState by rememberUpdatedState(playerState)
     val latestCastMedia by rememberUpdatedState(media)
@@ -2152,7 +2153,8 @@ fun PlayerScreen(
                             Text(
                                 text = playerState.error
                                     ?: if (telegramPlaybackPreparationFailed) {
-                                        "Identitas atau metadata pesan Telegram belum berhasil dipulihkan. Tekan Coba Lagi untuk mengulang pemulihan sumber asal."
+                                        telegramPlaybackPreparationError
+                                            ?: "Pemulihan metadata Telegram gagal. Tekan Coba Lagi untuk mengulang pemeriksaan."
                                     } else {
                                         "Pemutaran Telegram tertahan lebih dari 15 detik. Periksa koneksi dan coba pulihkan sumbernya."
                                     },

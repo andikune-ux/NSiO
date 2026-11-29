@@ -1020,13 +1020,35 @@ object TelegramClientManager {
         }
     }
 
+    /**
+     * Playback recovery first primes the exact chat in TDLib's local database, then
+     * requests only the known message. This is not a history scan.
+     */
     fun refreshMediaMessage(
         chatId: Long,
         messageId: Long,
         shouldDeliver: () -> Boolean = { true },
-        onFinished: (TelegramMedia?) -> Unit
+        onFinished: (MessageMediaLookup) -> Unit
     ) {
-        lookupMessageMedia(chatId, messageId, shouldDeliver) { result -> onFinished(result.media) }
+        val activeClient = client
+        if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
+            if (shouldDeliver()) onFinished(MessageMediaLookup(failure = "Sesi Telegram belum siap (${mutableState.value.stage})."))
+            return
+        }
+        activeClient.send(TdApi.GetChat(chatId)) { chatResult ->
+            if (!shouldDeliver()) return@send
+            if (client !== activeClient) {
+                onFinished(MessageMediaLookup(failure = "Sesi Telegram berubah saat memuat chat asal."))
+                return@send
+            }
+            if (chatResult !is TdApi.Chat) {
+                val detail = (chatResult as? TdApi.Error)?.let { "TDLib ${it.code}: ${it.message}" }
+                    ?: "TDLib tidak mengembalikan chat asal."
+                onFinished(MessageMediaLookup(failure = detail))
+                return@send
+            }
+            lookupMessageMedia(chatId, messageId, shouldDeliver, onFinished)
+        }
     }
 
     fun removeUnavailableCandidate(context: Context, chatId: Long, messageId: Long): Boolean =
