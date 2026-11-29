@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
@@ -373,7 +375,16 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     }
                 }
             }
-            items(visibleChats, key = { it.id }) { chat ->
+            item(key = "telegram-chat-list-and-add") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp)).padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(visibleChats, key = { it.id }) { chat ->
+                val isConfiguredSource = telegramPlaylists.any { it.url == "telegram://chat/${chat.id}" }
                 var avatarUri by remember(chat.id, chat.photoPath) { mutableStateOf(chat.photoPath) }
                 LaunchedEffect(chat.id, chat.photoFileId) {
                     if (avatarUri.isBlank() && chat.photoFileId > 0) TelegramClientManager.downloadChatPhoto(chat.id) { path ->
@@ -381,7 +392,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable {
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = !isConfiguredSource) {
                         selectedChats = if (chat.id in selectedChats) selectedChats - chat.id else selectedChats + chat.id
                     }.background(
                         if (chat.id in selectedChats) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
@@ -397,9 +408,13 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                         Text(chat.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(chat.kind + if (chat.isArchived) " • Arsip" else "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Checkbox(
+                        checked = chat.id in selectedChats || isConfiguredSource,
+                        onCheckedChange = { checked -> selectedChats = if (checked) selectedChats + chat.id else selectedChats - chat.id },
+                        enabled = !isConfiguredSource
+                    )
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(if (chat.id in selectedChats) "Dipilih" else "Pilih", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
-                        val isConfiguredSource = telegramPlaylists.any { it.url == "telegram://chat/${chat.id}" }
+                        if (isConfiguredSource) Text("Sudah ada", fontSize = 9.sp, color = MaterialTheme.colorScheme.primary)
                         TextButton(
                             onClick = {
                                 mediaPickerChatId = chat.id
@@ -410,6 +425,27 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) { Text(if (isConfiguredSource) "Pilih media" else "Tambah sumber dulu", fontSize = 10.sp) }
                     }
+                }
+                    }
+                    Button(
+                        onClick = {
+                            val chosen = state.chats.filter { it.id in selectedChats }
+                            val newSources = chosen.filterNot { chat ->
+                                telegramPlaylists.any { it.url == "telegram://chat/${chat.id}" }
+                            }
+                            val alreadyAdded = chosen.size - newSources.size
+                            newSources.forEach { viewModel.addTelegramChatPlaylist(it.id, it.title) }
+                            selectedChats = emptySet()
+                            val message = buildString {
+                                append("${newSources.size} playlist Telegram ditambahkan")
+                                if (alreadyAdded > 0) append("; ${alreadyAdded} sudah ada, tidak digandakan")
+                                append(".")
+                            }
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = selectedChats.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Tambahkan ${selectedChats.size} playlist") }
                 }
             }
             if (mediaPickerChatId != null && state.mediaChatId == mediaPickerChatId) {
