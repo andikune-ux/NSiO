@@ -52,25 +52,19 @@ object TelegramSourceLinkPolicy {
         }
 
         val isInvite = segments.first().startsWith("+") || segments.first().equals("joinchat", ignoreCase = true)
-        val isPost = segments.size >= 2 && segments.last().toLongOrNull() != null
-        val normalizedPath = segments.joinToString("/") { segment ->
-            if (segment.startsWith("+")) segment else segment
-        }
+        // A shared message URL is normalized to its owning chat. NSiO never creates
+        // a one-post preview source; media selection always happens in the chat picker.
+        val sourceSegments = if (!isInvite && segments.size >= 2 && segments.last().toLongOrNull() != null) {
+            segments.dropLast(1)
+        } else segments
+        require(sourceSegments.isNotEmpty()) { "Nama sumber Telegram tidak ditemukan." }
+        val normalizedPath = sourceSegments.joinToString("/")
         val normalizedUrl = "https://t.me/$normalizedPath"
-        val first = segments.first()
-        val fallbackName = when {
-            first.startsWith("+") || first.equals("joinchat", ignoreCase = true) -> "Undangan Telegram"
-            isPost -> "Postingan Telegram ${segments.last()}"
-            else -> "Telegram $first"
-        }
+        val fallbackName = if (isInvite) "Undangan Telegram" else "Telegram ${sourceSegments.first()}"
 
         return TelegramSourceLink(
             url = normalizedUrl,
-            sourceType = when {
-                isInvite -> "TELEGRAM_INVITE"
-                isPost -> "TELEGRAM_POST"
-                else -> "TELEGRAM_CHAT"
-            },
+            sourceType = if (isInvite) "TELEGRAM_INVITE" else "TELEGRAM_CHAT",
             fallbackName = fallbackName
         )
     }
