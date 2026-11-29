@@ -538,6 +538,7 @@ object TelegramClientManager {
                 closeRequestToken++
                 closeRequestInFlight = false
                 val wasClosing = clientClosing
+                val isAccountLogout = pendingAccountResetCallback != null
                 chatsLoading = false
                 client = null
                 clientClosing = false
@@ -546,12 +547,16 @@ object TelegramClientManager {
                 val pendingResetCallback = pendingAccountResetCallback.also { pendingAccountResetCallback = null }
                 mutableState.value = mutableState.value.copy(
                     isLoadingChats = false,
-                    stage = if (hasCredentials) AuthStage.ERROR else AuthStage.NOT_CONFIGURED,
-                    message = if (hasCredentials) {
-                        if (wasClosing) "Koneksi TDLib ditutup sebelum siap. Sesi dan kunci tetap dipertahankan; ketuk Coba hubungkan kembali."
-                        else "Sesi Telegram terputus. Sesi dan kunci tetap dipertahankan; ketuk Coba hubungkan kembali."
-                    } else {
-                        "Sesi Telegram ditutup."
+                    stage = when {
+                        isAccountLogout -> AuthStage.INITIALIZING
+                        hasCredentials -> AuthStage.ERROR
+                        else -> AuthStage.NOT_CONFIGURED
+                    },
+                    message = when {
+                        isAccountLogout -> "Logout sesi NSiO terkonfirmasi. Melanjutkan penghapusan seluruh data lokal Telegram…"
+                        hasCredentials && wasClosing -> "Koneksi TDLib ditutup sebelum siap. Sesi dan kunci tetap dipertahankan; ketuk Coba hubungkan kembali."
+                        hasCredentials -> "Sesi Telegram terputus. Sesi dan kunci tetap dipertahankan; ketuk Coba hubungkan kembali."
+                        else -> "Sesi Telegram ditutup."
                     }
                 )
                 pendingCloseCallback?.invoke()
