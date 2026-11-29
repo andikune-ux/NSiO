@@ -589,7 +589,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             title = { Text("Atur PIN Telegram") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Buat PIN 4–8 angka. PIN ini terpisah dari PIN server NSiO.")
+                    Text("Buat PIN 4–8 angka. PIN ini melindungi integrasi, playlist, dan seluruh media Telegram di Beranda NSiO.")
                     OutlinedTextField(pinInput, { pinInput = it.filter(Char::isDigit).take(8) }, singleLine = true, label = { Text("PIN baru") }, visualTransformation = PasswordVisualTransformation())
                     OutlinedTextField(pinConfirmation, { pinConfirmation = it.filter(Char::isDigit).take(8) }, singleLine = true, label = { Text("Ulangi PIN") }, visualTransformation = PasswordVisualTransformation())
                 }
@@ -600,7 +600,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                         require(pinInput.length in 4..8 && pinInput == pinConfirmation) { "PIN harus 4–8 angka dan kedua isian harus sama." }
                         TelegramPinStore.setPin(context, pinInput)
                         pinEnabled = true
-                        viewModel.unlockTelegramAccess()
+                        viewModel.lockTelegramAccess()
                         showPinSetupDialog = false
                         feedback = null
                     }.onFailure { feedback = it.localizedMessage }
