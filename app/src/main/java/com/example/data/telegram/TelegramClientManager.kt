@@ -606,8 +606,7 @@ object TelegramClientManager {
     @Volatile private var mediaHistoryRequestToken = 0L
     @Volatile private var mainDialogBatchesLoaded = 0
     @Volatile private var archiveDialogBatchesLoaded = 0
-    private const val INITIAL_DIALOG_BATCHES_PER_LIST = 3
-    private const val MAX_DIALOG_BATCHES_PER_LIST = 10
+    @Volatile private var dialogListsExhausted = false
     private const val MAX_HISTORY_PAGES_PER_REQUEST = 3
 
     /**
@@ -665,6 +664,7 @@ object TelegramClientManager {
         val activeClient = client ?: return
         if (chatsLoading || mutableState.value.stage != AuthStage.READY) return
         chatsLoading = true
+        dialogListsExhausted = false
         mainDialogBatchesLoaded = 0
         archiveDialogBatchesLoaded = 0
         mutableState.value = mutableState.value.copy(
@@ -679,6 +679,7 @@ object TelegramClientManager {
             seedLoadedChatList(TdApi.ChatListMain(), 1000) {
                 seedLoadedChatList(TdApi.ChatListArchive(), 1000) {
                     chatsLoading = false
+                    dialogListsExhausted = true
                     mutableState.value = mutableState.value.copy(
                         isLoadingChats = false,
                         message = "Pemuatan dialog utama dan arsip selesai. " + mutableState.value.chats.size + " sumber ditemukan."
@@ -742,7 +743,7 @@ object TelegramClientManager {
     /** Re-run TDLib's exhaustion check; no artificial ten-batch ceiling. */
     @Synchronized
     fun loadMoreChats() {
-        loadChats()
+        if (!dialogListsExhausted) loadChats()
     }
 
     private fun refreshChat(chatId: Long, allowRemoval: Boolean = false) {
