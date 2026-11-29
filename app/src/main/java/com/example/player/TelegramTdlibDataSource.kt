@@ -108,10 +108,15 @@ internal class TelegramTdlibDataSource(
             if (totalLength != C.LENGTH_UNSET.toLong() && position > totalLength) {
                 throw IOException("Posisi baca melewati ukuran file Telegram.")
             }
+            val remainingFromFile = if (totalLength != C.LENGTH_UNSET.toLong()) {
+                (totalLength - position).coerceAtLeast(0L)
+            } else {
+                Long.MAX_VALUE
+            }
             bytesRemaining = when {
-                dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
-                totalLength != C.LENGTH_UNSET.toLong() -> (totalLength - position).coerceAtLeast(0L)
-                else -> Long.MAX_VALUE
+                dataSpec.length == C.LENGTH_UNSET.toLong() -> remainingFromFile
+                remainingFromFile == Long.MAX_VALUE -> dataSpec.length
+                else -> min(dataSpec.length, remainingFromFile)
             }
             return if (bytesRemaining == Long.MAX_VALUE) C.LENGTH_UNSET.toLong() else bytesRemaining
         } catch (error: Exception) {
