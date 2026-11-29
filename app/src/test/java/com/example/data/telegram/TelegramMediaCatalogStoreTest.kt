@@ -28,13 +28,16 @@ class TelegramMediaCatalogStoreTest {
             )
         }
 
-        TelegramMediaCatalogStore(context).use { store ->
+        val store = TelegramMediaCatalogStore(context)
+        try {
             store.upsert(-100123L, entries, "Pemandangan")
             assertEquals(750, store.list(-100123L).size)
             assertEquals(750, store.fileIds(-100123L).size)
             assertTrue(store.remove(-100123L, setOf(1L, 2L, 3L)))
             assertEquals(747, store.list(-100123L).size)
             assertEquals(0, store.list(-100456L).size)
+        } finally {
+            store.close()
         }
     }
 }
