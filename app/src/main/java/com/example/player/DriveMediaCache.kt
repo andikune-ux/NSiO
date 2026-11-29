@@ -149,6 +149,7 @@ internal object DriveMediaCache {
             !directory.exists() || directory.deleteRecursively()
         } finally {
             maintenanceInProgress = false
+            clearPendingTelegramCacheKeysLocked()
         }
     }
 
