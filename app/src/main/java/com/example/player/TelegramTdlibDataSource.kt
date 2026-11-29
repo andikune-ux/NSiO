@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import com.example.data.telegram.TelegramClientManager
 import java.io.IOException
+import kotlin.math.min
 
 /**
  * Media3 upstream for Telegram. Each read asks TDLib for only the next byte range;
