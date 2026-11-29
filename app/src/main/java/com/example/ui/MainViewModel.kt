@@ -3062,6 +3062,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ensureTelegramMediaMetadata(item, resumePlayback = true)
             return
         }
+        _telegramPlaybackPreparationFailed.value = false
         syncPlaybackQueue(item)
         if (item.sourceType == "CLOUDSTREAM") {
             player.clearError()
