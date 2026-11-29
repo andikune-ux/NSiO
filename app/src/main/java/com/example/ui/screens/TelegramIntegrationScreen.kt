@@ -187,7 +187,16 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                 2 -> { Text("Tahap 2 · Nomor telepon"); OutlinedTextField(phone, { phone = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nomor + kode negara") }); Button(onClick = { runCatching { TelegramClientManager.submitPhoneNumber(phone) }.onFailure { feedback = it.localizedMessage } }, modifier = Modifier.fillMaxWidth()) { Text("Kirim kode") } }
                                 3 -> { Text("Tahap 3 · Kode login"); OutlinedTextField(code, { code = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("Kode Telegram") }); Button(onClick = { runCatching { TelegramClientManager.submitCode(code) }.onFailure { feedback = it.localizedMessage } }, modifier = Modifier.fillMaxWidth()) { Text("Verifikasi") } }
                                 4 -> { Text("Verifikasi dua langkah"); OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password 2FA") }, visualTransformation = PasswordVisualTransformation()); Button(onClick = { runCatching { TelegramClientManager.submitPassword(password) }.onFailure { feedback = it.localizedMessage } }, modifier = Modifier.fillMaxWidth()) { Text("Masuk") } }
-                                else -> { Text("Telegram terhubung"); Text(state.accountName.ifBlank { "Akun Telegram" }); TextButton(onClick = { showLogoutDialog = true }) { Text("Reset akun / Keluar") } }
+                                else -> {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        androidx.compose.material3.Icon(Icons.Default.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(state.accountName.ifBlank { "Akun Telegram" }, fontWeight = FontWeight.Bold)
+                                            Text("Telegram terhubung", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                        TextButton(onClick = { showLogoutDialog = true }) { Text("Keluar semua sesi", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                }
                             }
                             if (state.stage == TelegramClientManager.AuthStage.INITIALIZING || state.isAuthenticating) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp); Text(state.message, fontSize = 11.sp) } else if (state.stage != TelegramClientManager.AuthStage.NOT_CONFIGURED) Text(state.message, fontSize = 11.sp, color = if (state.stage == TelegramClientManager.AuthStage.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (feedback != null) Text(feedback!!, color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
@@ -210,11 +219,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                     }
                 }
             }
-            item {
-                TextButton(onClick = { showLogoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Keluar dari akun Telegram", color = MaterialTheme.colorScheme.error)
-                }
-            }
+
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().background(
