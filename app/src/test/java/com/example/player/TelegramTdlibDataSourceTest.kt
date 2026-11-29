@@ -63,6 +63,39 @@ class TelegramTdlibDataSourceTest {
     }
 
     @Test
+    fun rejectsMalformedTelegramIdentityBeforeRequestingFileMetadata() {
+        var metadataRequested = false
+        val source = TelegramTdlibDataSource(
+            fileSizeProvider = { metadataRequested = true; 1024L },
+            rangeReader = { _, _, _ -> byteArrayOf(1) },
+            beginStreamLease = { true },
+            endStreamLease = {}
+        )
+        try {
+            source.open(DataSpec.Builder().setUri(Uri.parse("telegram://media/not-a-chat/456/789.mp4")).build())
+            throw AssertionError("Malformed Telegram identity should be rejected")
+        } catch (error: IOException) {
+            assertTrue(error.message.orEmpty().contains("Identitas chat"))
+        } finally {
+            source.close()
+        }
+        assertEquals(false, metadataRequested)
+    }
+
+    @Test
+    fun cacheIdentityRequiresValidChatMessageAndFileCoordinates() {
+        assertEquals("telegram:-100123:456:789", TelegramTdlibDataSource.cacheIdentity(
+            "telegram://media/-100123/456/789.mp4"
+        ))
+        assertEquals(null, TelegramTdlibDataSource.cacheIdentity(
+            "telegram://media/not-a-chat/456/789.mp4"
+        ))
+        assertEquals(null, TelegramTdlibDataSource.cacheIdentity(
+            "telegram://media/-100123/0/789.mp4"
+        ))
+    }
+
+    @Test
     fun dataSourceReadsInitialRangeThenSupportsForwardAndBackwardSeek() {
         val bytes = ByteArray(1024) { (it * 7).toByte() }
         assertArrayEquals(bytes.copyOfRange(0, 180), readAt(bytes, 0L, 180L))
