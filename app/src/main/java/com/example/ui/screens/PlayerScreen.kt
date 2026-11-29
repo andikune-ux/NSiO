@@ -2250,6 +2250,24 @@ fun PlayerScreen(
                 }
             }
         }
+
+        if (playerState.error == null && media.sourceType.startsWith("TELEGRAM", ignoreCase = true) && !playerState.isPlaying) {
+            OutlinedButton(
+                onClick = { viewModel.refreshTelegramSourceAndResume(media) },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 18.dp)
+                    .liquidGlassTvFocusable(shape = RoundedCornerShape(14.dp)),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.38f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Sinkronkan sumber Telegram", fontSize = 12.sp)
+            }
+        }
+
     }
 }
 
