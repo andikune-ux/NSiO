@@ -1324,7 +1324,7 @@ fun HomeScreen(
                                     "FAV" to "Favorit"
                                 )
                                 val categoryFilters = mediaList
-                                    .filterNot { it.sourceType == "SERVER" }
+                                    .filterNot { it.sourceType == "SERVER" || it.sourceType.startsWith("TELEGRAM", true) }
                                     .flatMap { item -> item.category.split("•", ",", "|", ";") }
                                     .map { it.trim() }
                                     .filter { it.isNotBlank() && !it.equals("Tanpa Kategori", ignoreCase = true) }
