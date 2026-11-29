@@ -104,10 +104,10 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
             state.message.startsWith("TDLib belum menyelesaikan penutupan") ||
             state.message.startsWith("TDLib menolak permintaan penutupan") ||
             state.message.startsWith("TDLib terlambat mengakui") ||
-            state.message.startsWith("Menghapus sesi lokal Telegram") ||
-            state.message.startsWith("TDLib menerima penghapusan data lokal") ||
-            state.message.startsWith("TDLib belum menyelesaikan penghapusan sesi lokal") ||
-            state.message.startsWith("TDLib gagal menghapus sesi lokal")
+            state.message.startsWith("Mengakhiri sesi Telegram NSiO") ||
+            state.message.startsWith("Server menerima logout sesi NSiO") ||
+            state.message.startsWith("Telegram belum mengonfirmasi logout sesi NSiO") ||
+            state.message.startsWith("Logout Telegram gagal")
         ) {
             Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
         }
@@ -479,7 +479,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
             title = { Text("Keluar dari Telegram?") },
-            text = { Text("Semua sesi Telegram aktif akan diakhiri. Database, kredensial, cache, metadata, unduhan, dan playlist sumber Telegram di perangkat ini akan dihapus. Data non-Telegram dan tata letak NSiO tetap dipertahankan.") },
+            text = { Text("Hanya sesi Telegram milik NSiO yang akan di-logout dari server. Sesi di perangkat lain tetap aktif. Setelah server mengonfirmasi logout, seluruh database, kredensial, cache, metadata, unduhan, PIN, dan playlist sumber Telegram lokal akan dihapus. Data non-Telegram dan tata letak NSiO tetap dipertahankan.") },
             confirmButton = {
                 TextButton(onClick = {
                     showLogoutDialog = false
@@ -497,7 +497,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                             feedback = null
                         } else feedback = "Reset gagal karena TDLib belum tertutup dengan aman."
                     }
-                }) { Text("Keluar dari semua sesi", color = MaterialTheme.colorScheme.error) }
+                }) { Text("Logout NSiO & hapus data lokal", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) { Text("Batal") }
