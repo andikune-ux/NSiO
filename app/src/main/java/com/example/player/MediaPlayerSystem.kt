@@ -1043,13 +1043,18 @@ class CS3IPlayer(
         val activeTelegramFileId = playbackCacheIdentity
             ?.takeIf { it.startsWith("telegram:") }
             ?.substringAfterLast(':')?.toIntOrNull() ?: 0
+        val previousTelegramFileId = previousPlaybackCacheIdentity
+            ?.takeIf { it.startsWith("telegram:") }
+            ?.substringAfterLast(':')?.toIntOrNull() ?: 0
+        if (previousPlaybackCacheIdentity != playbackCacheIdentity &&
+            previousTelegramFileId > 0 && previousTelegramFileId != activeTelegramFileId
+        ) {
+            clearStoppedTelegramCache(previousPlaybackCacheIdentity)
+        }
         context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE).edit().apply {
             if (activeTelegramFileId > 0) putInt("telegram_active_file_id", activeTelegramFileId)
             else remove("telegram_active_file_id")
         }.commit()
-        if (previousPlaybackCacheIdentity != playbackCacheIdentity) {
-            clearStoppedTelegramCache(previousPlaybackCacheIdentity)
-        }
         repeatPointA = null
         repeatPointB = null
         _playerState.value = _playerState.value.copy(repeatA = null, repeatB = null)
