@@ -121,4 +121,54 @@ class TelegramPlaybackFormatTest {
         assertEquals(0, TelegramFileRangeMath.readableByteCount(512_000L, 0L, 0L))
     }
 
+    @Test
+    fun partialTdlibFileReadsUseOffsetRelativeToLocalPartAndSupportRepeatedSeeks() {
+        val localPart = java.io.File.createTempFile("nsio-telegram-range", ".bin")
+        try {
+            val bytes = ByteArray(96) { (it + 20).toByte() }
+            localPart.writeBytes(bytes)
+            val downloadOffset = 4_194_304L
+            val available = TelegramFileRangeMath.availablePrefix(
+                downloadedPrefixSize = bytes.size.toLong(),
+                pathLength = localPart.length(),
+                downloadOffset = downloadOffset,
+                downloadCompleted = false
+            )
+
+            val forward = TelegramFileRangeMath.readAvailableRange(
+                localPart, downloadOffset + 40L, downloadOffset, available, 12L
+            )
+            assertEquals(bytes.sliceArray(40 until 52).toList(), forward.toList())
+
+            val backward = TelegramFileRangeMath.readAvailableRange(
+                localPart, downloadOffset + 5L, downloadOffset, available, 9L
+            )
+            assertEquals(bytes.sliceArray(5 until 14).toList(), backward.toList())
+
+            val nearEnd = TelegramFileRangeMath.readAvailableRange(
+                localPart, downloadOffset + 90L, downloadOffset, available, 20L
+            )
+            assertEquals(bytes.sliceArray(90 until 96).toList(), nearEnd.toList())
+        } finally {
+            localPart.delete()
+        }
+    }
+
+    @Test
+    fun partialTdlibFileRejectsBytesOutsideTheDownloadedWindow() {
+        val localPart = java.io.File.createTempFile("nsio-telegram-window", ".bin")
+        try {
+            localPart.writeBytes(ByteArray(32) { it.toByte() })
+            val start = 8_000L
+            val prefix = TelegramFileRangeMath.availablePrefix(32L, localPart.length(), start, false)
+            assertEquals(false, TelegramFileRangeMath.contains(start - 1L, start, prefix, localPart.length()))
+            assertEquals(false, TelegramFileRangeMath.contains(start + 32L, start, prefix, localPart.length()))
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                TelegramFileRangeMath.readAvailableRange(localPart, start + 32L, start, prefix, 1L)
+            }
+        } finally {
+            localPart.delete()
+        }
+    }
+
 }

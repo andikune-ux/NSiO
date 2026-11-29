@@ -971,13 +971,21 @@ object TelegramClientManager {
     }
 
     /** Fetch one known media message on demand; does not scan chat history. */
-    fun lookupMessageMedia(chatId: Long, messageId: Long, onFinished: (MessageMediaLookup) -> Unit) {
+    fun lookupMessageMedia(
+        chatId: Long,
+        messageId: Long,
+        shouldDeliver: () -> Boolean = { true },
+        onFinished: (MessageMediaLookup) -> Unit
+    ) {
         val activeClient = client
         if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
-            onFinished(MessageMediaLookup(failure = "Sesi Telegram belum siap"))
+            if (shouldDeliver()) onFinished(MessageMediaLookup(failure = "Sesi Telegram belum siap"))
             return
         }
         activeClient.send(TdApi.GetMessage(chatId, messageId)) { result ->
+            // A timed-out caller may no longer need this response. Ignore it before
+            // extracting or persisting metadata to avoid stale background side effects.
+            if (!shouldDeliver()) return@send
             if (client !== activeClient) {
                 onFinished(MessageMediaLookup(failure = "Sesi Telegram berubah saat pemeriksaan"))
                 return@send
@@ -1006,8 +1014,13 @@ object TelegramClientManager {
         }
     }
 
-    fun refreshMediaMessage(chatId: Long, messageId: Long, onFinished: (TelegramMedia?) -> Unit) {
-        lookupMessageMedia(chatId, messageId) { result -> onFinished(result.media) }
+    fun refreshMediaMessage(
+        chatId: Long,
+        messageId: Long,
+        shouldDeliver: () -> Boolean = { true },
+        onFinished: (TelegramMedia?) -> Unit
+    ) {
+        lookupMessageMedia(chatId, messageId, shouldDeliver) { result -> onFinished(result.media) }
     }
 
     fun removeUnavailableCandidate(context: Context, chatId: Long, messageId: Long): Boolean =
@@ -1523,23 +1536,16 @@ object TelegramClientManager {
             downloadOffset = local.downloadOffset,
             downloadCompleted = local.isDownloadingCompleted
         )
-        val relativeOffset = offset - local.downloadOffset
-        if (!TelegramFileRangeMath.contains(offset, local.downloadOffset, availablePrefix, path.length())) {
-            throw java.io.IOException("Rentang Telegram belum tersedia: posisi=$offset, awal=${local.downloadOffset}, prefix=$availablePrefix.")
-        }
-        val logicalAvailable = availablePrefix - relativeOffset
-        val physicalAvailable = (path.length() - offset).coerceAtLeast(0L)
-        val count = TelegramFileRangeMath.readableByteCount(limit, logicalAvailable, physicalAvailable)
-        if (count <= 0) throw java.io.IOException("TDLib melaporkan rentang tersedia tetapi byte belum dapat dibaca.")
         return try {
-            java.io.RandomAccessFile(path, "r").use { input ->
-                input.seek(offset)
-                val bytes = ByteArray(count)
-                input.readFully(bytes)
-                bytes
-            }
+            TelegramFileRangeMath.readAvailableRange(
+                path = path,
+                offset = offset,
+                downloadOffset = local.downloadOffset,
+                availablePrefix = availablePrefix,
+                limit = limit
+            )
         } catch (error: java.io.IOException) {
-            throw java.io.IOException("Gagal membaca rentang Telegram: fileId=${file.id}, offset=$offset, panjang=$count.", error)
+            throw java.io.IOException("Gagal membaca rentang Telegram: fileId=${file.id}, offset=$offset, downloadOffset=${local.downloadOffset}.", error)
         }
     }
 

@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.delay
@@ -84,6 +85,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var cloudStreamVerifierJob: Job? = null
     private class TelegramMetadataRecoveryRequest(resumePlayback: Boolean) {
         val resumePlayback = java.util.concurrent.atomic.AtomicBoolean(resumePlayback)
+        val promoteToPlayback = kotlinx.coroutines.CompletableDeferred<Unit>().apply {
+            if (resumePlayback) complete(Unit)
+        }
+        fun promote() {
+            resumePlayback.set(true)
+            promoteToPlayback.complete(Unit)
+        }
     }
     private val telegramMetadataRecoveryInFlight =
         java.util.concurrent.ConcurrentHashMap<String, TelegramMetadataRecoveryRequest>()
@@ -2826,7 +2834,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (existing != null) {
             // Join the in-flight exact-message lookup. Promote it to playback work
             // rather than dropping the user's Play request behind a card refresh.
-            if (resumePlayback) existing.resumePlayback.set(true)
+            if (resumePlayback) existing.promote()
             return
         }
 
@@ -2846,36 +2854,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val slots = if (resumePlayback) telegramPlaybackMetadataSlots else telegramMetadataBackgroundSlots
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            var slotAcquired = false
+            var acquiredLane: Semaphore? = null
             try {
                 if (resumePlayback) {
-                    // Playback requests wait in their own lane; thumbnail/card traffic
-                    // cannot consume these permits.
-                    slots.acquire()
-                    slotAcquired = true
+                    // Playback gets its own permit, independent of catalogue enrichment.
+                    telegramPlaybackMetadataSlots.acquire()
+                    acquiredLane = telegramPlaybackMetadataSlots
                 } else {
-                    // Background catalogue enrichment remains bounded and non-blocking.
-                    slotAcquired = slots.tryAcquire()
-                    if (!slotAcquired) {
-                        // If Play was pressed while this card request was queued,
-                        // promote it to the dedicated playback lane instead of dropping it.
+                    // Background catalogue enrichment is bounded and non-blocking.
+                    if (telegramMetadataBackgroundSlots.tryAcquire()) {
+                        acquiredLane = telegramMetadataBackgroundSlots
+                    } else {
                         telegramMetadataRecoveryInFlight.remove(item.id, request)
                         if (request.resumePlayback.get()) ensureTelegramMediaMetadata(item, resumePlayback = true)
                         return@launch
                     }
                 }
 
-                // TDLib can be slow on large channels or weak connections. 45 seconds
-                // avoids treating a normal delayed response as an immediate hard failure.
-                val media = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                    kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.TelegramMedia?> { continuation ->
-                        TelegramClientManager.refreshMediaMessage(chatId, messageId) { refreshed ->
-                            if (continuation.isActive) continuation.resume(refreshed)
+                val metadataResult = kotlinx.coroutines.CompletableDeferred<TelegramClientManager.TelegramMedia?>()
+                // TDLib itself doesn't expose cancellation for GetMessage. On timeout we
+                // cancel delivery, so a late response cannot mutate the local catalogue.
+                TelegramClientManager.refreshMediaMessage(
+                    chatId,
+                    messageId,
+                    shouldDeliver = { metadataResult.isActive }
+                ) { refreshed ->
+                    metadataResult.complete(refreshed)
+                }
+
+                // If Play is pressed while a background lookup is already running,
+                // transfer its permit to the playback lane while reusing the same exact
+                // GetMessage request. No duplicate TDLib request is sent.
+                val timedResult = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                    val result = if (acquiredLane === telegramMetadataBackgroundSlots) {
+                        select<TelegramClientManager.TelegramMedia?> {
+                            metadataResult.onAwait { it }
+                            request.promoteToPlayback.onAwait {
+                                telegramMetadataBackgroundSlots.release()
+                                acquiredLane = null
+                                telegramPlaybackMetadataSlots.acquire()
+                                acquiredLane = telegramPlaybackMetadataSlots
+                                metadataResult.await()
+                            }
                         }
+                    } else {
+                        metadataResult.await()
                     }
-                } ?: run {
+                    result
+                }
+                if (timedResult == null && !metadataResult.isCompleted) {
+                    metadataResult.cancel()
                     if (request.resumePlayback.get()) {
                         failTelegramPlaybackPreparation(
                             item.id,
@@ -2884,6 +2913,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
+                val media = timedResult
                 if (media.fileId <= 0) {
                     if (request.resumePlayback.get()) {
                         failTelegramPlaybackPreparation(item.id, "Identitas file Telegram tidak valid. Tekan Coba Lagi untuk mengulang pemulihan.")
@@ -2997,7 +3027,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } finally {
-                if (slotAcquired) slots.release()
+                acquiredLane?.release()
                 telegramMetadataRecoveryInFlight.remove(item.id, request)
             }
         }
