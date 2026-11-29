@@ -21,6 +21,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import com.lagradost.cloudstream3.app
+import com.example.data.telegram.TelegramClientManager
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
@@ -224,6 +225,9 @@ class CS3IPlayer(
     /** Delete Telegram's watched byte ranges only after Media3 releases active readers. */
     private fun clearStoppedTelegramCache(cacheKey: String?) {
         if (cacheKey.isNullOrBlank() || !cacheKey.startsWith("telegram:")) return
+        // The Media3 key and TDLib's temporary sparse file are both disposable once
+        // this item is no longer being watched. TDLib cleanup is deferred by its lease gate.
+        cacheKey.substringAfterLast(':').toIntOrNull()?.let(TelegramClientManager::deleteDownloadedFile)
         coroutineScope.launch(Dispatchers.IO) {
             repeat(40) {
                 if (DriveMediaCache.removeTelegramCacheKey(cacheKey)) return@launch
