@@ -71,6 +71,7 @@ fun MediaGridCard(
 ) {
     LaunchedEffect(item.id, item.thumbnailUrl, item.title) { onVisible?.invoke() }
     val interactionSource = remember { MutableInteractionSource() }
+    val isUnavailable = item.availabilityStatus == "UNAVAILABLE"
     var captionExpanded by remember(item.id) { mutableStateOf(false) }
     var captionHasOverflow by remember(item.id) { mutableStateOf(false) }
     val captionNeedsExpansion = captionHasOverflow
@@ -92,7 +93,7 @@ fun MediaGridCard(
                 RoundedCornerShape(18.dp)
             )
             .clip(RoundedCornerShape(18.dp))
-            .clickable(interactionSource = interactionSource, indication = null) { onClick() }
+            .clickable(enabled = !isUnavailable, interactionSource = interactionSource, indication = null) { onClick() }
             .testTag("media_card_${item.id.take(6)}")
     ) {
         Column(modifier = Modifier.padding(6.dp)) {
@@ -154,6 +155,18 @@ fun MediaGridCard(
                         contentDescription = "Favorit",
                         tint = if (item.isFavorite) AccentRed else Color.White.copy(alpha = 0.92f),
                         modifier = Modifier.size(13.dp)
+                    )
+                }
+
+                if (isUnavailable) {
+                    Material3Text(
+                        text = "TIDAK TERSEDIA",
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                            .background(Color.Black.copy(alpha = 0.82f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        color = Color.White,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
 
