@@ -77,10 +77,16 @@ internal object DriveMediaCache {
         }
     }
 
+    /** Remove only one Telegram media cache key after playback has stopped. */
+    fun removeTelegramCacheKey(cacheKey: String): Boolean = synchronized(this) {
+        if (activeReaders > 0 || maintenanceInProgress) return@synchronized false
+        val activeCache = telegramInstance ?: return@synchronized true
+        runCatching { activeCache.removeResource(cacheKey) }.isSuccess
+    }
+
     /**
-     * Telegram playback cache is independent from Drive/CloudStream and has no
-     * automatic LRU eviction. Watched byte ranges remain reusable until the user
-     * clears Android app cache; this prevents silent re-download on replay.
+     * Telegram byte ranges are retained only for the currently watched item.
+     * The player removes the item's key when playback ends, is stopped, or is replaced.
      */
     fun getTelegram(context: Context): Cache = synchronized(this) {
         check(!maintenanceInProgress) { "Cache Telegram sedang dibersihkan atau direset." }
