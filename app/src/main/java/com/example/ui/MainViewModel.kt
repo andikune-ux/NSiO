@@ -2760,12 +2760,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun ensureTelegramMediaMetadata(item: MediaItem, resumePlayback: Boolean = false) {
         if (!item.sourceType.startsWith("TELEGRAM", true) || !telegramMetadataRecoveryInFlight.add(item.id)) return
-        val initialFields = item.extraInfo.split('&').mapNotNull { part ->
-            val separator = part.indexOf('=')
-            if (separator <= 0) null else part.substring(0, separator) to part.substring(separator + 1)
-        }.toMap()
-        val chatId = initialFields["chatId"]?.toLongOrNull()
-        val messageId = initialFields["messageId"]?.toLongOrNull()
+        // extraInfo can be absent on older or partially restored rows. The stable
+        // Telegram media ID and playlist source URL retain enough information to
+        // recover the exact message without scanning the whole chat.
+        val identity = com.example.data.telegram.resolveTelegramMessageIdentity(
+            itemId = item.id,
+            extraInfo = item.extraInfo,
+            mediaUrl = item.url,
+            sourceUrl = item.sourceUrl
+        )
+        val chatId = identity?.chatId
+        val messageId = identity?.messageId
         if (chatId == null || messageId == null) {
             telegramMetadataRecoveryInFlight.remove(item.id)
             if (resumePlayback) showStatus("Identitas pesan Telegram tidak tersedia di data lokal. Sinkronkan sumber Telegram untuk memulihkannya.")
