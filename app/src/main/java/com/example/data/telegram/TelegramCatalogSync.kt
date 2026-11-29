@@ -103,9 +103,9 @@ object TelegramCatalogSync {
         }
         for (profile in listOf(profile)) {
             val playlists = database.sourcePlaylistDao().getForProfile(profile.id)
-            totalPlaylists = playlists.count { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) && (onlyPlaylistId == null || it.id == onlyPlaylistId) }
                 .filter { it.sourceType.startsWith("TELEGRAM", ignoreCase = true) }
                 .filter { onlyPlaylistId == null || it.id == onlyPlaylistId }
+            totalPlaylists = playlists.size
             mutableProgress.value = mutableProgress.value.copy(
                 totalSources = playlists.size,
                 status = if (playlists.isEmpty()) "Tidak ada sumber Telegram untuk diperbarui." else "Menyiapkan ${playlists.size} sumber Telegram…"
