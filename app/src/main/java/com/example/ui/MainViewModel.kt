@@ -1230,8 +1230,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (announceResult) {
                     val target = if (onlyPlaylistId == null) "semua sumber Telegram" else
                         sourcePlaylistDao.getForProfile(profileId).firstOrNull { it.id == onlyPlaylistId }?.name ?: "sumber Telegram"
-                    showStatus(if (added > 0) "$target diperbarui: $added media baru ditambahkan."
-                        else "$target sudah diperiksa. Tidak ada media baru yang ditemukan.")
+                    showStatus(if (added > 0) {
+                        "$target diperbarui: $added media baru ditemukan. Media belum otomatis masuk playlist; pilih melalui tombol Pilih media."
+                    } else {
+                        "$target sudah diperiksa. Tidak ada media baru sejak checkpoint terakhir."
+                    })
                 }
             } catch (error: Exception) {
                 Log.w("NSiO.TelegramSync", "Telegram refresh failed", error)
