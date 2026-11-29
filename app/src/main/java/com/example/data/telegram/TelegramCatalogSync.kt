@@ -207,7 +207,6 @@ object TelegramCatalogSync {
                     (allUnselectedCandidates.drop(candidateStart) + allUnselectedCandidates.take(candidateStart)).take(40)
                 var candidateChecked = 0
                 var candidateUnavailable = 0
-                var lastCandidateCursor = previousCandidateCursor
                 for (messageId in unselectedCandidates) {
                     val lookup = withTimeoutOrNull(8_000L) {
                         kotlinx.coroutines.suspendCancellableCoroutine<TelegramClientManager.MessageMediaLookup> { continuation ->
@@ -228,7 +227,6 @@ object TelegramCatalogSync {
                         else -> Log.w(TAG, "Kandidat pesan $messageId dipertahankan karena verifikasi gagal: ${lookup.failure}")
                     }
                     candidateChecked++
-                    lastCandidateCursor = messageId
                     candidateState.edit().putLong(candidateCursorKey, lastCandidateCursor).apply()
                     mutableProgress.value = mutableProgress.value.copy(
                         activeSource = playlist.name,
@@ -250,6 +248,7 @@ object TelegramCatalogSync {
                     .let { if (it < 0) 0 else (it + 1) % selectedRows.size.coerceAtLeast(1) }
                 val selectedRowsToVerify = if (selectedRows.isEmpty()) emptyList() else
                     (selectedRows.drop(selectedStart) + selectedRows.take(selectedStart)).take(40)
+                var selectedChecked = 0
                 var verifiedCount = 0
                 var unavailableCount = 0
                 for ((mediaId, savedItem, messageId) in selectedRowsToVerify) {
@@ -285,10 +284,11 @@ object TelegramCatalogSync {
                             Log.w(TAG, "Status media $messageId tidak berubah karena verifikasi gagal: ${lookup.failure}")
                         }
                     }
+                    selectedChecked++
                     mediaState.edit().putLong(selectedCursorKey, messageId).apply()
                     mutableProgress.value = mutableProgress.value.copy(
                         activeSource = playlist.name,
-                        status = "Memverifikasi media tersimpan • $verifiedCount tersedia • $unavailableCount tidak tersedia • $verifiedCount/${selectedRowsToVerify.size} diperiksa"
+                        status = "Memverifikasi media tersimpan • $verifiedCount tersedia • $unavailableCount tidak tersedia • $selectedChecked/${selectedRowsToVerify.size} diperiksa"
                     )
                 }
 
