@@ -13,7 +13,7 @@ data class MediaItem(
     val url: String,
     val thumbnailUrl: String = "",
     val type: String = "VIDEO", // "VIDEO", "PHOTO", "STREAM"
-    val sourceType: String = "LINK", // "LINK", "FILE", "SERVER"
+    val sourceType: String = "LINK", // "LINK", "FILE", "TELEGRAM", "CLOUDSTREAM"
     val category: String = "Umum",
     val playlistId: String = "",
     val sourceUrl: String = "",
@@ -64,6 +64,7 @@ data class ProfileSettings(
     val gridColumns: Int = 4, // Legacy compatibility
     val gridColumnsPhone: Int = 2,
     val gridColumnsTv: Int = 4,
+    // Legacy-only storage retained for Room/backup compatibility; no active Server source feature uses it.
     val serverPin: String = generateDefaultServerPin()
 )
 
