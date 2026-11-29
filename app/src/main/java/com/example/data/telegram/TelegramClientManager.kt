@@ -983,19 +983,23 @@ object TelegramClientManager {
         }
     }
 
-    fun removeUnavailableCandidate(context: Context, chatId: Long, messageId: Long): Boolean {
+    fun removeUnavailableCandidate(context: Context, chatId: Long, messageId: Long): Boolean =
+        removeUnavailableCandidates(context, chatId, setOf(messageId))
+
+    fun removeUnavailableCandidates(context: Context, chatId: Long, messageIds: Set<Long>): Boolean {
+        if (messageIds.isEmpty()) return true
         val preferences = context.applicationContext.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
         val key = "candidates_$chatId"
         val current = runCatching { JSONArray(preferences.getString(key, "[]") ?: "[]") }.getOrElse { JSONArray() }
         val retained = JSONArray()
         for (index in 0 until current.length()) {
             val item = current.optJSONObject(index) ?: continue
-            if (item.optLong("messageId") != messageId) retained.put(item)
+            if (item.optLong("messageId") !in messageIds) retained.put(item)
         }
         val committed = preferences.edit().putString(key, retained.toString()).commit()
         if (mutableState.value.mediaChatId == chatId) {
             mutableState.value = mutableState.value.copy(
-                media = mutableState.value.media.filterNot { it.messageId == messageId }
+                media = mutableState.value.media.filterNot { it.messageId in messageIds }
             )
         }
         return committed
