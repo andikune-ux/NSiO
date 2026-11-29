@@ -329,12 +329,18 @@ class CS3IPlayer(
                     } else {
                         DefaultDataSource.Factory(context, httpDataSourceFactory)
                     }
-                // Every remote source shares one Media3 SimpleCache and its 1 GiB LRU
-                // limit. Telegram bytes arrive from TDLib in small ranges on demand.
+                // Telegram uses a dedicated non-evicting cache so previously watched
+                // byte ranges remain available for replay until the user clears app cache.
+                // Other remote sources retain the shared bounded Drive/CloudStream cache.
+                val selectedCache = if (activeMediaCacheKey?.startsWith("telegram:") == true) {
+                    DriveMediaCache.getTelegram(context)
+                } else {
+                    DriveMediaCache.get(context)
+                }
                 return if (activeMediaCacheKey != null) {
                     DriveMediaCache.track(
                         CacheDataSource.Factory()
-                            .setCache(DriveMediaCache.get(context))
+                            .setCache(selectedCache)
                             .setUpstreamDataSourceFactory(upstreamFactory)
                             .setCacheKeyFactory { dataSpec ->
                                 MediaCacheIdentity.forCacheRequest(
