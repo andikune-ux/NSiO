@@ -190,9 +190,12 @@ object TelegramCatalogSync {
                 val mediaState = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                 val checkpointKey = "last_seen_message_$chatId"
                 val previousCheckpoint = mediaState.getLong(checkpointKey, 0L)
-                // A checkpoint can survive an interrupted/legacy import while the playlist
-                // itself is still empty. Backfill accessible history instead of skipping it.
-                val initialBackfill = existing.isEmpty()
+                // The old importer could leave a checkpoint after a partial/limited scan.
+                // Use an explicit completion marker so even a partially populated playlist
+                // receives one complete history backfill. Stable message IDs prevent duplicates.
+                val backfillCompleteKey = "history_backfill_complete_$chatId"
+                val backfillComplete = mediaState.getBoolean(backfillCompleteKey, false)
+                val initialBackfill = !backfillComplete
                 val scanCheckpoint = if (initialBackfill) 0L else previousCheckpoint
                 TelegramClientManager.loadNewChatMedia(
                     chatId,
@@ -482,9 +485,12 @@ object TelegramCatalogSync {
                     if (scanFailure != null) {
                         failures += "Playlist '${playlist.name}': $scanFailure"
                         Log.w(TAG, "Refresh chat $chatId tidak selesai: $scanFailure")
-                    } else if (newestMessageId > previousCheckpoint) {
-                        check(mediaState.edit().putLong(checkpointKey, newestMessageId).commit()) {
-                            "Checkpoint Telegram untuk '${playlist.name}' gagal disimpan."
+                    } else {
+                        val editor = mediaState.edit()
+                        if (newestMessageId > previousCheckpoint) editor.putLong(checkpointKey, newestMessageId)
+                        if (initialBackfill) editor.putBoolean(backfillCompleteKey, true)
+                        check(editor.commit()) {
+                            "Checkpoint/backfill Telegram untuk '${playlist.name}' gagal disimpan."
                         }
                     }
                     mutableProgress.value = mutableProgress.value.copy(
