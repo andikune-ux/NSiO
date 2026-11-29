@@ -1205,7 +1205,8 @@ object TelegramClientManager {
                             val merged = mutableState.value.media.associateBy { it.messageId }.toMutableMap()
                             newMedia.forEach { merged[it.messageId] = it }
                             mutableState.value = mutableState.value.copy(
-                                media = merged.values.sortedByDescending { it.createdAt }
+                                media = merged.values.sortedByDescending { it.createdAt },
+                                message = "Ditemukan ${merged.size} foto/video. Mencari halaman media berikutnya…"
                             )
                         }
                         // Continue even when fewer than 100 results were returned.
