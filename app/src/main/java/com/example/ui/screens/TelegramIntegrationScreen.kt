@@ -129,6 +129,9 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
 
     LaunchedEffect(state.stage) {
         when (state.stage) {
+            TelegramClientManager.AuthStage.INITIALIZING,
+            TelegramClientManager.AuthStage.ERROR,
+            TelegramClientManager.AuthStage.NOT_CONFIGURED -> loginStep = 0
             TelegramClientManager.AuthStage.WAITING_PHONE -> loginStep = 2
             TelegramClientManager.AuthStage.WAITING_CODE -> loginStep = 3
             TelegramClientManager.AuthStage.WAITING_PASSWORD -> loginStep = 4
@@ -214,7 +217,7 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                         Text(state.message.takeIf { it.isNotBlank() && it != "Telegram belum dihubungkan." } ?: "Menyiapkan penyimpanan Telegram baru…", fontSize = 11.sp)
                     }
                 } else {
-                    AnimatedContent(targetState = loginStep, transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut()) }, label = "telegram_login_steps") { step ->
+                    AnimatedContent(targetState = if (state.stage == TelegramClientManager.AuthStage.READY) 5 else loginStep, transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut()) }, label = "telegram_login_steps") { step ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             when (step) {
                                 0 -> {
@@ -243,7 +246,18 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                 4 -> { TextButton(onClick = { loginStep = 3 }) { Text("Kembali") }; Text("Verifikasi dua langkah"); OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password 2FA") }, visualTransformation = PasswordVisualTransformation()); Button(onClick = { runCatching { TelegramClientManager.submitPassword(password) }.onFailure { feedback = it.localizedMessage } }, enabled = password.isNotBlank() && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text("Masuk") } }
                                 else -> {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        androidx.compose.material3.Icon(Icons.Default.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                                        Surface(
+                                            modifier = Modifier.size(42.dp),
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.primary
+                                        ) {
+                                            androidx.compose.material3.Icon(
+                                                Icons.Default.Send,
+                                                contentDescription = "Telegram",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.padding(9.dp)
+                                            )
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(state.accountName.ifBlank { "Akun Telegram" }, fontWeight = FontWeight.Bold)
                                             Text("Telegram terhubung", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
