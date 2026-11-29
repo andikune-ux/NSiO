@@ -1021,7 +1021,12 @@ object TelegramClientManager {
         val app = appContext ?: return
         migrateLegacyCandidateCache(app, chatId)
         val saved = runCatching {
-            TelegramMediaCatalogStore(app).use { it.upsert(chatId, mediaItems) }
+            TelegramMediaCatalogStore(app).use {
+                val sourceTitle = sourceChatMetadata[chatId]?.title
+                    ?: mutableState.value.chats.firstOrNull { it.id == chatId }?.title
+                    ?: "Telegram"
+                it.upsert(chatId, mediaItems, sourceTitle)
+            }
             true
         }.getOrDefault(false)
         if (!saved) {
@@ -1078,7 +1083,12 @@ object TelegramClientManager {
         }
         val parsed = parsedResult.getOrThrow()
         val migrated = runCatching {
-            TelegramMediaCatalogStore(context).use { it.upsert(chatId, parsed) }
+            TelegramMediaCatalogStore(context).use {
+                val sourceTitle = sourceChatMetadata[chatId]?.title
+                    ?: mutableState.value.chats.firstOrNull { it.id == chatId }?.title
+                    ?: "Telegram"
+                it.upsert(chatId, parsed, sourceTitle)
+            }
             true
         }.getOrDefault(false)
         if (migrated) preferences.edit().remove(key).commit()
