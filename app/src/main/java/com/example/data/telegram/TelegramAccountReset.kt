@@ -112,6 +112,8 @@ object TelegramAccountReset {
                                 .edit().clear().commit()) { "Katalog sumber Telegram gagal dibersihkan." }
                             check(app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                                 .edit().clear().commit()) { "Metadata media Telegram gagal dibersihkan." }
+                            check(app.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
+                                .edit().clear().commit()) { "Metadata avatar sumber Telegram gagal dibersihkan." }
                             check(app.getSharedPreferences("telegram_legacy_cache_migration", Context.MODE_PRIVATE)
                                 .edit().clear().commit()) { "Status migrasi cache Telegram gagal dibersihkan." }
                             check(app.getSharedPreferences("nsio_telegram_profile_binding", Context.MODE_PRIVATE)
