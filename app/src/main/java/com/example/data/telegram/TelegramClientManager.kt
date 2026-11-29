@@ -521,7 +521,7 @@ object TelegramClientManager {
                 mutableState.value = mutableState.value.copy(stage = AuthStage.READY, message = "Telegram terhubung.")
                 client?.send(TdApi.GetMe()) { result ->
                     if (result is TdApi.User) {
-                        val displayName = listOf(result.firstName, result.lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { result.username }
+                        val displayName = listOf(result.firstName, result.lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Akun Telegram" }
                         mutableState.value = mutableState.value.copy(accountName = displayName)
                     }
                 }
@@ -1407,14 +1407,21 @@ object TelegramClientManager {
     @Synchronized
     fun closeForAccountReset(onClosed: (Boolean) -> Unit) {
         if (clientClosing) { onClosed(false); return }
-        if (client == null) { onClosed(true); return }
+        val activeClient = client
+        if (activeClient == null) { onClosed(true); return }
         val completed = java.util.concurrent.atomic.AtomicBoolean(false)
         val timeout = Runnable { if (completed.compareAndSet(false, true)) onClosed(false) }
         initializationHandler.postDelayed(timeout, 25_000L)
-        closeClientForLifecycle(allowRecoveryOnFailure = false, onClosed = {
-            initializationHandler.removeCallbacks(timeout)
-            if (completed.compareAndSet(false, true)) onClosed(true)
-        })
+        // Revoke this device's Telegram authorization before deleting local session files.
+        activeClient.send(TdApi.LogOut()) {
+            synchronized(this) {
+                if (client !== activeClient || completed.get()) return@synchronized
+                closeClientForLifecycle(allowRecoveryOnFailure = false, onClosed = {
+                    initializationHandler.removeCallbacks(timeout)
+                    if (completed.compareAndSet(false, true)) onClosed(true)
+                })
+            }
+        }
     }
 
     /** Clear in-memory account references after the persistent data reset succeeds. */
