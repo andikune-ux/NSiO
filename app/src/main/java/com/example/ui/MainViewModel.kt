@@ -2953,6 +2953,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    player.clearError()
+                    player.stop()
+                    _currentlyPlaying.value = item
+                    _playbackPreparationMessage.value = "Memulihkan sumber dan identitas pesan Telegram..."
+                    _telegramPlaybackPreparationFailed.value = false
+                }
                 val identity = com.example.data.telegram.resolveTelegramMessageIdentity(
                     itemId = item.id, extraInfo = item.extraInfo, mediaUrl = item.url, sourceUrl = item.sourceUrl
                 )
@@ -2984,9 +2991,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: identityMatches.singleOrNull()
                     ?: sourceMatches.singleOrNull()
                 if (playlist == null) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        showStatus("Playlist asal video tidak ditemukan. Data lokal dipertahankan.")
-                    }
+                    failTelegramPlaybackPreparation("Playlist asal video tidak ditemukan. Data lokal tetap dipertahankan.")
                     return@launch
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -3010,9 +3015,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             "Playlist tidak ikut diproses oleh sinkronisasi."
                         else -> syncProgress.status.ifBlank { "Status sinkronisasi belum dapat dipastikan." }
                     }
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        showStatus("$reason Pemutaran tidak diulang menggunakan data lama.")
-                    }
+                    failTelegramPlaybackPreparation("$reason Pemutaran tidak diulang menggunakan data lama.")
                     return@launch
                 }
                 val rows = mediaDao.getMediaListForProfile(profileId)
@@ -3030,19 +3033,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: titleMatches.singleOrNull()?.takeIf { telegramPlaybackUrl(it.url, it.extraInfo) != null }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                     if (recovered != null) {
-                        playMedia(recovered)
+                        _playbackPreparationMessage.value = null
+                        _telegramPlaybackPreparationFailed.value = false
+                        playMedia(recovered, skipTelegramMetadataRefresh = true)
                         showStatus("Identitas video berhasil dipulihkan. Melanjutkan pemutaran.")
                     } else {
-                        showStatus("Sinkronisasi selesai, tetapi pesan asal video belum dapat dipastikan. Video lain dengan judul serupa tidak akan dipilih otomatis.")
+                        failTelegramPlaybackPreparation("Sinkronisasi selesai, tetapi pesan asal video belum dapat dipastikan. Video lain dengan judul serupa tidak akan dipilih otomatis.")
                     }
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w("NSiO.TelegramPlayback", "Refresh source before playback failed for ${item.id}", error)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    showStatus("Sinkronisasi Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}. Data lama tetap dipertahankan.")
-                }
+                failTelegramPlaybackPreparation("Sinkronisasi Telegram gagal: ${error.localizedMessage ?: error.javaClass.simpleName}. Data lama tetap dipertahankan.")
             }
         }
     }
