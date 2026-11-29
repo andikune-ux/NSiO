@@ -377,9 +377,12 @@ object TelegramCatalogSync {
                                         val refreshedExtension = resolveTelegramPlaybackFormat(media.mimeType).extension
                                         val refreshedUrl = "telegram://media/${media.chatId}/${media.messageId}/${media.fileId}.${refreshedExtension}"
                                         val refreshedExtraInfo = "chatId=${media.chatId}&messageId=${media.messageId}&fileId=${media.fileId}&mimeType=${media.mimeType}&thumbnailFileId=${media.thumbnailFileId}"
+                                        val legacyFilenameTitle = current.title.substringAfterLast('.').lowercase() in
+                                            setOf("mp4", "mkv", "webm", "mov", "avi", "m4v")
                                         val genericTitle = current.title.isBlank() ||
                                             current.title.equals("Video Telegram", true) ||
-                                            current.title.equals("Foto Telegram", true)
+                                            current.title.equals("Foto Telegram", true) ||
+                                            legacyFilenameTitle
                                         val refreshedTitle = if (genericTitle) {
                                             media.caption.takeIf { it.isNotBlank() }?.lineSequence()?.firstOrNull()?.take(120)
                                                 ?: media.title.ifBlank { current.title }
