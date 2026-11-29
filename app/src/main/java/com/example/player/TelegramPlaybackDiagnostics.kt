@@ -101,7 +101,7 @@ object TelegramPlaybackDiagnostics {
     }
 
     fun clear(context: Context) {
-        synchronized(this) {
+        synchronized(lock) {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().remove(KEY_ENTRIES).commit()
         }
