@@ -30,6 +30,12 @@ object TelegramClientManager {
 
     data class TelegramChat(val id: Long, val title: String, val kind: String, val unreadCount: Int, val photoFileId: Int = 0, val isArchived: Boolean = false, val photoPath: String = "")
 
+    data class MessageMediaLookup(
+        val media: TelegramMedia? = null,
+        val confirmedUnavailable: Boolean = false,
+        val failure: String? = null
+    )
+
     data class TelegramMedia(
         val chatId: Long,
         val messageId: Long,
@@ -903,15 +909,58 @@ object TelegramClientManager {
     }
 
     /** Fetch one known media message on demand; does not scan chat history. */
-    fun refreshMediaMessage(chatId: Long, messageId: Long, onFinished: (TelegramMedia?) -> Unit) {
+    fun lookupMessageMedia(chatId: Long, messageId: Long, onFinished: (MessageMediaLookup) -> Unit) {
         val activeClient = client
         if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
-            onFinished(null)
+            onFinished(MessageMediaLookup(failure = "Sesi Telegram belum siap"))
             return
         }
         activeClient.send(TdApi.GetMessage(chatId, messageId)) { result ->
-            onFinished((result as? TdApi.Message)?.let { extractMedia(chatId, it) })
+            if (client !== activeClient) {
+                onFinished(MessageMediaLookup(failure = "Sesi Telegram berubah saat pemeriksaan"))
+                return@send
+            }
+            when (result) {
+                is TdApi.Message -> {
+                    val media = extractMedia(chatId, result)
+                    if (media == null) {
+                        onFinished(MessageMediaLookup(confirmedUnavailable = true))
+                    } else {
+                        onFinished(MessageMediaLookup(media = media))
+                    }
+                }
+                is TdApi.Error -> {
+                    if (result.code == 404) {
+                        onFinished(MessageMediaLookup(confirmedUnavailable = true))
+                    } else {
+                        onFinished(MessageMediaLookup(failure = "TDLib ${result.code}: ${result.message}"))
+                    }
+                }
+                else -> onFinished(MessageMediaLookup(failure = "Respons TDLib tidak dikenal"))
+            }
         }
+    }
+
+    fun refreshMediaMessage(chatId: Long, messageId: Long, onFinished: (TelegramMedia?) -> Unit) {
+        lookupMessageMedia(chatId, messageId) { result -> onFinished(result.media) }
+    }
+
+    fun removeUnavailableCandidate(context: Context, chatId: Long, messageId: Long): Boolean {
+        val preferences = context.applicationContext.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+        val key = "candidates_$chatId"
+        val current = runCatching { JSONArray(preferences.getString(key, "[]") ?: "[]") }.getOrElse { JSONArray() }
+        val retained = JSONArray()
+        for (index in 0 until current.length()) {
+            val item = current.optJSONObject(index) ?: continue
+            if (item.optLong("messageId") != messageId) retained.put(item)
+        }
+        val committed = preferences.edit().putString(key, retained.toString()).commit()
+        if (mutableState.value.mediaChatId == chatId) {
+            mutableState.value = mutableState.value.copy(
+                media = mutableState.value.media.filterNot { it.messageId == messageId }
+            )
+        }
+        return committed
     }
 
     /** Persist only media metadata discovered from a source; this never imports it into a playlist. */
