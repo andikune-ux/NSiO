@@ -290,7 +290,7 @@ object TelegramClientManager {
     private fun persistPendingUnreferencedFileCleanup() {
         val snapshot = pendingUnreferencedFileCleanup.mapTo(linkedSetOf(), Int::toString)
         appContext?.getSharedPreferences("telegram_cache_cleanup", Context.MODE_PRIVATE)
-            ?.edit()?.putStringSet("pending_file_ids", snapshot)?.apply()
+            ?.edit()?.putStringSet("pending_file_ids", snapshot)?.commit()
     }
 
     private fun retryPendingUnreferencedFileCleanup() {
@@ -1979,6 +1979,9 @@ object TelegramClientManager {
     @Synchronized
     fun completeAccountReset() {
         downloadCallbacks.clear()
+        pendingUnreferencedFileCleanup.clear()
+        unreferencedFileCleanupRetries.clear()
+        appContext?.getSharedPreferences("telegram_cache_cleanup", Context.MODE_PRIVATE)?.edit()?.clear()?.commit()
         thumbnailDownloadsInFlight.clear()
         botInteractionChecksInFlight.clear()
         verifiedBotChats.clear()
