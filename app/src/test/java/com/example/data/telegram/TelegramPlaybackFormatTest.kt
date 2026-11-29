@@ -23,4 +23,12 @@ class TelegramPlaybackFormatTest {
         assertEquals("video/webm", telegramPlaybackMimeType(null, "telegram://media/1/2/3.webm"))
         assertEquals("video/x-matroska", telegramPlaybackMimeType(null, "telegram://media/1/2/3.mkv"))
     }
+    @Test
+    fun mapsTelegramPhotoFormatsWithoutTreatingThemAsMp4() {
+        assertEquals(TelegramPlaybackFormat("jpg", "image/jpeg"), resolveTelegramPlaybackFormat("image/jpeg"))
+        assertEquals(TelegramPlaybackFormat("png", "image/png"), resolveTelegramPlaybackFormat("image/png"))
+        assertEquals(TelegramPlaybackFormat("webp", "image/webp"), resolveTelegramPlaybackFormat("image/webp"))
+        assertEquals("image/jpeg", telegramPlaybackMimeType("image/jpeg", "telegram://media/1/2/3.jpg"))
+    }
+
 }
