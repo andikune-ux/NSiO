@@ -1597,6 +1597,44 @@ object TelegramClientManager {
         }
     }
 
+    /** Delete only TDLib local cache records that are no longer referenced by any saved source. */
+    fun deleteUnreferencedDownloadedFiles(fileIds: Set<Int>, onFinished: (Int, Int) -> Unit) {
+        val targets = fileIds.filter { it > 0 }.distinct()
+        if (targets.isEmpty()) {
+            onFinished(0, 0)
+            return
+        }
+        val activeClient = client
+        if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
+            onFinished(0, targets.size)
+            return
+        }
+        val completed = java.util.concurrent.atomic.AtomicInteger(0)
+        val deleted = java.util.concurrent.atomic.AtomicInteger(0)
+        val failed = java.util.concurrent.atomic.AtomicInteger(0)
+        targets.forEach { fileId ->
+            runCatching {
+                activeClient.send(TdApi.DeleteFile(fileId)) { result ->
+                    if (result is TdApi.Ok) deleted.incrementAndGet()
+                    else {
+                        failed.incrementAndGet()
+                        if (result is TdApi.Error) {
+                            android.util.Log.w("NSiO.Telegram", "TDLib source cache cleanup failed for $fileId: ${result.message}")
+                        }
+                    }
+                    if (completed.incrementAndGet() == targets.size) {
+                        onFinished(deleted.get(), failed.get())
+                    }
+                }
+            }.onFailure {
+                failed.incrementAndGet()
+                if (completed.incrementAndGet() == targets.size) {
+                    onFinished(deleted.get(), failed.get())
+                }
+            }
+        }
+    }
+
     /**
      * Only chats with an actual Main/Archive dialog position may enter the automatic
      * integration catalog. Resolving a public link is not enough to create a catalog row.
