@@ -1640,6 +1640,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (!sourceStillUsed) {
                     chatId?.let { id ->
+                        val sourceDownloads = database.downloadDao().getTelegramDownloads().filter { download ->
+                            download.url.startsWith("telegram://media/$id/") ||
+                                download.mediaId.contains(":$id:")
+                        }
+                        val sourceDownloadIds = sourceDownloads.mapTo(hashSetOf()) { it.id }
+                        val otherDownloadPaths = database.downloadDao().getAllDownloadsSnapshot()
+                            .filterNot { it.id in sourceDownloadIds }
+                            .mapTo(hashSetOf()) { it.localPath }
+                            .filterTo(hashSetOf()) { it.isNotBlank() }
+                        sourceDownloads.forEach { download ->
+                            downloadManager.cancelDownload(download.id)
+                            val localPath = download.localPath
+                            if (localPath.isNotBlank() && localPath !in otherDownloadPaths) {
+                                val finalFile = File(localPath)
+                                val partialFile = File("$localPath.part")
+                                if (finalFile.exists() && !finalFile.delete()) {
+                                    localCleanupWarnings += "unduhan Telegram ${finalFile.name} gagal dihapus"
+                                }
+                                if (partialFile.exists() && !partialFile.delete()) {
+                                    localCleanupWarnings += "file sementara Telegram ${partialFile.name} gagal dihapus"
+                                }
+                            }
+                            runCatching { database.downloadDao().deleteDownload(download) }
+                                .onFailure { localCleanupWarnings += "catatan unduhan Telegram gagal dihapus" }
+                        }
                         val telegramState = app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
                         val removedFileIds = mutableSetOf<Int>()
                         val retainedFileIds = mutableSetOf<Int>()
