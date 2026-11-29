@@ -1381,9 +1381,7 @@ fun HomeScreen(
                                             )
                                             .clip(RoundedCornerShape(18.dp))
                                             .clickable {
-                                                if (key == "SERVER" && !isServerUnlocked) {
-                                                    showServerPinDialog = true
-                                                } else if (key.startsWith("TELEGRAM", true) && !isTelegramUnlocked) {
+                                                if (key.startsWith("TELEGRAM", true) && !isTelegramUnlocked) {
                                                     pendingTelegramFilter = key
                                                     showTelegramPinDialog = true
                                                 } else {
