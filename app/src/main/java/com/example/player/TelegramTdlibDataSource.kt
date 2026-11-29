@@ -16,7 +16,16 @@ import kotlin.math.min
  */
 @UnstableApi
 internal class TelegramTdlibDataSource(
-    private val fileSizeProvider: (Int) -> Long = { TelegramClientManager.getFileBlocking(it).size },
+    private val fileSizeProvider: (Int) -> Long = { id ->
+        val file = TelegramClientManager.getFileBlocking(id)
+        val local = file.local
+        val localPath = local.path.takeIf { it.isNotBlank() }?.let(::java.io.File)
+        TelegramPlaybackDiagnostics.record(
+            "Status file lokal TDLib",
+            "fileId=$id; fileSize=${file.size}; pathExists=${localPath?.isFile == true}; pathLength=${localPath?.takeIf { it.isFile }?.length() ?: 0L}; downloadOffset=${local.downloadOffset}; downloadedPrefixSize=${local.downloadedPrefixSize}; downloading=${local.isDownloadingActive}; completed=${local.isDownloadingCompleted}"
+        )
+        file.size
+    },
     private val identityResolver: (Long, Long, Int) -> Int = { _, _, fileId -> fileId },
     private val rangeReader: (Int, Long, Long) -> ByteArray = { id, offset, limit ->
         TelegramClientManager.readFileRangeBlocking(id, offset, limit)
