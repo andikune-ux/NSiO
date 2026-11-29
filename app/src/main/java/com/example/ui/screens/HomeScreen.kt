@@ -114,6 +114,7 @@ import com.example.data.model.MediaItem
 import com.example.data.model.WatchHistoryPolicy
 import com.example.ui.MainViewModel
 import com.example.data.telegram.TelegramClientManager
+import com.example.data.security.TelegramPinStore
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.PinDialog
 import com.example.ui.components.liquidGlass
@@ -144,6 +145,7 @@ fun HomeScreen(
     val telegramConnection by TelegramClientManager.state.collectAsState()
     val activeProfile by viewModel.activeProfile.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val context = LocalContext.current
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
     val selectedSort by viewModel.selectedSort.collectAsState()
@@ -2562,7 +2564,7 @@ fun HomeScreen(
         PinDialog(
             title = "Keamanan Playlist Telegram",
             subtitle = "Masukkan PIN NSiO untuk membuka daftar dan media Telegram.",
-            expectedPin = settings.serverPin,
+            expectedPin = TelegramPinStore.getPin(context).orEmpty(),
             onSuccess = {
                 viewModel.unlockTelegramAccess()
                 if (pendingTelegramFilter == "__EXPAND_TELEGRAM__") {
