@@ -191,13 +191,11 @@ fun HomeScreen(
             }?.takeIf { !it.first.isNullOrBlank() }?.let { it.first!! to it.second }
         }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
     }
-    val isServerUnlocked by viewModel.isServerUnlocked.collectAsState()
     val isTelegramUnlocked by viewModel.isTelegramUnlocked.collectAsState()
 
     // 2-stage interaction: Normal compact mode vs Floating Curtain Overlay
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var cloudStreamSearchRequest by rememberSaveable { mutableStateOf(0) }
-    var showServerPinDialog by rememberSaveable { mutableStateOf(false) }
     var showTelegramPinDialog by rememberSaveable { mutableStateOf(false) }
     var pendingTelegramFilter by remember { mutableStateOf<String?>(null) }
     var showPlaylistPicker by rememberSaveable { mutableStateOf(false) }
@@ -270,7 +268,6 @@ fun HomeScreen(
     var expandedPlaylistCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var expandedCatalogKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showCloudStreamOrderDialog by rememberSaveable { mutableStateOf(false) }
-    var pendingPlaylistFilter by remember { mutableStateOf<String?>(null) }
     var expandedSourceType by rememberSaveable { mutableStateOf<String?>(null) }
     val expandedSearchFocusRequester = remember { FocusRequester() }
 
@@ -341,7 +338,6 @@ fun HomeScreen(
     }
 
     val filteredItems = mediaList.filter { item ->
-        val matchesServerAccess = item.sourceType != "SERVER" || isServerUnlocked
         val matchesTelegramAccess = !item.sourceType.startsWith("TELEGRAM", true) || isTelegramUnlocked
         val matchesSearch = searchQuery.isEmpty() ||
                 item.title.contains(searchQuery, ignoreCase = true) ||
@@ -361,7 +357,6 @@ fun HomeScreen(
             "REPO" -> item.sourceType == "REPO"
             "CLOUDSTREAM" -> item.sourceType == "CLOUDSTREAM"
             "FILE" -> item.sourceType == "FILE"
-            "SERVER" -> item.sourceType == "SERVER"
             "FAV" -> item.isFavorite
             else -> if (selectedFilter.startsWith("CATEGORY:")) {
                 val selectedCategory = selectedFilter.removePrefix("CATEGORY:")
@@ -379,7 +374,7 @@ fun HomeScreen(
                 item.sourceType == "CLOUDSTREAM" && item.repositoryId == selectedFilter.removePrefix("CLOUDSTREAM_REPO:")
             } else true
         }
-        matchesServerAccess && matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories
+        matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories && item.sourceType != "SERVER"
     }
 
     val filteredList = when (selectedSort) {
@@ -772,7 +767,6 @@ fun HomeScreen(
                                     "REPO" -> 3
                                     "CLOUDSTREAM" -> 4
                                     "FILE" -> 5
-                                    "SERVER" -> 6
                                     else -> 6
                                 }
                             }.thenBy { it })
@@ -801,7 +795,6 @@ fun HomeScreen(
                                             "CLOUDSTREAM" -> "CloudStream"
                                             "TELEGRAM" -> "Telegram"
                                             "FILE" -> "File Lokal"
-                                            "SERVER" -> "Server"
                                             else -> sourceType.ifBlank { "Sumber Lain" }
                                         },
                                         fontSize = 13.sp,
@@ -1328,7 +1321,6 @@ fun HomeScreen(
                                     "REPO" to "Repo CloudStream",
                                     "CLOUDSTREAM" to "Katalog CloudStream",
                                     "FILE" to "File Lokal",
-                                    "SERVER" to "Server Upload",
                                     "FAV" to "Favorit"
                                 )
                                 val categoryFilters = mediaList
@@ -1554,32 +1546,6 @@ fun HomeScreen(
                                             Text("Telegram", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                             Spacer(Modifier.weight(1f))
                                             Text("${telegramPlaylists.size}  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(13.dp))
-                                            .background(if (selectedFilter == "SERVER") accentColor.copy(alpha = 0.16f) else Color.Transparent)
-                                            .clickable {
-                                                if (isServerUnlocked) {
-                                                    viewModel.selectFilter("SERVER")
-                                                } else {
-                                                    pendingPlaylistFilter = "SERVER"
-                                                    showServerPinDialog = true
-                                                }
-                                                showPlaylistPicker = false
-                                                expandedPlaylistCategory = null
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 11.dp)
-                                            .testTag("playlist_filter_all_servers")
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.Lock, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(9.dp))
-                                            Text("Semua Server", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                            Spacer(Modifier.weight(1f))
-                                            Text(if (isServerUnlocked) "Terbuka" else "PIN", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                                         }
                                     }
                                 } else if (expandedPlaylistCategory == "DRIVE") {
@@ -2586,18 +2552,4 @@ fun HomeScreen(
         )
     }
 
-    if (showServerPinDialog) {
-        PinDialog(
-            title = "Akses Server",
-            subtitle = "Masukkan PIN server untuk menampilkan media server",
-            expectedPin = settings.serverPin,
-            onSuccess = {
-                viewModel.unlockServerAccess()
-                viewModel.selectFilter(pendingPlaylistFilter ?: "SERVER")
-                pendingPlaylistFilter = null
-                showServerPinDialog = false
-            },
-            onDismiss = { pendingPlaylistFilter = null; showServerPinDialog = false }
-        )
-    }
 }
