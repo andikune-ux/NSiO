@@ -113,7 +113,6 @@ import com.example.data.model.MediaSourceClassifier
 import com.example.data.model.MediaItem
 import com.example.data.model.WatchHistoryPolicy
 import com.example.ui.MainViewModel
-import com.example.data.telegram.TelegramClientManager
 import com.example.data.security.TelegramPinStore
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.PinDialog
@@ -142,7 +141,6 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val mediaList by viewModel.mediaList.collectAsState()
-    val telegramConnection by TelegramClientManager.state.collectAsState()
     val activeProfile by viewModel.activeProfile.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val context = LocalContext.current
