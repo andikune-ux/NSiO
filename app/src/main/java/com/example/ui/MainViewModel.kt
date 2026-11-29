@@ -3009,7 +3009,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun refreshTelegramSourceAndResume(item: MediaItem) {
         if (!item.sourceType.startsWith("TELEGRAM", true)) return
-        val profileId = _activeProfile.value?.id ?: item.profileId
+        // The Telegram session is global, but its playlist remains owned by the item's profile.
+        val profileId = item.profileId.ifBlank { _activeProfile.value?.id.orEmpty() }
         if (profileId.isBlank()) {
             showStatus("Profil NSiO belum siap. Coba lagi setelah profil dimuat.")
             return
