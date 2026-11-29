@@ -21,7 +21,7 @@ internal class TelegramTdlibDataSource(
         TelegramClientManager.readFileRangeBlocking(id, offset, limit)
     },
     private val beginStreamLease: () -> Boolean = { TelegramClientManager.beginMediaStream() },
-    private val endStreamLease: () -> Unit = { endStreamLease() }
+    private val endStreamLease: () -> Unit = { TelegramClientManager.endMediaStream() }
 ) : DataSource {
     private var currentUri: Uri? = null
     private var fileId: Int = 0
@@ -48,12 +48,12 @@ internal class TelegramTdlibDataSource(
                 .toIntOrNull()
                 ?: throw IOException("ID file Telegram tidak valid.")
             position = dataSpec.position
-            val metadata = try {
-                TelegramClientManager.getFileBlocking(fileId)
+            val metadataSize = try {
+                fileSizeProvider(fileId)
             } catch (error: Exception) {
                 throw IOException("Tidak dapat membaca metadata file Telegram.", error)
             }
-            totalLength = metadata.size.takeIf { it > 0L } ?: C.LENGTH_UNSET.toLong()
+            totalLength = metadataSize.takeIf { it > 0L } ?: C.LENGTH_UNSET.toLong()
             if (totalLength != C.LENGTH_UNSET.toLong() && position > totalLength) {
                 throw IOException("Posisi baca melewati ukuran file Telegram.")
             }
