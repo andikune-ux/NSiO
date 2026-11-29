@@ -33,6 +33,8 @@ import com.example.data.telegram.TelegramClientManager
 import com.example.data.telegram.TelegramAccountReset
 import com.example.data.telegram.TelegramCatalogSync
 import com.example.data.telegram.telegramPlaybackMimeType
+import com.example.data.telegram.telegramPlaybackUrl
+import com.example.data.telegram.resolveTelegramPlaybackFormat
 import kotlin.coroutines.resume
 import com.example.data.plugin.PluginManager
 import com.example.player.PlayerRuntime
@@ -2814,11 +2816,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     (thumbnailFile != null && !thumbnailFile.isFile)
                 val thumbnailId = fields["thumbnailFileId"]?.toIntOrNull()
                     ?.takeIf { it > 0 } ?: media.thumbnailFileId
-                val extra = current.extraInfo.split('&')
-                    .filter { it.substringBefore('=') != "thumbnailFileId" }
-                    .plus(if (thumbnailId > 0) listOf("thumbnailFileId=$thumbnailId") else emptyList())
-                    .joinToString("&")
-                if (extra != updated.extraInfo) updated = updated.copy(extraInfo = extra)
+                val refreshedExtension = resolveTelegramPlaybackFormat(media.mimeType).extension
+                val refreshedStreamUrl = "telegram://media/\${media.chatId}/\${media.messageId}/\${media.fileId}.$refreshedExtension"
+                val extra = "chatId=\${media.chatId}&messageId=\${media.messageId}&fileId=\${media.fileId}&mimeType=\${media.mimeType}&thumbnailFileId=$thumbnailId"
+                if (extra != updated.extraInfo || updated.url != refreshedStreamUrl) {
+                    updated = updated.copy(url = refreshedStreamUrl, extraInfo = extra)
+                }
 
                 if (thumbnailMissing && thumbnailId > 0) {
                     val downloaded = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
@@ -2888,15 +2891,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            if (item.sourceType.equals("TELEGRAM", ignoreCase = true)) {
-                // Telegram extraInfo contains source identifiers and MIME metadata, not HTTP headers.
+            if (item.sourceType.startsWith("TELEGRAM", ignoreCase = true)) {
+                // Telegram rows must never fall through to HTTP: legacy HTTPS stream URLs
+                // can be expired and return 403 even while the TDLib session is valid.
                 val declaredMimeType = headers.remove("mimeType")
                 headers.remove("chatId")
                 headers.remove("messageId")
                 headers.remove("fileId")
-                val mimeType = telegramPlaybackMimeType(declaredMimeType, item.url)
+                headers.remove("thumbnailFileId")
+                val telegramUrl = telegramPlaybackUrl(item.url, item.extraInfo)
+                if (telegramUrl == null) {
+                    ensureTelegramMediaMetadata(item)
+                    showStatus("Metadata file Telegram belum lengkap. NSiO sedang memperbarui identitas pesan; coba putar lagi setelah pembaruan selesai.")
+                    return
+                }
+                val mimeType = telegramPlaybackMimeType(declaredMimeType, telegramUrl)
                 player.playWithMimeType(
-                    url = normalizePlaybackUrl(item.url),
+                    url = telegramUrl,
                     title = item.title,
                     startPositionMs = item.progressMs,
                     requestHeaders = headers,
