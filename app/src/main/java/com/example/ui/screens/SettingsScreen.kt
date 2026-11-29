@@ -89,6 +89,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.firebase.AuthState
 import com.example.data.cache.AppCacheCleaner
+import com.example.data.security.TelegramPinStore
 import com.example.ui.MainViewModel
 import com.example.ui.components.liquidGlass
 import com.example.ui.components.tvFocusable
@@ -128,6 +129,16 @@ fun SettingsScreen(
     var updateStorageAllowed by remember { mutableStateOf(AppUpdateManager.hasUpdateStorageAccess(context)) }
     var updateHistory by remember { mutableStateOf(AppUpdateManager.listDownloadedApks(context)) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var telegramPinConfigured by remember { mutableStateOf(TelegramPinStore.isEnabled(context)) }
+    var showTelegramPinEditor by remember { mutableStateOf(false) }
+    var telegramPinDraft by remember { mutableStateOf("") }
+    var telegramPinConfirmation by remember { mutableStateOf("") }
+    var showDisableTelegramPinDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        telegramPinConfigured = TelegramPinStore.isEnabled(context)
+        if (!telegramPinConfigured) viewModel.unlockTelegramAccess()
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -226,6 +237,39 @@ fun SettingsScreen(
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        item {
+            SettingsGlassCard(
+                icon = Icons.Default.Lock,
+                title = "Keamanan · PIN Telegram",
+                subtitle = "Satu PIN untuk membuka integrasi Telegram, playlist, Beranda, dan pemutaran media Telegram."
+            ) {
+                Text(
+                    if (telegramPinConfigured) "PIN Telegram aktif. Akses akan terkunci kembali saat meninggalkan menu sumber."
+                    else "Belum ada PIN Telegram. Akses tetap terbuka sampai PIN dibuat.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            telegramPinDraft = ""
+                            telegramPinConfirmation = ""
+                            showTelegramPinEditor = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (telegramPinConfigured) "Ubah PIN" else "Buat PIN") }
+                    if (telegramPinConfigured) {
+                        TextButton(onClick = { showDisableTelegramPinDialog = true }) {
+                            Text("Nonaktifkan", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
             }
         }
 
@@ -977,6 +1021,77 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showTelegramPinEditor) {
+        AlertDialog(
+            onDismissRequest = { showTelegramPinEditor = false },
+            title = { Text(if (telegramPinConfigured) "Ubah PIN Telegram" else "Buat PIN Telegram") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Gunakan 4–8 angka. PIN yang sama akan melindungi seluruh akses Telegram di NSiO.")
+                    OutlinedTextField(
+                        value = telegramPinDraft,
+                        onValueChange = { telegramPinDraft = it.filter(Char::isDigit).take(8) },
+                        singleLine = true,
+                        label = { Text("PIN baru") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    OutlinedTextField(
+                        value = telegramPinConfirmation,
+                        onValueChange = { telegramPinConfirmation = it.filter(Char::isDigit).take(8) },
+                        singleLine = true,
+                        label = { Text("Ulangi PIN") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    runCatching {
+                        require(telegramPinDraft.length in 4..8 && telegramPinDraft == telegramPinConfirmation) {
+                            "PIN harus 4–8 angka dan kedua isian harus sama."
+                        }
+                        TelegramPinStore.setPin(context, telegramPinDraft)
+                        telegramPinConfigured = true
+                        viewModel.lockTelegramAccess()
+                        showTelegramPinEditor = false
+                        Toast.makeText(context, "PIN Telegram berhasil disimpan.", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(context, it.localizedMessage ?: "Gagal menyimpan PIN.", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Simpan PIN") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTelegramPinEditor = false }) { Text("Batal") }
+            }
+        )
+    }
+
+    if (showDisableTelegramPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showDisableTelegramPinDialog = false },
+            title = { Text("Nonaktifkan PIN Telegram?") },
+            text = { Text("Integrasi, playlist, dan media Telegram tidak lagi meminta PIN.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    runCatching {
+                        TelegramPinStore.clear(context)
+                        telegramPinConfigured = false
+                        viewModel.unlockTelegramAccess()
+                        showDisableTelegramPinDialog = false
+                        Toast.makeText(context, "PIN Telegram dinonaktifkan.", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(context, it.localizedMessage ?: "Gagal menonaktifkan PIN.", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Nonaktifkan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisableTelegramPinDialog = false }) { Text("Batal") }
+            }
+        )
     }
 
     if (showCacheClearDialog) {
