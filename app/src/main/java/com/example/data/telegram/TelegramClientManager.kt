@@ -771,6 +771,27 @@ object TelegramClientManager {
         })
     }
 
+    /** Fetch authoritative title/type/photo metadata for a configured source. */
+    fun refreshSourceChat(chatId: Long, onFinished: (TelegramChat?) -> Unit) {
+        val activeClient = client
+        if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
+            onFinished(null)
+            return
+        }
+        activeClient.send(TdApi.GetChat(chatId)) { result ->
+            if (client !== activeClient) {
+                onFinished(null)
+                return@send
+            }
+            if (result is TdApi.Chat) {
+                upsertChat(result)
+                onFinished(mutableState.value.chats.firstOrNull { it.id == chatId })
+            } else {
+                onFinished(null)
+            }
+        }
+    }
+
     private fun removeChatFromCatalog(chatId: Long) {
         val remaining = mutableState.value.chats.filterNot { it.id == chatId }
         if (remaining.size != mutableState.value.chats.size) {
