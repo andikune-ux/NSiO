@@ -1647,8 +1647,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val sourceDownloadIds = sourceDownloads.mapTo(hashSetOf()) { it.id }
                         val otherDownloadPaths = database.downloadDao().getAllDownloadsSnapshot()
                             .filterNot { it.id in sourceDownloadIds }
-                            .mapTo(hashSetOf()) { it.localPath }
-                            .filterTo(hashSetOf()) { it.isNotBlank() }
+                            .map { it.localPath }
+                            .filter { it.isNotBlank() }
+                            .toSet()
                         sourceDownloads.forEach { download ->
                             downloadManager.cancelDownload(download.id)
                             val localPath = download.localPath
