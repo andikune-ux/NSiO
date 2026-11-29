@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.UUID
@@ -80,6 +81,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val player = PlayerRuntime.get(application)
     private var cloudStreamVerifierJob: Job? = null
     private val telegramMetadataRecoveryInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    // Visible Telegram cards may request metadata while scrolling; cap TDLib work to avoid bursts.
+    private val telegramMetadataRecoverySlots = Semaphore(3)
 
     init {
         // Reset the previous account store before any TDLib client can reopen it.
@@ -2049,7 +2052,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshDrivePlaylist(playlistId: String) {
         val profileId = _activeProfile.value?.id ?: return
         if (sourceRefreshJob?.isActive == true) { showStatus("Penyegaran sumber sedang berjalan. Tunggu sampai selesai."); return }
-        sourceRefreshJob = viewModelScope.launch {
+        sourceRefreshJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _refreshingDrivePlaylistIds.value = _refreshingDrivePlaylistIds.value + playlistId
             try {
                 val playlist = sourcePlaylistDao.getForProfile(profileId).firstOrNull { it.id == playlistId }
@@ -2067,7 +2070,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshAllDrivePlaylists() {
         val profileId = _activeProfile.value?.id ?: return
         if (sourceRefreshJob?.isActive == true) { showStatus("Penyegaran sumber sedang berjalan. Tunggu sampai selesai."); return }
-        sourceRefreshJob = viewModelScope.launch {
+        sourceRefreshJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _isRefreshingAllDriveSources.value = true
             val refreshingIds = mutableSetOf<String>()
             try {
@@ -2101,7 +2104,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showStatus("Pembaruan sumber sedang berjalan. Tunggu sampai selesai.")
             return
         }
-        sourceRefreshJob = viewModelScope.launch {
+        sourceRefreshJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val playlists = sourcePlaylistDao.getForProfile(profileId)
                     .filter { it.sourceType == "LINK" || it.sourceType == "STREAM" || it.sourceType == "REPO" || it.sourceType == "DRIVE" }
@@ -2753,72 +2756,86 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             telegramMetadataRecoveryInFlight.remove(item.id)
             return
         }
+        // Skip excess visible-card requests instead of building an unbounded TDLib queue.
+        if (!telegramMetadataRecoverySlots.tryAcquire()) {
+            telegramMetadataRecoveryInFlight.remove(item.id)
+            return
+        }
 
-        TelegramClientManager.refreshMediaMessage(chatId, messageId) { media ->
-            if (media == null) {
-                telegramMetadataRecoveryInFlight.remove(item.id)
-                return@refreshMediaMessage
-            }
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    // Re-read the row before writing so a concurrent user rename or
-                    // other metadata edit is never overwritten by this recovery pass.
-                    val current = mediaDao.getMediaListForProfile(item.profileId)
-                        .firstOrNull { it.id == item.id } ?: item
-                    val fields = current.extraInfo.split('&').mapNotNull { part ->
-                        val separator = part.indexOf('=')
-                        if (separator <= 0) null else part.substring(0, separator) to part.substring(separator + 1)
-                    }.toMap()
-                    var updated = current
-                    val legacyFilenameTitle = current.title.substringAfterLast('.').lowercase() in
-                        setOf("mp4", "mkv", "webm", "mov", "avi", "m4v")
-                    val titleNeedsRecovery = current.title.isBlank() ||
-                        current.title.equals("Video Telegram", true) ||
-                        current.title.equals("Foto Telegram", true) ||
-                        legacyFilenameTitle
-                    if (titleNeedsRecovery) {
-                        val recoveredTitle = media.caption.lineSequence().firstOrNull()
-                            ?.trim()?.takeIf { it.isNotBlank() }
-                            ?: media.title.takeIf { it.isNotBlank() }
-                        if (!recoveredTitle.isNullOrBlank()) updated = updated.copy(title = recoveredTitle.take(120))
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val media = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                        TelegramClientManager.refreshMediaMessage(chatId, messageId) { refreshed ->
+                            if (continuation.isActive) continuation.resume(refreshed)
+                        }
                     }
+                } ?: return@launch
 
-                    val thumbnailFile = runCatching {
-                        val uri = Uri.parse(current.thumbnailUrl)
-                        if (uri.scheme == "file") uri.path?.let { File(it) } else null
-                    }.getOrNull()
-                    val thumbnailMissing = current.thumbnailUrl.isBlank() ||
-                        (thumbnailFile != null && !thumbnailFile.isFile)
-                    val thumbnailId = fields["thumbnailFileId"]?.toIntOrNull()
-                        ?.takeIf { it > 0 } ?: media.thumbnailFileId
-                    val extra = current.extraInfo.split('&')
-                        .filter { it.substringBefore('=') != "thumbnailFileId" }
-                        .plus(if (thumbnailId > 0) listOf("thumbnailFileId=$thumbnailId") else emptyList())
-                        .joinToString("&")
-                    if (extra != updated.extraInfo) updated = updated.copy(extraInfo = extra)
+                // Re-read the row before writing so a concurrent user rename or
+                // other metadata edit is never overwritten by this recovery pass.
+                val current = mediaDao.getMediaListForProfile(item.profileId)
+                    .firstOrNull { it.id == item.id } ?: item
+                val fields = current.extraInfo.split('&').mapNotNull { part ->
+                    val separator = part.indexOf('=')
+                    if (separator <= 0) null else part.substring(0, separator) to part.substring(separator + 1)
+                }.toMap()
+                var updated = current
+                val legacyFilenameTitle = current.title.substringAfterLast('.').lowercase() in
+                    setOf("mp4", "mkv", "webm", "mov", "avi", "m4v")
+                val titleNeedsRecovery = current.title.isBlank() ||
+                    current.title.equals("Video Telegram", true) ||
+                    current.title.equals("Foto Telegram", true) ||
+                    legacyFilenameTitle
+                if (titleNeedsRecovery) {
+                    val recoveredTitle = media.caption.lineSequence().firstOrNull()
+                        ?.trim()?.takeIf { it.isNotBlank() }
+                        ?: media.title.takeIf { it.isNotBlank() }
+                    if (!recoveredTitle.isNullOrBlank()) updated = updated.copy(title = recoveredTitle.take(120))
+                }
 
-                    if (thumbnailMissing && thumbnailId > 0) {
-                        val downloaded = kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
+                val thumbnailFile = runCatching {
+                    val uri = Uri.parse(current.thumbnailUrl)
+                    if (uri.scheme == "file") uri.path?.let { File(it) } else null
+                }.getOrNull()
+                val thumbnailMissing = current.thumbnailUrl.isBlank() ||
+                    (thumbnailFile != null && !thumbnailFile.isFile)
+                val thumbnailId = fields["thumbnailFileId"]?.toIntOrNull()
+                    ?.takeIf { it > 0 } ?: media.thumbnailFileId
+                val extra = current.extraInfo.split('&')
+                    .filter { it.substringBefore('=') != "thumbnailFileId" }
+                    .plus(if (thumbnailId > 0) listOf("thumbnailFileId=$thumbnailId") else emptyList())
+                    .joinToString("&")
+                if (extra != updated.extraInfo) updated = updated.copy(extraInfo = extra)
+
+                if (thumbnailMissing && thumbnailId > 0) {
+                    val downloaded = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
                             TelegramClientManager.downloadThumbnail(thumbnailId) { path ->
                                 if (continuation.isActive) continuation.resume(path)
                             }
                         }
-                        val source = downloaded?.let { File(it) }
-                        if (source != null && source.isFile && source.length() > 0L) {
-                            val directory = File(getApplication<Application>().cacheDir, "telegram/thumbnails")
-                                .apply { mkdirs() }
-                            val target = File(directory, "${current.id}.jpg")
-                            runCatching {
-                                source.copyTo(target, overwrite = true)
-                                TelegramClientManager.deleteDownloadedFile(thumbnailId)
-                                updated = updated.copy(thumbnailUrl = Uri.fromFile(target).toString())
-                            }
+                    }
+                    val source = downloaded?.let { File(it) }
+                    if (source != null && source.isFile && source.length() > 0L) {
+                        val directory = File(getApplication<Application>().cacheDir, "telegram/thumbnails")
+                            .apply { mkdirs() }
+                        val target = File(directory, "${current.id}.jpg")
+                        runCatching {
+                            source.copyTo(target, overwrite = true)
+                            TelegramClientManager.deleteDownloadedFile(thumbnailId)
+                            updated = updated.copy(thumbnailUrl = Uri.fromFile(target).toString())
                         }
                     }
-                    if (updated != current) runCatching { mediaDao.updateMedia(updated) }
-                } finally {
-                    telegramMetadataRecoveryInFlight.remove(item.id)
                 }
+                if (updated != current) runCatching { mediaDao.updateMedia(updated) }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.w("NSiO.TelegramMetadata", "Metadata recovery failed for ${item.id}", error)
+            } finally {
+                telegramMetadataRecoverySlots.release()
+                telegramMetadataRecoveryInFlight.remove(item.id)
             }
         }
     }
