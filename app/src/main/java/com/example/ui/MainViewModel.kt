@@ -1577,6 +1577,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ) {
                         runCatching { canonical.delete() }
                     }
+                    // Also remove a partially written thumbnail whose DB URL was never committed.
+                    thumbnailDirectories.forEach { directory ->
+                        val expectedThumbnail = runCatching { File(directory, "${item.id}.jpg").canonicalFile }.getOrNull()
+                        if (expectedThumbnail != null && expectedThumbnail.isFile &&
+                            expectedThumbnail.parentFile == directory &&
+                            mediaDao.countReferencesOutsidePlaylist(Uri.fromFile(expectedThumbnail).toString(), playlist.id) == 0
+                        ) runCatching { expectedThumbnail.delete() }
+                    }
 
                     // Remove only legacy Telegram-imported video bodies owned by this playlist.
                     // Never delete user Downloads, arbitrary file:// entries, or shared files.
@@ -1593,17 +1601,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val otherPlaylists = sourcePlaylistDao.getAll()
                     .filterNot { it.id == playlist.id }
                 val avatarStillUsed = otherPlaylists.any { it.thumbnailUrl == playlist.thumbnailUrl }
+                val avatarDirectories = listOf(
+                    File(app.cacheDir, "telegram/profiles"),
+                    File(app.filesDir, "telegram/profiles")
+                ).map { it.canonicalFile }.toSet()
                 if (!avatarStillUsed) {
                     val avatar = runCatching { Uri.parse(playlist.thumbnailUrl) }.getOrNull()
                     val avatarFile = avatar?.takeIf { it.scheme == "file" }?.path?.let(::File)
                     val canonicalAvatar = avatarFile?.let { runCatching { it.canonicalFile }.getOrNull() }
-                    val avatarDirectories = listOf(
-                        File(app.cacheDir, "telegram/profiles"),
-                        File(app.filesDir, "telegram/profiles")
-                    ).map { it.canonicalFile }.toSet()
                     if (canonicalAvatar != null && canonicalAvatar.isFile &&
                         canonicalAvatar.parentFile?.let { it in avatarDirectories } == true
                     ) runCatching { canonicalAvatar.delete() }
+                }
+                // Remove orphaned cached avatar variants for this chat only when no other
+                // playlist (including another profile) still points at the same file.
+                val otherAvatarUrls = otherPlaylists.mapTo(hashSetOf()) { it.thumbnailUrl }
+                chatId?.let { sourceId ->
+                    avatarDirectories.forEach { directory ->
+                        directory.listFiles()?.filter { it.isFile && it.name.startsWith("$sourceId.") }?.forEach { file ->
+                            val url = Uri.fromFile(file).toString()
+                            if (url !in otherAvatarUrls) runCatching { file.delete() }
+                        }
+                    }
                 }
                 chatId?.let { id ->
                     app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
