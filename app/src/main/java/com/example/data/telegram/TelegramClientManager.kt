@@ -45,6 +45,7 @@ object TelegramClientManager {
     data class State(
         val stage: AuthStage = AuthStage.NOT_CONFIGURED,
         val message: String = "Telegram belum dihubungkan.",
+        val accountName: String = "",
         val chats: List<TelegramChat> = emptyList(),
         val media: List<TelegramMedia> = emptyList(),
         val isLoadingChats: Boolean = false,
@@ -278,7 +279,7 @@ object TelegramClientManager {
         if (profileId.isBlank()) return
         activeProfileId = GLOBAL_OWNER_ID
         appContext = context.applicationContext
-        if (client == null && !clientClosing) initialize(context, GLOBAL_OWNER_ID)
+        // Start TDLib only after the user submits the staged login form.
     }
 
     @Synchronized
@@ -518,6 +519,12 @@ object TelegramClientManager {
                 mutableState.value = mutableState.value.copy(stage = AuthStage.WAITING_PASSWORD, message = "Masukkan kata sandi verifikasi dua langkah Telegram.")
             is TdApi.AuthorizationStateReady -> {
                 mutableState.value = mutableState.value.copy(stage = AuthStage.READY, message = "Telegram terhubung.")
+                client?.send(TdApi.GetMe()) { result ->
+                    if (result is TdApi.User) {
+                        val displayName = listOf(result.firstName, result.lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { result.username }
+                        mutableState.value = mutableState.value.copy(accountName = displayName)
+                    }
+                }
                 loadChats()
             }
             is TdApi.AuthorizationStateClosed -> {
@@ -1394,6 +1401,44 @@ object TelegramClientManager {
                 )
             }
         })
+    }
+
+    /** Close TDLib before any account files are removed. */
+    @Synchronized
+    fun closeForAccountReset(onClosed: (Boolean) -> Unit) {
+        if (clientClosing) { onClosed(false); return }
+        if (client == null) { onClosed(true); return }
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val timeout = Runnable { if (completed.compareAndSet(false, true)) onClosed(false) }
+        initializationHandler.postDelayed(timeout, 25_000L)
+        closeClientForLifecycle(allowRecoveryOnFailure = false, onClosed = {
+            initializationHandler.removeCallbacks(timeout)
+            if (completed.compareAndSet(false, true)) onClosed(true)
+        })
+    }
+
+    /** Clear in-memory account references after the persistent data reset succeeds. */
+    @Synchronized
+    fun completeAccountReset() {
+        downloadCallbacks.clear()
+        thumbnailDownloadsInFlight.clear()
+        latestFileUpdates.clear()
+        chatsLoading = false
+        mediaHistoryLoading = false
+        mediaHistoryChatId = null
+        mediaHistoryCursorMessageId = 0L
+        mediaHistoryExhausted = false
+        mediaHistoryRequestToken++
+        mainDialogBatchesLoaded = 0
+        archiveDialogBatchesLoaded = 0
+        pendingApiId = 0
+        pendingApiHash = ""
+        pendingDatabaseDirectory = ""
+        pendingFilesDirectory = ""
+        pendingDatabaseKey = byteArrayOf()
+        pendingHadExistingDatabase = false
+        appContext?.getSharedPreferences("telegram_source_catalog", Context.MODE_PRIVATE)?.edit()?.clear()?.commit()
+        mutableState.value = State(message = "Data akun Telegram lama telah direset. Masukkan API ID dan API HASH untuk memulai akun baru.")
     }
 
     @Synchronized
