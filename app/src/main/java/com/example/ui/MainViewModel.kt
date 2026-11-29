@@ -45,8 +45,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.selects.onAwait
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.delay
@@ -2891,14 +2889,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // GetMessage request. No duplicate TDLib request is sent.
                 val timedResult = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                     val result = if (acquiredLane === telegramMetadataBackgroundSlots) {
-                        select<TelegramClientManager.TelegramMedia?> {
-                            resultSignal.onAwait { it }
-                            request.promoteToPlayback.onAwait {
-                                telegramMetadataBackgroundSlots.release()
-                                acquiredLane = null
-                                telegramPlaybackMetadataSlots.acquire()
-                                acquiredLane = telegramPlaybackMetadataSlots
+                        kotlinx.coroutines.coroutineScope {
+                            // A child waits for promotion while the parent waits for TDLib.
+                            // Whichever finishes first wins; promotion transfers the permit.
+                            val promotionJob = launch {
+                                request.promoteToPlayback.await()
+                                if (acquiredLane === telegramMetadataBackgroundSlots) {
+                                    telegramMetadataBackgroundSlots.release()
+                                    acquiredLane = null
+                                    telegramPlaybackMetadataSlots.acquire()
+                                    acquiredLane = telegramPlaybackMetadataSlots
+                                }
+                            }
+                            try {
                                 resultSignal.await()
+                            } finally {
+                                promotionJob.cancel()
+                                promotionJob.join()
                             }
                         }
                     } else {
