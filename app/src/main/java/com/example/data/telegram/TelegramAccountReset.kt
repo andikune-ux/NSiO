@@ -27,11 +27,16 @@ object TelegramAccountReset {
     private const val RESET_KEY = "account_store_v2_completed"
     private val migrationMutex = Mutex()
 
+    private const val LOGOUT_CLEANUP_PENDING_KEY = "logout_confirmed_cleanup_pending"
+
     suspend fun resetLegacyAccountOnce(context: Context): Boolean {
         migrationMutex.lock()
         try {
             val app = context.applicationContext
             val marker = app.getSharedPreferences(RESET_PREFS, Context.MODE_PRIVATE)
+            if (marker.getBoolean(LOGOUT_CLEANUP_PENDING_KEY, false)) {
+                return resetAccountInternal(app, logoutRemote = true)
+            }
             if (marker.getBoolean(RESET_KEY, false)) return true
             val succeeded = resetAccountInternal(app, logoutRemote = false)
             if (succeeded) {
@@ -44,76 +49,99 @@ object TelegramAccountReset {
             migrationMutex.unlock()
         }
     }
+
     suspend fun resetAccount(context: Context): Boolean =
         resetAccountInternal(context, logoutRemote = true)
 
     private suspend fun resetAccountInternal(context: Context, logoutRemote: Boolean): Boolean =
         suspendCancellableCoroutine { continuation ->
             val app = context.applicationContext
-            TelegramClientManager.closeForAccountReset(app, logoutRemote) { tdlibClosed ->
-                if (!tdlibClosed) {
-                    if (continuation.isActive) continuation.resume(false)
-                    return@closeForAccountReset
-                }
+            val marker = app.getSharedPreferences(RESET_PREFS, Context.MODE_PRIVATE)
+
+            fun launchLocalCleanup() {
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                    val succeeded = runCatching {
+                    var succeeded = runCatching {
                         TelegramCatalogSync.withAccountReset {
-                        val database = AppDatabase.getInstance(app)
-                        // Stop Telegram-owned download workers before deleting their local files.
-                        val telegramDownloads = database.downloadDao().getTelegramDownloads()
-                        val downloadManager = VideoDownloadManager.getInstance(app)
-                        telegramDownloads.forEach { download ->
-                            downloadManager.cancelDownload(download.id)
-                            val finalFile = File(download.localPath)
-                            val partialFile = File("${download.localPath}.part")
-                            check(!partialFile.exists() || partialFile.delete()) {
-                                "File sementara unduhan Telegram gagal dihapus: ${partialFile.name}"
+                            val database = AppDatabase.getInstance(app)
+                            // Stop Telegram-owned download workers before deleting their local files.
+                            val telegramDownloads = database.downloadDao().getTelegramDownloads()
+                            val downloadManager = VideoDownloadManager.getInstance(app)
+                            telegramDownloads.forEach { download ->
+                                downloadManager.cancelDownload(download.id)
+                                val finalFile = File(download.localPath)
+                                val partialFile = File("${download.localPath}.part")
+                                check(!partialFile.exists() || partialFile.delete()) {
+                                    "File sementara unduhan Telegram gagal dihapus: ${partialFile.name}"
+                                }
+                                check(!finalFile.exists() || finalFile.delete()) {
+                                    "File unduhan Telegram gagal dihapus: ${finalFile.name}"
+                                }
                             }
-                            check(!finalFile.exists() || finalFile.delete()) {
-                                "File unduhan Telegram gagal dihapus: ${finalFile.name}"
+                            database.withTransaction {
+                                database.mediaDao().deleteTelegramAccountEntries()
+                                database.sourcePlaylistDao().deleteTelegramAccountPlaylists()
+                                database.downloadDao().deleteTelegramDownloads()
                             }
-                        }
-                        database.withTransaction {
-                            database.mediaDao().deleteTelegramAccountEntries()
-                            database.sourcePlaylistDao().deleteTelegramAccountPlaylists()
-                            database.downloadDao().deleteTelegramDownloads()
-                        }
 
-                        check(DriveMediaCache.resetTelegram(app)) {
-                            "Cache video Telegram masih digunakan. Tutup pemutar terlebih dahulu sebelum reset dilanjutkan."
-                        }
+                            check(DriveMediaCache.resetTelegram(app)) {
+                                "Cache video Telegram masih digunakan. Tutup pemutar terlebih dahulu sebelum reset dilanjutkan."
+                            }
 
-                        val credentialStore = TelegramApiCredentialStore(app)
-                        credentialStore.clearAll()
-                        TelegramPinStore.clear(app)
+                            TelegramApiCredentialStore(app).clearAll()
+                            TelegramPinStore.clear(app)
 
-                        val telegramDirectories = listOf(
-                            File(app.filesDir, "telegram"),
-                            File(app.cacheDir, "telegram"),
-                            File(app.cacheDir, "telegram_media_cache"),
-                            File(app.cacheDir, "nsio_telegram_video_cache"),
-                            File(app.filesDir, "telegram_logs"),
-                            File(app.cacheDir, "telegram_logs")
-                        )
-                        check(telegramDirectories.all { !it.exists() || it.deleteRecursively() }) {
-                            "Sebagian folder Telegram tidak berhasil dihapus."
-                        }
+                            val telegramDirectories = listOf(
+                                File(app.filesDir, "telegram"),
+                                File(app.cacheDir, "telegram"),
+                                File(app.cacheDir, "telegram_media_cache"),
+                                File(app.cacheDir, "nsio_telegram_video_cache"),
+                                File(app.filesDir, "telegram_logs"),
+                                File(app.cacheDir, "telegram_logs")
+                            )
+                            check(telegramDirectories.all { !it.exists() || it.deleteRecursively() }) {
+                                "Sebagian folder Telegram tidak berhasil dihapus."
+                            }
 
-                        check(app.getSharedPreferences("telegram_source_catalog", Context.MODE_PRIVATE)
-                            .edit().clear().commit()) { "Katalog sumber Telegram gagal dibersihkan." }
-                        check(app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
-                            .edit().clear().commit()) { "Metadata media Telegram gagal dibersihkan." }
-                        check(app.getSharedPreferences("telegram_legacy_cache_migration", Context.MODE_PRIVATE)
-                            .edit().clear().commit()) { "Status migrasi cache Telegram gagal dibersihkan." }
-                        check(app.getSharedPreferences("nsio_telegram_profile_binding", Context.MODE_PRIVATE)
-                            .edit().clear().commit()) { "Ikatan profil Telegram gagal dibersihkan." }
+                            check(app.getSharedPreferences("telegram_source_catalog", Context.MODE_PRIVATE)
+                                .edit().clear().commit()) { "Katalog sumber Telegram gagal dibersihkan." }
+                            check(app.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
+                                .edit().clear().commit()) { "Metadata media Telegram gagal dibersihkan." }
+                            check(app.getSharedPreferences("telegram_legacy_cache_migration", Context.MODE_PRIVATE)
+                                .edit().clear().commit()) { "Status migrasi cache Telegram gagal dibersihkan." }
+                            check(app.getSharedPreferences("nsio_telegram_profile_binding", Context.MODE_PRIVATE)
+                                .edit().clear().commit()) { "Ikatan profil Telegram gagal dibersihkan." }
 
-                        TelegramClientManager.completeAccountReset()
-                        true
+                            TelegramClientManager.completeAccountReset()
+                            true
                         }
                     }.getOrDefault(false)
 
+                    if (succeeded && logoutRemote) {
+                        // Keep this marker until every local cleanup step succeeds. A retry
+                        // after a cache/file failure must not attempt a second server logout.
+                        if (!marker.edit().remove(LOGOUT_CLEANUP_PENDING_KEY).commit()) {
+                            succeeded = false
+                        }
+                    }
                     if (continuation.isActive) continuation.resume(succeeded)
+                }
+            }
+
+            if (logoutRemote && marker.getBoolean(LOGOUT_CLEANUP_PENDING_KEY, false)) {
+                launchLocalCleanup()
+            } else {
+                TelegramClientManager.closeForAccountReset(app, logoutRemote) { tdlibClosed ->
+                    if (!tdlibClosed) {
+                        if (continuation.isActive) continuation.resume(false)
+                        return@closeForAccountReset
+                    }
+                    if (logoutRemote && !marker.edit()
+                            .putBoolean(LOGOUT_CLEANUP_PENDING_KEY, true)
+                            .commit()) {
+                        if (continuation.isActive) continuation.resume(false)
+                        return@closeForAccountReset
+                    }
+                    launchLocalCleanup()
                 }
             }
         }
