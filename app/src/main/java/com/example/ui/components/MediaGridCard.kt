@@ -50,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.model.MediaItem
 import com.example.ui.theme.AccentRed
 import com.example.ui.theme.CyanPrimary
@@ -70,6 +72,16 @@ fun MediaGridCard(
     onVisible: (() -> Unit)? = null
 ) {
     LaunchedEffect(item.id, item.thumbnailUrl, item.title) { onVisible?.invoke() }
+    val context = LocalContext.current
+    val thumbnailRequest = remember(context, item.thumbnailUrl) {
+        ImageRequest.Builder(context)
+            .data(item.thumbnailUrl)
+            // Posters are displayed in a 16:9 card; avoid decoding full-resolution
+            // Telegram/remote originals when a 640x360 image is sufficient.
+            .size(640, 360)
+            .crossfade(false)
+            .build()
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val isUnavailable = item.availabilityStatus == "UNAVAILABLE"
     var captionExpanded by remember(item.id) { mutableStateOf(false) }
@@ -109,7 +121,7 @@ fun MediaGridCard(
             ) {
                 if (item.thumbnailUrl.isNotEmpty()) {
                     AsyncImage(
-                        model = item.thumbnailUrl,
+                        model = thumbnailRequest,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
