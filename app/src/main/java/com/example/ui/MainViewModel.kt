@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.selects.onAwait
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.delay
@@ -2901,9 +2902,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         metadataResult.await()
                     }
-                    result
+                    Pair(true, result)
                 }
-                if (timedResult == null && !metadataResult.isCompleted) {
+                if (timedResult == null) {
                     metadataResult.cancel()
                     if (request.resumePlayback.get()) {
                         failTelegramPlaybackPreparation(
@@ -2913,7 +2914,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
-                val media = timedResult
+                val media = timedResult.second
+                if (media == null) {
+                    if (request.resumePlayback.get()) {
+                        failTelegramPlaybackPreparation(
+                            item.id,
+                            "Pesan Telegram tidak mengembalikan media yang dapat diputar. Data lokal dan sesi tetap dipertahankan."
+                        )
+                    }
+                    return@launch
+                }
                 if (media.fileId <= 0) {
                     if (request.resumePlayback.get()) {
                         failTelegramPlaybackPreparation(item.id, "Identitas file Telegram tidak valid. Tekan Coba Lagi untuk mengulang pemulihan.")
