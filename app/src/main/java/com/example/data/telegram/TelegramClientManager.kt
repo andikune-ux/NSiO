@@ -1920,6 +1920,9 @@ object TelegramClientManager {
                     acquired = false
                     return@Thread
                 }
+                // The callback/update path now owns the permit, including if send() throws
+                // after delivering a synchronous callback.
+                acquired = false
                 activeClient.send(TdApi.DownloadFile(fileId, priority, 0L, 0L, true)) { result ->
                     when (result) {
                         is TdApi.File -> {
@@ -1938,8 +1941,6 @@ object TelegramClientManager {
                         else -> completeDownload(fileId, null)
                     }
                 }
-                // Ownership of the acquired permit transfers to completeDownload().
-                acquired = false
             } catch (interrupted: InterruptedException) {
                 Thread.currentThread().interrupt()
                 if (acquired) {
