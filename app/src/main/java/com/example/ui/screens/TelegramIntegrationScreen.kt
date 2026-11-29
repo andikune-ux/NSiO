@@ -346,9 +346,14 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                 feedback = message
                                 if (chatId != null) {
                                     val title = state.chats.firstOrNull { it.id == chatId }?.title ?: "Telegram $chatId"
-                                    viewModel.addTelegramChatPlaylist(chatId, title)
-                                    telegramUrl = ""
-                                    Toast.makeText(context, "Playlist '$title' ditambahkan.", Toast.LENGTH_SHORT).show()
+                                    viewModel.addTelegramChatPlaylist(chatId, title) { saved ->
+                                        if (saved) {
+                                            telegramUrl = ""
+                                            Toast.makeText(context, "Playlist '$title' berhasil disimpan.", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Playlist '$title' gagal disimpan.", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -439,14 +444,16 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                 telegramPlaylists.any { it.url == "telegram://chat/${chat.id}" }
                             }
                             val alreadyAdded = chosen.size - newSources.size
-                            newSources.forEach { viewModel.addTelegramChatPlaylist(it.id, it.title) }
-                            selectedChats = emptySet()
-                            val message = buildString {
-                                append("${newSources.size} playlist Telegram ditambahkan")
-                                if (alreadyAdded > 0) append("; ${alreadyAdded} sudah ada, tidak digandakan")
-                                append(".")
+                            viewModel.addTelegramChatPlaylistsBatch(newSources.map { it.id to it.title }) { added, failed ->
+                                selectedChats = emptySet()
+                                val message = buildString {
+                                    append("$added playlist berhasil disimpan")
+                                    if (failed > 0) append("; $failed gagal")
+                                    if (alreadyAdded > 0) append("; $alreadyAdded sudah ada dan tidak digandakan")
+                                    append(".")
+                                }
+                                Toast.makeText(context, message, if (failed > 0) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
                             }
-                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                         },
                         enabled = selectedChats.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth()
@@ -473,32 +480,37 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                             }) { Text(if (state.media.isNotEmpty() && selectedMediaIds.containsAll(state.media.map { it.messageId })) "Batal pilih semua" else "Pilih semua") }
                             Text("${selectedMediaIds.size} dipilih", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                         }
-                        state.media.forEach { media ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
-                                    .clickable {
-                                        selectedMediaIds = if (media.messageId in selectedMediaIds) selectedMediaIds - media.messageId else selectedMediaIds + media.messageId
-                                    }.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = media.messageId in selectedMediaIds,
-                                    onCheckedChange = { checked ->
-                                        selectedMediaIds = if (checked) selectedMediaIds + media.messageId else selectedMediaIds - media.messageId
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(state.media, key = { it.messageId }) { media ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
+                                        .clickable {
+                                            selectedMediaIds = if (media.messageId in selectedMediaIds) selectedMediaIds - media.messageId else selectedMediaIds + media.messageId
+                                        }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = media.messageId in selectedMediaIds,
+                                        onCheckedChange = { checked ->
+                                            selectedMediaIds = if (checked) selectedMediaIds + media.messageId else selectedMediaIds - media.messageId
+                                        }
+                                    )
+                                    androidx.compose.material3.Icon(
+                                        imageVector = if (media.isPhoto) Icons.Default.Image else Icons.Default.Movie,
+                                        contentDescription = if (media.isPhoto) "Foto" else "Video",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                                        Text(if (media.isPhoto) "Foto Telegram" else "Video Telegram", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(media.title.ifBlank { "Media ${media.messageId}" }, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
-                                )
-                                androidx.compose.material3.Icon(
-                                    imageVector = if (media.isPhoto) Icons.Default.Image else Icons.Default.Movie,
-                                    contentDescription = if (media.isPhoto) "Foto" else "Video",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
-                                    Text(if (media.isPhoto) "Foto Telegram" else "Video Telegram", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(media.title.ifBlank { "Media ${media.messageId}" }, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    Text(if (media.isPhoto) "FOTO" else "VIDEO", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text(if (media.isPhoto) "FOTO" else "VIDEO", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         if (state.isLoadingMedia) {
@@ -506,6 +518,12 @@ fun TelegramIntegrationScreen(viewModel: MainViewModel, modifier: Modifier = Mod
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                 Text(state.message, fontSize = 10.sp)
                             }
+                        } else if (state.message.isNotBlank()) {
+                            Text(
+                                state.message,
+                                fontSize = 10.sp,
+                                color = if (state.message.startsWith("Gagal") || state.message.contains("tidak bergerak") || state.message.contains("tidak dikenal")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Button(
                             onClick = {
