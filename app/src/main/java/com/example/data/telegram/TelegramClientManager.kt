@@ -1264,7 +1264,7 @@ object TelegramClientManager {
                         } else {
                             // First refresh only establishes a recent baseline; never scan
                             // the complete historical archive automatically.
-                            messages
+                            messages.toList()
                         }
                         val media = newMessages.mapNotNull { extractMedia(chatId, it) }
                         val acknowledged = java.util.concurrent.atomic.AtomicBoolean(false)
