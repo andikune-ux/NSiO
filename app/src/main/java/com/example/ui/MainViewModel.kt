@@ -1685,18 +1685,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         allMediaRows.filterNot { it.playlistId == playlist.id }
                             .filter { it.sourceType.startsWith("TELEGRAM", true) || it.url.startsWith("telegram://", true) }
                             .forEach { collectTelegramFileIds(it.extraInfo, retainedFileIds) }
-                        telegramState.all.forEach { (key, value) ->
-                            if (!key.startsWith("candidates_") || value !is String) return@forEach
-                            val sourceId = key.removePrefix("candidates_").toLongOrNull()
-                            runCatching {
-                                val array = org.json.JSONArray(value)
-                                for (index in 0 until array.length()) {
-                                    val item = array.optJSONObject(index) ?: continue
-                                    val target = if (sourceId == id) removedFileIds else retainedFileIds
-                                    target.add(item.optInt("fileId", 0))
-                                }
+                        // Candidate metadata now lives in SQLite (not SharedPreferences),
+                        // so large Telegram channels cannot overflow a Binder transaction.
+                        removedFileIds.addAll(TelegramClientManager.cachedMediaFileIds(app, id))
+                        otherPlaylists.asSequence()
+                            .filter { it.sourceType.startsWith("TELEGRAM", true) }
+                            .mapNotNull { it.url.removePrefix("telegram://chat/").toLongOrNull() }
+                            .distinct()
+                            .forEach { sourceId ->
+                                retainedFileIds.addAll(TelegramClientManager.cachedMediaFileIds(app, sourceId))
                             }
-                        }
                         removedFileIds.removeAll(retainedFileIds)
                         if (removedFileIds.isNotEmpty()) {
                             val cleanupResult = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
