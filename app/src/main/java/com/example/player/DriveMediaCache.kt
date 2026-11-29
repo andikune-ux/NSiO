@@ -82,14 +82,13 @@ internal object DriveMediaCache {
      * automatic LRU eviction. Watched byte ranges remain reusable until the user
      * clears Android app cache; this prevents silent re-download on replay.
      */
-    fun getTelegram(context: Context): Cache {
-        return telegramInstance ?: synchronized(this) {
-            telegramInstance ?: SimpleCache(
-                File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY),
-                androidx.media3.datasource.cache.NoOpCacheEvictor(),
-                StandaloneDatabaseProvider(context.applicationContext)
-            ).also { telegramInstance = it }
-        }
+    fun getTelegram(context: Context): Cache = synchronized(this) {
+        check(!maintenanceInProgress) { "Cache Telegram sedang dibersihkan atau direset." }
+        telegramInstance ?: SimpleCache(
+            File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY),
+            androidx.media3.datasource.cache.NoOpCacheEvictor(),
+            StandaloneDatabaseProvider(context.applicationContext)
+        ).also { telegramInstance = it }
     }
 
     fun clearTelegram(context: Context): Boolean = synchronized(this) {
@@ -108,13 +107,18 @@ internal object DriveMediaCache {
     /** Fully release and remove Telegram cache files during an account reset. */
     fun resetTelegram(context: Context): Boolean = synchronized(this) {
         if (activeReaders > 0 || maintenanceInProgress) return@synchronized false
-        val activeCache = telegramInstance
-        if (activeCache != null) {
-            if (runCatching { activeCache.release() }.isFailure) return@synchronized false
-            telegramInstance = null
+        maintenanceInProgress = true
+        try {
+            val activeCache = telegramInstance
+            if (activeCache != null) {
+                if (runCatching { activeCache.release() }.isFailure) return@synchronized false
+                telegramInstance = null
+            }
+            val directory = File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY)
+            !directory.exists() || directory.deleteRecursively()
+        } finally {
+            maintenanceInProgress = false
         }
-        val directory = File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY)
-        !directory.exists() || directory.deleteRecursively()
     }
 
     fun get(context: Context): Cache {
