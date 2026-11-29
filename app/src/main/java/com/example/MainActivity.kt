@@ -109,12 +109,15 @@ class MainActivity : ComponentActivity() {
             val cacheResetScope = rememberCoroutineScope()
             var cacheResetRunning by remember { mutableStateOf(false) }
             var secretMessage by remember { mutableStateOf<String?>(null) }
-            var pendingCrashLog by remember { mutableStateOf(CrashLogStore.read(context)) }
+            var pendingCrashLog by remember { mutableStateOf(CrashLogStore.readLatest(context)) }
+            var crashHistory by remember { mutableStateOf(CrashLogStore.readHistory(context)) }
+            var showCrashHistory by remember { mutableStateOf(false) }
+            var selectedCrashLog by remember { mutableStateOf<CrashLogEntry?>(null) }
             LaunchedEffect(Unit) {
                 repeat(30) {
                     if (pendingCrashLog != null) return@LaunchedEffect
                     kotlinx.coroutines.delay(500L)
-                    pendingCrashLog = CrashLogStore.read(context)
+                    pendingCrashLog = CrashLogStore.readLatest(context)
                 }
             }
             var showCacheResetConfirm by remember { mutableStateOf(false) }
@@ -146,7 +149,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 "103" -> "PANDUAN GESTUR NSiO\\n• Gunakan gestur yang tersedia pada pemutar media.\\n• Gunakan DPAD/remote untuk berpindah fokus.\\n• Tekan Back untuk kembali."
                                 "104" -> { viewModel.toggleDisplayMode(); "Mode tampilan diganti. Periksa Pengaturan untuk melihat mode aktif." }
-                                "111" -> CrashLogStore.read(context) ?: "Belum ada catatan crash tersimpan."
+                                "111" -> { crashHistory = CrashLogStore.readHistory(context); showCrashHistory = true; null }
                                 "333" -> "INFORMASI SISTEM\\nPerangkat: ${Build.MANUFACTURER} ${Build.MODEL}\\nAndroid: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\\nArsitektur: ${Build.SUPPORTED_ABIS.joinToString()}"
                                 "555" -> {
                                     val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -304,28 +307,53 @@ class MainActivity : ComponentActivity() {
             }
 
             pendingCrashLog?.let { crashLog ->
-                AlertDialog(
-                    // Keep the report visible until the user explicitly returns to the app.
-                    onDismissRequest = {},
-                    title = { Text("Laporan Gangguan Terakhir NSiO") },
-                    text = {
-                        Material3Text(
-                            text = crashLog,
-                            modifier = Modifier.verticalScroll(rememberScrollState())
-                        )
+                CrashLogDetailDialog(
+                    entry = crashLog,
+                    title = "Laporan Gangguan Terbaru NSiO",
+                    onCopy = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("NSiO Error Log", crashLog.report))
+                        android.widget.Toast.makeText(context, "Log berhasil disalin.", android.widget.Toast.LENGTH_SHORT).show()
                     },
-                    confirmButton = {
-                        Row {
-                            Button(onClick = {
-                                context.getSystemService(ClipboardManager::class.java)
-                                    ?.setPrimaryClip(ClipData.newPlainText("NSiO Crash Log", crashLog))
-                                android.widget.Toast.makeText(context, "Crash log berhasil disalin.", android.widget.Toast.LENGTH_SHORT).show()
-                            }) { Text("Salin log") }
-                            Button(onClick = {
-                                CrashLogStore.clear(context)
-                                pendingCrashLog = null
-                            }) { Text("Kembali ke aplikasi") }
-                        }
+                    onDelete = {
+                        CrashLogStore.delete(context, crashLog.id)
+                        pendingCrashLog = null
+                        crashHistory = CrashLogStore.readHistory(context)
+                    },
+                    onBack = { pendingCrashLog = null }
+                )
+            }
+
+            if (showCrashHistory) {
+                CrashLogHistoryDialog(
+                    entries = crashHistory,
+                    onOpen = { id ->
+                        selectedCrashLog = CrashLogStore.readEntry(context, id)
+                        showCrashHistory = false
+                    },
+                    onDismiss = { showCrashHistory = false }
+                )
+            }
+
+            selectedCrashLog?.let { crashLog ->
+                CrashLogDetailDialog(
+                    entry = crashLog,
+                    title = "Detail Log ${crashLog.type}",
+                    onCopy = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("NSiO Error Log", crashLog.report))
+                        android.widget.Toast.makeText(context, "Log berhasil disalin.", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    onDelete = {
+                        CrashLogStore.delete(context, crashLog.id)
+                        selectedCrashLog = null
+                        crashHistory = CrashLogStore.readHistory(context)
+                        showCrashHistory = true
+                    },
+                    onBack = {
+                        selectedCrashLog = null
+                        crashHistory = CrashLogStore.readHistory(context)
+                        showCrashHistory = true
                     }
                 )
             }
