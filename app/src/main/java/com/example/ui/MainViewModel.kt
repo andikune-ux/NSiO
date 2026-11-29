@@ -1171,10 +1171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 authManager.currentUser?.let { user ->
                     runCatching { cloudRepository.syncSourcePlaylists(user.uid, profileId, listOf(playlist)) }
                 }
-                showStatus("Sumber Telegram '${playlist.name}' siap dan identitas profil sumber disimpan.")
-                // Scan only the newly selected source immediately. The result reports
-                // a complete scan or a real failure; it does not claim success prematurely.
-                refreshTelegramPlaylist(playlist.id)
+                showStatus("Sumber Telegram '${playlist.name}' siap. Pilih media yang ingin dimasukkan ke playlist.")
             }.onFailure {
                 showStatus("Gagal menambahkan sumber Telegram: ${it.localizedMessage ?: "kesalahan database"}")
             }
@@ -1320,6 +1317,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _isImportingLocalFile.value = false
                 onFinished(success)
             }
+        }
+    }
+
+    /** Add a multi-selection sequentially so individual imports never race the shared import lock. */
+    fun addTelegramMediaBatchToPlaylist(
+        mediaItems: List<TelegramClientManager.TelegramMedia>,
+        sourceUrl: String,
+        sourceName: String,
+        onFinished: (Int, Int) -> Unit = { _, _ -> }
+    ) {
+        val selected = mediaItems.distinctBy { it.messageId }
+        if (selected.isEmpty()) {
+            showStatus("Belum ada media yang dipilih.")
+            onFinished(0, 0)
+            return
+        }
+        viewModelScope.launch {
+            var addedOrExisting = 0
+            var failed = 0
+            for (media in selected) {
+                val success = kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { continuation ->
+                    addTelegramMediaToPlaylist(media, sourceUrl, sourceName) { result ->
+                        if (continuation.isActive) continuation.resume(result)
+                    }
+                }
+                if (success) addedOrExisting++ else failed++
+            }
+            showStatus(
+                if (failed == 0) "$addedOrExisting media pilihan berhasil dipastikan ada di playlist Telegram."
+                else "$addedOrExisting media tersimpan; $failed media gagal ditambahkan."
+            )
+            onFinished(addedOrExisting, failed)
         }
     }
 
