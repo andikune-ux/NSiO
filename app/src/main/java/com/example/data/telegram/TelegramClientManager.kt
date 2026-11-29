@@ -1612,26 +1612,41 @@ object TelegramClientManager {
         val completed = java.util.concurrent.atomic.AtomicInteger(0)
         val deleted = java.util.concurrent.atomic.AtomicInteger(0)
         val failed = java.util.concurrent.atomic.AtomicInteger(0)
+        fun finishOne(success: Boolean) {
+            if (success) deleted.incrementAndGet() else failed.incrementAndGet()
+            if (completed.incrementAndGet() == targets.size) {
+                onFinished(deleted.get(), failed.get())
+            }
+        }
         targets.forEach { fileId ->
             runCatching {
-                activeClient.send(TdApi.DeleteFile(fileId)) { result ->
-                    if (result is TdApi.Ok) deleted.incrementAndGet()
-                    else {
-                        failed.incrementAndGet()
-                        if (result is TdApi.Error) {
-                            android.util.Log.w("NSiO.Telegram", "TDLib source cache cleanup failed for $fileId: ${result.message}")
+                activeClient.send(TdApi.GetFile(fileId)) { fileResult ->
+                    when (fileResult) {
+                        is TdApi.File -> {
+                            val localPath = fileResult.local.path
+                            val localFile = localPath.takeIf { it.isNotBlank() }?.let(::File)
+                            val hasLocalPayload = localFile?.isFile == true || fileResult.local.isDownloadingActive
+                            if (!hasLocalPayload) {
+                                finishOne(true)
+                            } else {
+                                runCatching {
+                                    activeClient.send(TdApi.DeleteFile(fileId)) { deleteResult ->
+                                        if (deleteResult is TdApi.Error) {
+                                            android.util.Log.w("NSiO.Telegram", "TDLib source cache cleanup failed for $fileId: ${deleteResult.message}")
+                                        }
+                                        finishOne(deleteResult is TdApi.Ok)
+                                    }
+                                }.onFailure { finishOne(false) }
+                            }
                         }
-                    }
-                    if (completed.incrementAndGet() == targets.size) {
-                        onFinished(deleted.get(), failed.get())
+                        is TdApi.Error -> {
+                            // An unknown/evicted TDLib file has no local payload left to remove.
+                            finishOne(fileResult.code == 400 || fileResult.code == 404)
+                        }
+                        else -> finishOne(false)
                     }
                 }
-            }.onFailure {
-                failed.incrementAndGet()
-                if (completed.incrementAndGet() == targets.size) {
-                    onFinished(deleted.get(), failed.get())
-                }
-            }
+            }.onFailure { finishOne(false) }
         }
     }
 
