@@ -1033,7 +1033,7 @@ object TelegramClientManager {
         val preferences = context.getSharedPreferences("telegram_media_state", Context.MODE_PRIVATE)
         val key = "candidates_$chatId"
         val legacy = preferences.getString(key, null) ?: return
-        val parsed = runCatching {
+        val parsedResult = runCatching {
             val array = JSONArray(legacy)
             buildList {
                 for (index in 0 until array.length()) {
@@ -1053,10 +1053,12 @@ object TelegramClientManager {
                     ))
                 }
             }
-        }.getOrElse {
-            android.util.Log.w("NSiO.Telegram", "Legacy Telegram media metadata is unreadable for chat $chatId", it)
-            emptyList()
         }
+        if (parsedResult.isFailure) {
+            android.util.Log.w("NSiO.Telegram", "Legacy Telegram media metadata is unreadable for chat $chatId; keeping the original data", parsedResult.exceptionOrNull())
+            return
+        }
+        val parsed = parsedResult.getOrThrow()
         val migrated = runCatching {
             TelegramMediaCatalogStore(context).use { it.upsert(chatId, parsed) }
             true
@@ -1157,7 +1159,7 @@ object TelegramClientManager {
                             return@send
                         }
                         val oldestId = messages.minOfOrNull { it.id } ?: 0L
-                        if (oldestId <= 0L || oldestId == cursor) {
+                        if (oldestId <= 0L || (cursor != 0L && oldestId >= cursor)) {
                             mediaHistoryExhausted = true
                         } else {
                             mediaHistoryCursorMessageId = oldestId
