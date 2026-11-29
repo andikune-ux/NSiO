@@ -298,10 +298,8 @@ class MainActivity : ComponentActivity() {
 
             pendingCrashLog?.let { crashLog ->
                 AlertDialog(
-                    onDismissRequest = {
-                        CrashLogStore.clear(context)
-                        pendingCrashLog = null
-                    },
+                    // Keep the report visible until the user explicitly returns to the app.
+                    onDismissRequest = {},
                     title = { Text("NSiO berhenti tiba-tiba") },
                     text = {
                         Material3Text(
@@ -314,7 +312,7 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = {
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(ClipData.newPlainText("NSiO Crash Log", crashLog))
-                                secretMessage = "Crash log berhasil disalin."
+                                android.widget.Toast.makeText(context, "Crash log berhasil disalin.", android.widget.Toast.LENGTH_SHORT).show()
                             }) { Text("Salin log") }
                             Button(onClick = {
                                 CrashLogStore.clear(context)
