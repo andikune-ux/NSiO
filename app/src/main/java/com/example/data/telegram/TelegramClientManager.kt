@@ -65,6 +65,8 @@ object TelegramClientManager {
     @Volatile private var clientClosing: Boolean = false
     private val downloadCallbacks = ConcurrentHashMap<Int, CopyOnWriteArrayList<(String?) -> Unit>>()
     private val thumbnailDownloadsInFlight = ConcurrentHashMap.newKeySet<Int>()
+    private val botInteractionChecksInFlight = ConcurrentHashMap.newKeySet<Long>()
+    private val verifiedBotChats = ConcurrentHashMap.newKeySet<Long>()
     private val latestFileUpdates = ConcurrentHashMap<Int, TdApi.File>()
     private val cacheCleanupLock = Any()
     private val activeDownloadCallbacks = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1302,10 +1304,23 @@ object TelegramClientManager {
             is TdApi.ChatTypeSupergroup -> publishEligibleChat(chat, if (type.isChannel) "Channel" else "Grup")
             is TdApi.ChatTypeBasicGroup -> publishEligibleChat(chat, "Grup")
             is TdApi.ChatTypePrivate -> {
-                // Do not discover public bots automatically. Retain only bot dialogs
-                // that already contain message history; manual links use the separate resolver.
-                if (chat.lastMessage != null) client?.send(TdApi.GetUser(type.userId)) { result ->
-                    if (result is TdApi.User && result.type is TdApi.UserTypeBot) publishEligibleChat(chat, "Bot")
+                if (chat.lastMessage != null && chat.id !in verifiedBotChats && botInteractionChecksInFlight.add(chat.id)) {
+                    val activeClient = client
+                    if (activeClient == null) { botInteractionChecksInFlight.remove(chat.id); return }
+                    activeClient.send(TdApi.GetUser(type.userId)) { userResult ->
+                        if (userResult is TdApi.User && userResult.type is TdApi.UserTypeBot) {
+                            // Verify a real outgoing message in a bounded metadata-only history window.
+                            activeClient.send(TdApi.GetChatHistory(chat.id, 0L, 0, 50, false)) { historyResult ->
+                                botInteractionChecksInFlight.remove(chat.id)
+                                if (client === activeClient && historyResult is TdApi.Messages && historyResult.messages.any { it.isOutgoing }) {
+                                    verifiedBotChats.add(chat.id)
+                                    activeClient.send(TdApi.GetChat(chat.id)) { chatResult ->
+                                        if (chatResult is TdApi.Chat) publishEligibleChat(chatResult, "Bot")
+                                    }
+                                }
+                            }
+                        } else botInteractionChecksInFlight.remove(chat.id)
+                    }
                 }
             }
             else -> Unit
@@ -1442,6 +1457,8 @@ object TelegramClientManager {
     fun completeAccountReset() {
         downloadCallbacks.clear()
         thumbnailDownloadsInFlight.clear()
+        botInteractionChecksInFlight.clear()
+        verifiedBotChats.clear()
         latestFileUpdates.clear()
         chatsLoading = false
         mediaHistoryLoading = false
