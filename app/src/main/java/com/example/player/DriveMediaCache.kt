@@ -135,6 +135,18 @@ internal object DriveMediaCache {
         }
     }
 
+    /**
+     * Startup-only cleanup for the previous process. Never touch an opened SimpleCache:
+     * a player may already be preparing a Telegram item while this background task runs.
+     */
+    fun clearTelegramForNewProcess(context: Context): Boolean = synchronized(this) {
+        if (activeReaders > 0 || maintenanceInProgress || telegramInstance != null) {
+            return@synchronized false
+        }
+        val directory = File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY)
+        !directory.exists() || directory.deleteRecursively()
+    }
+
     /** Fully release and remove Telegram cache files during an account reset. */
     fun resetTelegram(context: Context): Boolean = synchronized(this) {
         if (activeReaders > 0 || maintenanceInProgress) return@synchronized false

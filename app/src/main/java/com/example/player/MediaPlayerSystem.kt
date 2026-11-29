@@ -252,14 +252,23 @@ class CS3IPlayer(
     }
 
     init {
-        // A process restart means no Telegram video is still being watched. Remove any
-        // abandoned Media3 cache and queue the last TDLib sparse file for cleanup.
-        DriveMediaCache.clearTelegram(context)
+        // Read the previous process' active file marker before any new playback can
+        // replace it. Disk/cache cleanup itself must never block player construction.
         val preferences = context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
         val staleTelegramFileId = preferences.getInt("telegram_active_file_id", 0)
-        if (staleTelegramFileId > 0) {
-            TelegramClientManager.deleteDownloadedFile(context, staleTelegramFileId)
-            preferences.edit().remove("telegram_active_file_id").commit()
+        coroutineScope.launch(Dispatchers.IO) {
+            // If Telegram playback has already opened a cache in this process, leave it
+            // untouched. Otherwise remove the abandoned process cache off the UI thread.
+            val cacheCleared = DriveMediaCache.clearTelegramForNewProcess(context)
+            if (cacheCleared && staleTelegramFileId > 0) {
+                TelegramClientManager.deleteDownloadedFile(context, staleTelegramFileId)
+                if (preferences.getInt("telegram_active_file_id", 0) == staleTelegramFileId) {
+                    preferences.edit().remove("telegram_active_file_id").commit()
+                }
+            }
+            if (!cacheCleared) {
+                Log.d("NSiOPlayer", "Telegram startup cache cleanup skipped: cache is already active or in use.")
+            }
         }
         // Keep audio synchronization preference across app launches and player recreation.
         audioDelayMs = preferences.getInt("audio_delay_ms", 0).coerceIn(-2000, 2000)
