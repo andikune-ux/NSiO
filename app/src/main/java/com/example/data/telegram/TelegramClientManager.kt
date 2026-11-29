@@ -278,6 +278,21 @@ object TelegramClientManager {
         retryPendingUnreferencedFileCleanup()
     }
 
+    private fun restorePendingUnreferencedFileCleanup(context: Context) {
+        val stored = context.applicationContext
+            .getSharedPreferences("telegram_cache_cleanup", Context.MODE_PRIVATE)
+            .getStringSet("pending_file_ids", emptySet())
+            .orEmpty()
+        stored.mapNotNull { it.toIntOrNull()?.takeIf { id -> id > 0 } }
+            .forEach(pendingUnreferencedFileCleanup::add)
+    }
+
+    private fun persistPendingUnreferencedFileCleanup() {
+        val snapshot = pendingUnreferencedFileCleanup.mapTo(linkedSetOf(), Int::toString)
+        appContext?.getSharedPreferences("telegram_cache_cleanup", Context.MODE_PRIVATE)
+            ?.edit()?.putStringSet("pending_file_ids", snapshot)?.apply()
+    }
+
     private fun retryPendingUnreferencedFileCleanup() {
         val pending = synchronized(cacheCleanupLock) {
             if (cacheCleanupInProgress || downloadCallbacks.isNotEmpty() ||
@@ -321,6 +336,7 @@ object TelegramClientManager {
         val app = context.applicationContext
         appContext = app
         activeProfileId = GLOBAL_OWNER_ID
+        restorePendingUnreferencedFileCleanup(app)
         if (clientClosing) {
             mutableState.value = mutableState.value.copy(
                 stage = AuthStage.ERROR,
@@ -545,6 +561,7 @@ object TelegramClientManager {
                 mutableState.value = mutableState.value.copy(stage = AuthStage.WAITING_PASSWORD, message = "Masukkan kata sandi verifikasi dua langkah Telegram.")
             is TdApi.AuthorizationStateReady -> {
                 mutableState.value = mutableState.value.copy(stage = AuthStage.READY, message = "Telegram terhubung.")
+                retryPendingUnreferencedFileCleanup()
                 client?.send(TdApi.GetMe()) { result ->
                     if (result is TdApi.User) {
                         val displayName = listOf(result.firstName, result.lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Akun Telegram" }
@@ -1604,6 +1621,7 @@ object TelegramClientManager {
             return
         }
         pendingUnreferencedFileCleanup.addAll(targets)
+        persistPendingUnreferencedFileCleanup()
         val activeClient = client
         if (activeClient == null || mutableState.value.stage != AuthStage.READY) {
             onFinished(0, targets.size)
@@ -1623,11 +1641,13 @@ object TelegramClientManager {
             if (success) {
                 pendingUnreferencedFileCleanup.remove(fileId)
                 unreferencedFileCleanupRetries.remove(fileId)
+                persistPendingUnreferencedFileCleanup()
                 deleted.incrementAndGet()
             } else {
                 if (!retryLater) {
                     pendingUnreferencedFileCleanup.add(fileId)
                     unreferencedFileCleanupRetries.compute(fileId) { _, count -> (count ?: 0) + 1 }
+                    persistPendingUnreferencedFileCleanup()
                 }
                 failed.incrementAndGet()
             }
