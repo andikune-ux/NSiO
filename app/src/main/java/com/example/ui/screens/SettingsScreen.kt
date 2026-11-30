@@ -92,6 +92,7 @@ import com.example.data.cache.AppCacheCleaner
 import com.example.data.security.TelegramPinStore
 import com.example.ui.MainViewModel
 import com.example.ui.components.liquidGlass
+import com.example.ui.components.rememberAppIsResumed
 import com.example.ui.components.tvFocusable
 import com.example.ui.theme.AccentRed
 import com.example.update.AppUpdateManager
@@ -100,6 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 @Composable
 fun SettingsScreen(
@@ -107,6 +109,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val appResumed = rememberAppIsResumed()
     val settings by viewModel.settings.collectAsState()
     val activeProfile by viewModel.activeProfile.collectAsState()
     val devMode by viewModel.devMode.collectAsState()
@@ -127,7 +130,7 @@ fun SettingsScreen(
     var updateProgress by remember { mutableStateOf(0) }
     var readyToInstallVersion by remember { mutableStateOf<String?>(null) }
     var updateStorageAllowed by remember { mutableStateOf(AppUpdateManager.hasUpdateStorageAccess(context)) }
-    var updateHistory by remember { mutableStateOf(AppUpdateManager.listDownloadedApks(context)) }
+    var updateHistory by remember { mutableStateOf(emptyList<AppUpdateManager.DownloadedApk>()) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var telegramPinConfigured by remember { mutableStateOf(TelegramPinStore.isEnabled(context)) }
     var showTelegramPinEditor by remember { mutableStateOf(false) }
@@ -140,11 +143,17 @@ fun SettingsScreen(
         if (!telegramPinConfigured) viewModel.unlockTelegramAccess()
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            updateStorageAllowed = AppUpdateManager.hasUpdateStorageAccess(context)
-            updateHistory = AppUpdateManager.listDownloadedApks(context)
-            delay(5_000)
+    LaunchedEffect(appResumed) {
+        if (appResumed) {
+            while (isActive) {
+                val snapshot = withContext(Dispatchers.IO) {
+                    AppUpdateManager.hasUpdateStorageAccess(context) to
+                        AppUpdateManager.listDownloadedApks(context)
+                }
+                updateStorageAllowed = snapshot.first
+                updateHistory = snapshot.second
+                delay(5_000)
+            }
         }
     }
 
@@ -162,9 +171,14 @@ fun SettingsScreen(
         updateChecking = false
     }
 
-    LaunchedEffect(updateDownloadId, updateVersion, readyToInstallVersion) {
-        updateStorageAllowed = AppUpdateManager.hasUpdateStorageAccess(context)
-        updateHistory = AppUpdateManager.listDownloadedApks(context)
+    LaunchedEffect(updateDownloadId, updateVersion, readyToInstallVersion, appResumed) {
+        if (!appResumed) return@LaunchedEffect
+        val snapshot = withContext(Dispatchers.IO) {
+            AppUpdateManager.hasUpdateStorageAccess(context) to
+                AppUpdateManager.listDownloadedApks(context)
+        }
+        updateStorageAllowed = snapshot.first
+        updateHistory = snapshot.second
         val id = updateDownloadId ?: return@LaunchedEffect
         val version = updateVersion ?: return@LaunchedEffect
         // After a successful installation Android restarts NSiO with the new
@@ -179,8 +193,8 @@ fun SettingsScreen(
             updateMessage = "Pembaruan v$version sudah terpasang."
             return@LaunchedEffect
         }
-        while (true) {
-            val state = AppUpdateManager.queryDownload(context, id)
+        while (isActive) {
+            val state = withContext(Dispatchers.IO) { AppUpdateManager.queryDownload(context, id) }
             if (state == null) {
                 updateMessage = "Status unduhan tidak ditemukan. Silakan cek pembaruan kembali."
                 AppUpdateManager.clearPending(context)
@@ -191,7 +205,11 @@ fun SettingsScreen(
             updateProgress = state.progress
             when (state.status) {
                 DownloadManager.STATUS_SUCCESSFUL -> {
-                    if (AppUpdateManager.finalizeDownloadedApk(context, version) && AppUpdateManager.isDownloadedApkValid(context, version)) {
+                    val valid = withContext(Dispatchers.IO) {
+                        AppUpdateManager.finalizeDownloadedApk(context, version) &&
+                            AppUpdateManager.isDownloadedApkValid(context, version)
+                    }
+                    if (valid) {
                         readyToInstallVersion = version
                         updateMessage = "APK v$version selesai diunduh dan lolos validasi."
                     } else {
