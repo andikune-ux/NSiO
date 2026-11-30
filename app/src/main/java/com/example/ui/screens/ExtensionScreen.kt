@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Animatable
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,6 +100,7 @@ import com.example.ui.MainViewModel
 import com.example.data.model.SourcePlaylist
 import com.example.data.security.TelegramPinStore
 import com.example.ui.components.PinDialog
+import com.example.ui.components.rememberAppIsResumed
 import com.example.ui.components.liquidGlass
 import com.example.ui.theme.AccentRed
 
@@ -1063,15 +1065,23 @@ private fun PluginRepoTab(
 
 @Composable
 private fun CloudStreamDetailSkeleton() {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "cloudstream_detail_skeleton")
-    val pulse by transition.animateFloat(
-        initialValue = 0.28f, targetValue = 0.62f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(850),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ), label = "skeleton_alpha"
-    )
-    val placeholder = MaterialTheme.colorScheme.onSurface.copy(alpha = pulse)
+    val isResumed = rememberAppIsResumed()
+    val pulse = remember { Animatable(0.28f) }
+    LaunchedEffect(isResumed) {
+        if (isResumed) {
+            while (isActive) {
+                pulse.animateTo(
+                    targetValue = 0.62f,
+                    animationSpec = androidx.compose.animation.core.tween(850)
+                )
+                pulse.animateTo(
+                    targetValue = 0.28f,
+                    animationSpec = androidx.compose.animation.core.tween(850)
+                )
+            }
+        }
+    }
+    val placeholder = MaterialTheme.colorScheme.onSurface.copy(alpha = pulse.value)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
