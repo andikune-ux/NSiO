@@ -2359,6 +2359,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                     }
                                 }
                             }
+                        }
                             val recentSectionVisible = avatarProfileGridState.layoutInfo.visibleItemsInfo
                                 .any { it.index >= managerVideos.size }
                             if (managerRecentVideos.isNotEmpty() &&
@@ -2797,6 +2798,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                     }
                                 }
                             }
+                        }
                             val recentSectionVisible = telegramProfileGridState.layoutInfo.visibleItemsInfo
                                 .any { it.index >= playlistItems.size }
                             if (recentPlaylistItems.isNotEmpty() &&
