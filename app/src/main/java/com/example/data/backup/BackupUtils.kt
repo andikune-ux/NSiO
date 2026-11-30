@@ -585,7 +585,7 @@ object BackupUtils {
                     val tikTodStore = TikTodLocalStore(context)
                     val confirmedJedagPlaylistIds = sourcePlaylistNames
                         .filterValues { it.equals("JEDAG JEDUG", ignoreCase = true) }
-                        .keys.mapNotNullTo(hashSetOf()) { playlistIdMap[it] }
+                        .keys.mapNotNull { playlistIdMap[it] }.toSet()
                     if (confirmedJedagPlaylistIds.isNotEmpty()) {
                         tikTodStore.setJedagJedugPlaylistIds(
                             currentProfileId,
