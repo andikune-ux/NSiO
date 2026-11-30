@@ -16,6 +16,7 @@ import com.example.player.TelegramPlaybackDiagnostics
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class NSiOApplication : Application(), ImageLoaderFactory {
     @Volatile
@@ -87,12 +88,31 @@ class NSiOApplication : Application(), ImageLoaderFactory {
     private fun invalidateObsoleteTelegramPlaybackCache() {
         val preferences = getSharedPreferences("nsio_telegram_cache_revision", MODE_PRIVATE)
         if (preferences.getInt("offset_fix_revision", 0) >= 1) return
-        runCatching {
-            DriveMediaCache.getTelegram(this)
-            DriveMediaCache.clearTelegram(this)
-        }.onFailure { error ->
-            android.util.Log.w("NSiO.TelegramCache", "Gagal membersihkan cache Telegram lama.", error)
+
+        // Cache directory inspection/removal can take time on devices with many
+        // Telegram byte-range entries. Never open SimpleCache or enumerate its
+        // resources on the main thread during Application startup.
+        thread(name = "NSiO-Telegram-Cache-Migration", isDaemon = true) {
+            val cleared = runCatching {
+                DriveMediaCache.clearTelegramForNewProcess(applicationContext)
+            }.onFailure { error ->
+                android.util.Log.w(
+                    "NSiO.TelegramCache",
+                    "Gagal membersihkan cache Telegram lama.",
+                    error
+                )
+            }.getOrDefault(false)
+
+            // Do not mark the migration complete after a failed/busy cleanup.
+            // The next process start can safely retry it.
+            if (cleared) {
+                preferences.edit().putInt("offset_fix_revision", 1).apply()
+            } else {
+                android.util.Log.w(
+                    "NSiO.TelegramCache",
+                    "Migrasi cache Telegram ditunda; cache sedang digunakan atau tidak dapat dibersihkan."
+                )
+            }
         }
-        preferences.edit().putInt("offset_fix_revision", 1).apply()
     }
 }
