@@ -75,6 +75,15 @@ internal class TikTodLocalStore(context: Context) {
         }
     }
 
+    fun selectedAvatarSource(profileId: String, avatarId: String): String? =
+        prefs.getString("avatar_source:$profileId:$avatarId", null)
+            ?.takeIf { it == "DRIVE" || it == "TELEGRAM" }
+
+    fun setSelectedAvatarSource(profileId: String, avatarId: String, source: String) {
+        if (avatarId.isBlank() || source !in setOf("DRIVE", "TELEGRAM")) return
+        prefs.edit().putString("avatar_source:$profileId:$avatarId", source).apply()
+    }
+
     /** Export only feed preferences and discovery state belonging to one profile. */
     fun exportProfilePreferences(profileId: String): JSONObject = JSONObject().apply {
         put("selectedAvatar", selectedAvatar(profileId))
