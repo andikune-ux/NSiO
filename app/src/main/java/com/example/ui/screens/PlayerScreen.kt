@@ -617,6 +617,10 @@ fun PlayerScreen(
         }
     }
 
+    // Read playback position from the latest composition without restarting
+    // the gesture coroutine on every 500 ms progress update.
+    val latestPlaybackPositionMs by rememberUpdatedState(playerState.currentPositionMs)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -628,14 +632,14 @@ fun PlayerScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(media.id, mediaList, swipeSeekEnabled, playerState.durationMs, playerState.currentPositionMs) {
+                .pointerInput(media.id, mediaList, swipeSeekEnabled, playerState.durationMs, playerState.isSeekable) {
                     var horizontalDistance = 0f
-                    var gestureStartPosition = playerState.currentPositionMs.coerceIn(0L, playerState.durationMs.coerceAtLeast(0L))
+                    var gestureStartPosition = latestPlaybackPositionMs.coerceIn(0L, playerState.durationMs.coerceAtLeast(0L))
                     var seekingByGesture = false
                     detectHorizontalDragGestures(
                         onDragStart = {
                             horizontalDistance = 0f
-                            gestureStartPosition = playerState.currentPositionMs.coerceIn(0L, playerState.durationMs.coerceAtLeast(0L))
+                            gestureStartPosition = latestPlaybackPositionMs.coerceIn(0L, playerState.durationMs.coerceAtLeast(0L))
                         },
                         onHorizontalDrag = { _, delta ->
                             horizontalDistance += delta
