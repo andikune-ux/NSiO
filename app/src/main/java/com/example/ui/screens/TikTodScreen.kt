@@ -184,6 +184,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         playlists.filter { it.profileId == activeProfile?.id && it.sourceType.startsWith("TELEGRAM", true) }
     }
     val telegramIds = remember(telegramPlaylists) { telegramPlaylists.mapTo(hashSetOf()) { it.id } }
+    val jedagJedugPlaylistIds = remember(playlists, activeProfile?.id) {
+        playlists.filter {
+            it.profileId == activeProfile?.id &&
+                it.name.trim().equals("JEDAG JEDUG", ignoreCase = true)
+        }.mapTo(hashSetOf()) { it.id }
+    }
     val eligible = remember(mediaList, activeProfile?.id, driveIds, telegramIds) {
         activeProfile?.id?.let { TikTodFeedPolicy.eligible(mediaList, it, driveIds, telegramIds) }.orEmpty()
     }
@@ -234,7 +240,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var backAt by remember { mutableLongStateOf(0L) }
     // TikTod keeps category navigation independent from the active video feed.
     var selectedTikTodCategory by remember { mutableIntStateOf(2) }
-    var selectedAvatarSource by remember(activeProfile?.id) { mutableStateOf<String?>(null) }
+    var selectedAvatarSource by remember(activeProfile?.id, selectedAvatarId) {
+        mutableStateOf(activeProfile?.id?.let { store.selectedAvatarSource(it, selectedAvatarId) })
+    }
     var selectedTelegramPlaylistId by remember(activeProfile?.id) { mutableStateOf<String?>(null) }
     var pendingTelegramMediaId by remember { mutableStateOf<String?>(null) }
     var showTelegramPlaylistProfile by remember { mutableStateOf(false) }
@@ -245,7 +253,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         when (selectedTikTodCategory) {
             0 -> selectedTelegramPlaylistId?.let { TikTodFeedPolicy.forTelegramPlaylist(mediaList, it) }
                 ?: TikTodFeedPolicy.forAvatar(eligible, effectiveAvatarAssignments, selectedAvatarId)
-            1 -> TikTodFeedPolicy.jedagJedug(eligible, effectiveAvatarAssignments)
+            1 -> TikTodFeedPolicy.jedagJedug(mediaList, jedagJedugPlaylistIds)
             2 -> eligible
             else -> emptyList()
         }
@@ -1454,7 +1462,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)
                 ) {
                     item {
-                        Column(Modifier.fillMaxWidth().clickable { selectedTelegramPlaylistId = null; selectedAvatarSource = "DRIVE" }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.fillMaxWidth().clickable {
+                            selectedTelegramPlaylistId = null
+                            selectedAvatarSource = "DRIVE"
+                            activeProfile?.id?.let { store.setSelectedAvatarSource(it, selectedAvatarId, "DRIVE") }
+                        }, horizontalAlignment = Alignment.CenterHorizontally) {
                             AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF79B7E8)) {
                                 Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF26384A)) {
                                     Box(contentAlignment = Alignment.Center) { Text("DRIVE", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
@@ -1464,7 +1476,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                         }
                     }
                     item {
-                        Column(Modifier.fillMaxWidth().clickable { selectedAvatarSource = "TELEGRAM" }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.fillMaxWidth().clickable {
+                            selectedAvatarSource = "TELEGRAM"
+                            activeProfile?.id?.let { store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM") }
+                        }, horizontalAlignment = Alignment.CenterHorizontally) {
                             AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF55B9E8)) {
                                 Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF183D55)) {
                                     Box(contentAlignment = Alignment.Center) { Text("TELEGRAM", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
