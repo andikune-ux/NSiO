@@ -230,7 +230,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var isCleanMode by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
-    var comments by remember { mutableStateOf(emptyList<String>()) }
+    var comments by remember { mutableStateOf(emptyList<TikTodComment>()) }
     var likes by remember { mutableIntStateOf(0) }
     var views by remember { mutableIntStateOf(0) }
     var speed by remember { mutableFloatStateOf(store.speed()) }
@@ -2678,7 +2678,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                         modifier = Modifier.fillMaxSize(),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        val profileAvatar = activeProfile?.avatarEmoji.orEmpty()
+                                        val profileAvatar = comment.authorAvatar
                                         if (
                                             profileAvatar.startsWith("content://") ||
                                             profileAvatar.startsWith("https://") ||
@@ -2686,7 +2686,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                         ) {
                                             AsyncImage(
                                                 model = profileAvatar,
-                                                contentDescription = "Avatar ${activeProfile?.name ?: "Pengguna"}",
+                                                contentDescription = "Avatar ${comment.authorName}",
                                                 modifier = Modifier.fillMaxSize().clip(CircleShape),
                                                 contentScale = ContentScale.Crop
                                             )
@@ -2699,8 +2699,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                     }
                                 }
                                 Column(Modifier.weight(1f)) {
-                                    Text(activeProfile?.name ?: "Pengguna", color = Color.White.copy(alpha = .7f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                    Text(comment, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
+                                    Text(comment.authorName, color = Color.White.copy(alpha = .7f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                    Text(comment.text, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
                                     Text("Komentar lokal", color = Color.White.copy(alpha = .45f), fontSize = 10.sp)
                                 }
                                 TextButton(
@@ -2734,7 +2734,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                     TextButton(
                         enabled = draft.isNotBlank(),
                         onClick = {
-                            comments = store.addComment(media.id, draft)
+                            comments = store.addComment(
+                                media.id,
+                                draft,
+                                activeProfile?.id.orEmpty(),
+                                activeProfile?.name ?: "Pengguna",
+                                activeProfile?.avatarEmoji.orEmpty()
+                            )
                             draft = ""
                         }
                     ) { Text("Kirim", color = Color(0xFF80CBC4), fontWeight = FontWeight.SemiBold) }
