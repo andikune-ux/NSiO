@@ -115,7 +115,10 @@ object CrashLogStore {
     fun install(context: Context) {
         if (!installed.compareAndSet(false, true)) return
         val appContext = context.applicationContext
-        migrateLegacy(appContext)
+        // Legacy log migration may touch disk; keep it off the startup/main thread.
+        thread(name = "NSiO-CrashLog-Migration", isDaemon = true) {
+            runCatching { migrateLegacy(appContext) }
+        }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             val stack = StringWriter().also { writer ->
@@ -152,21 +155,55 @@ object CrashLogStore {
                 if (stalledFor >= ANR_THRESHOLD_MS && !reportedThisStall) {
                     reportedThisStall = true
                     val mainThread = Looper.getMainLooper().thread
-                    val stack = mainThread.stackTrace.joinToString("\n") { frame -> "    at $frame" }
-                        .ifBlank { "Main-thread stack trace tidak tersedia." }
+                    // A single stack snapshot can be misleading if the UI recovers
+                    // between the delayed heartbeat and watchdog sampling. Capture
+                    // several snapshots so a persistent blocker is distinguishable
+                    // from an idle looper or a delayed heartbeat.
+                    val samples = mutableListOf<Pair<Long, String>>()
+                    repeat(5) { index ->
+                        val sampledAt = SystemClock.uptimeMillis()
+                        val stack = mainThread.stackTrace.joinToString("\\n") { frame -> "    at $frame" }
+                            .ifBlank { "Main-thread stack trace tidak tersedia." }
+                        samples += sampledAt to stack
+                        if (index < 4) {
+                            try {
+                                Thread.sleep(350L)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return@thread
+                            }
+                        }
+                    }
+                    val latestStall = SystemClock.uptimeMillis() - lastMainHeartbeat.get()
+                    val idleLooperSamples = samples.count { (_, stack) ->
+                        stack.contains("android.os.MessageQueue.nativePollOnce") &&
+                            stack.contains("android.os.Looper.loop")
+                    }
                     val now = System.currentTimeMillis()
                     save(context, buildString {
                         appendLine("NSiO ANR WATCHDOG LOG")
                         appendLine("Waktu: ${timestamp(now)}")
-                        appendLine("Jenis: Main thread tidak merespons")
-                        appendLine("Durasi terdeteksi: ${stalledFor} ms")
+                        appendLine("Jenis: Keterlambatan heartbeat main thread")
+                        appendLine("Durasi saat terdeteksi: ${stalledFor} ms")
+                        appendLine("Durasi setelah pengambilan sampel: ${latestStall} ms")
                         appendLine("Thread: ${mainThread.name}")
+                        appendLine("Sampel stack: ${samples.size}")
+                        appendLine("Sampel saat Looper idle: ${idleLooperSamples}/${samples.size}")
                         appendLine()
-                        appendLine("MAIN THREAD STACK TRACE")
-                        append(stack)
+                        appendLine("MAIN THREAD STACK SAMPLES")
+                        samples.forEachIndexed { index, (sampledAt, stack) ->
+                            appendLine()
+                            appendLine("Sampel #${index + 1} — uptime ${sampledAt} ms")
+                            appendLine(stack)
+                        }
                         appendLine()
-                        appendLine()
-                        append("Catatan: watchdog mendeteksi main thread macet. Periksa juga trace ANR Android jika tersedia.")
+                        appendLine("INTERPRETASI")
+                        if (idleLooperSamples == samples.size) {
+                            appendLine("Semua sampel menunjukkan Looper sedang idle. Ini belum membuktikan main thread terblokir; kemungkinan heartbeat tertunda atau watchdog perlu ditinjau.")
+                        } else {
+                            appendLine("Setidaknya satu sampel menunjukkan main thread sedang menjalankan stack selain idle Looper. Periksa sampel berulang untuk mencari jalur yang menetap.")
+                        }
+                        appendLine("Log watchdog bukan pengganti Android ANR trace dari ApplicationExitInfo.")
                     }, now)
                 } else if (stalledFor < 1_000L) {
                     reportedThisStall = false
