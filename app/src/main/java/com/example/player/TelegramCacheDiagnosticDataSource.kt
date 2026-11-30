@@ -66,7 +66,14 @@ internal class TelegramCacheDiagnosticDataSource(
         }
         count
     } catch (error: Throwable) {
-        recordFailure("read", error)
+        if (isReadCancellation(error)) {
+            TelegramPlaybackDiagnostics.record(
+                "CacheDataSource read dibatalkan",
+                "posisi=$readPosition; byte diterima=$bytesRead; jumlah read=$successfulReads; pembatalan saat sumber ditutup"
+            )
+        } else {
+            recordFailure("read", error)
+        }
         throw error
     }
 
@@ -88,6 +95,11 @@ internal class TelegramCacheDiagnosticDataSource(
             openedSpec = null
         }
     }
+
+    private fun isReadCancellation(error: Throwable): Boolean =
+        generateSequence(error) { it.cause }.any {
+            it is InterruptedException || it is java.io.InterruptedIOException
+        }
 
     private fun recordFailure(stage: String, error: Throwable) {
         val spec = openedSpec
