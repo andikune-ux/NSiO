@@ -112,6 +112,21 @@ internal class TikTodLocalStore(context: Context) {
         editor.apply()
     }
 
+    fun selectedAvatarTelegramPlaylistUrl(profileId: String, avatarId: String): String? =
+        prefs.getString("avatar_telegram_playlist_url:$profileId:$avatarId", null)
+            ?.takeIf(String::isNotBlank)
+
+    fun setSelectedAvatarTelegramPlaylistUrl(profileId: String, avatarId: String, url: String?) {
+        if (avatarId.isBlank()) return
+        val editor = prefs.edit()
+        if (url.isNullOrBlank()) {
+            editor.remove("avatar_telegram_playlist_url:$profileId:$avatarId")
+        } else {
+            editor.putString("avatar_telegram_playlist_url:$profileId:$avatarId", url.trim())
+        }
+        editor.apply()
+    }
+
     /** Export only feed preferences and discovery state belonging to one profile. */
     fun exportProfilePreferences(profileId: String): JSONObject = JSONObject().apply {
         put("selectedAvatar", selectedAvatar(profileId))
@@ -132,6 +147,14 @@ internal class TikTodLocalStore(context: Context) {
         })
         put("avatarTelegramPlaylists", JSONObject().apply {
             val prefix = "avatar_telegram_playlist:$profileId:"
+            prefs.all.forEach { (key, value) ->
+                if (key.startsWith(prefix) && value is String && value.isNotBlank()) {
+                    put(key.removePrefix(prefix), value)
+                }
+            }
+        })
+        put("avatarTelegramPlaylistUrls", JSONObject().apply {
+            val prefix = "avatar_telegram_playlist_url:$profileId:"
             prefs.all.forEach { (key, value) ->
                 if (key.startsWith(prefix) && value is String && value.isNotBlank()) {
                     put(key.removePrefix(prefix), value)
@@ -184,6 +207,13 @@ internal class TikTodLocalStore(context: Context) {
                 val sourcePlaylistId = playlists.optString(avatarId)
                 val targetPlaylistId = playlistIdMapping[sourcePlaylistId] ?: sourcePlaylistId
                 setSelectedAvatarTelegramPlaylistId(profileId, avatarId, targetPlaylistId)
+            }
+        }
+        payload.optJSONObject("avatarTelegramPlaylistUrls")?.let { urls ->
+            val keys = urls.keys()
+            while (keys.hasNext()) {
+                val avatarId = keys.next()
+                setSelectedAvatarTelegramPlaylistUrl(profileId, avatarId, urls.optString(avatarId))
             }
         }
     }
