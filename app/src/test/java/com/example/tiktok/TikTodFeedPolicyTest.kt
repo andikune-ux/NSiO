@@ -60,7 +60,7 @@ class TikTodFeedPolicyTest {
         val telegram = item("telegram", "TELEGRAM").copy(playlistId = "chat-a")
         val assignments = mapOf("drive" to "p2:balqyz", "telegram" to "p2:balqyz")
         assertEquals(listOf("drive"), TikTodFeedPolicy.forAvatar(listOf(drive, telegram), assignments, "p2:balqyz").map { it.id })
-        assertEquals(listOf("drive"), TikTodFeedPolicy.jedagJedug(listOf(drive, telegram), setOf("drive-list")).map { it.id })
+        assertEquals(listOf("drive"), TikTodFeedPolicy.jedagJedug(listOf(drive, telegram), setOf("drive-list"), "profile-a").map { it.id })
     }
 
     @Test
@@ -118,7 +118,7 @@ class TikTodFeedPolicyTest {
         )
         assertEquals(
             listOf("jj-one", "jj-two"),
-            TikTodFeedPolicy.jedagJedug(items, setOf("jedag")).map { it.id }
+            TikTodFeedPolicy.jedagJedug(items, setOf("jedag"), "profile-a").map { it.id }
         )
     }
 
@@ -127,7 +127,7 @@ class TikTodFeedPolicyTest {
         val items = listOf(item("assigned"), item("unassigned"))
         val assignments = mapOf("assigned" to "p1:balqyz")
         assertEquals(listOf("assigned"), TikTodFeedPolicy.forAvatar(items, assignments, "p1:balqyz").map { it.id })
-        assertTrue(TikTodFeedPolicy.jedagJedug(items, emptySet()).isEmpty())
+        assertTrue(TikTodFeedPolicy.jedagJedug(items, emptySet(), "profile-a").isEmpty())
     }
 
     @Test
