@@ -84,9 +84,14 @@ internal object TikTodFeedPolicy {
     fun forAvatar(items: List<MediaItem>, assignments: Map<String, String>, avatarId: String): List<MediaItem> =
         if (avatarId.isBlank()) emptyList() else items.filter { isDriveMedia(it) && assignmentOwner(it, assignments) == avatarId }
 
-    /** Jedag Jedug aggregates all videos owned by any page-two avatar, and nothing from page one. */
-    fun jedagJedug(items: List<MediaItem>, assignments: Map<String, String>): List<MediaItem> =
-        items.filter { isDriveMedia(it) && assignmentOwner(it, assignments)?.startsWith("p2:") == true }
+    /** Jedag Jedug is explicit playlist membership, independent from Avatar ownership. */
+    fun jedagJedug(items: List<MediaItem>, playlistIds: Set<String>): List<MediaItem> =
+        if (playlistIds.isEmpty()) emptyList() else items.asSequence()
+            .filter { isDriveMedia(it, playlistIds) && it.playlistId in playlistIds }
+            .filter { it.type.equals("VIDEO", true) }
+            .filter { it.availabilityStatus.equals("AVAILABLE", true) }
+            .distinctBy { it.id }
+            .toList()
 
     fun newCycle(items: List<MediaItem>, previousFirstId: String? = null, random: kotlin.random.Random = kotlin.random.Random.Default): List<MediaItem> {
         if (items.isEmpty()) return emptyList()
