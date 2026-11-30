@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import com.example.data.telegram.TelegramClientManager
 import java.io.IOException
+import java.io.InterruptedIOException
 import kotlin.math.min
 
 /**
@@ -170,6 +171,16 @@ internal class TelegramTdlibDataSource(
                 }
             }
         } catch (error: Exception) {
+            val cancelled = closed || error is InterruptedException ||
+                Thread.currentThread().isInterrupted || generateSequence(error) { it.cause }
+                    .any { it is InterruptedException || it is InterruptedIOException }
+            if (cancelled) {
+                val cancellation = InterruptedIOException(
+                    "Pembacaan rentang Telegram dibatalkan saat sumber Media3 ditutup (fileId=$fileId, byte=$position)."
+                )
+                cancellation.initCause(error)
+                throw cancellation
+            }
             TelegramPlaybackDiagnostics.record("Gagal membaca rentang TDLib", "fileId=$fileId; offset=$position; limit=$wanted; ${error.javaClass.name}: ${error.message.orEmpty()}")
             throw IOException("Gagal mengambil rentang video Telegram: fileId=$fileId, byte=$position.", error)
         } finally {
