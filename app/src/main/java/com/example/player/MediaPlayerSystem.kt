@@ -10,6 +10,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.C
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
@@ -390,6 +391,15 @@ class CS3IPlayer(
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
             .apply {
+                // Explicit media usage and managed audio focus keep playback audio
+                // routed as media and avoid relying on device-specific implicit defaults.
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(),
+                    true
+                )
                 val preferences = context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
                 val preferredParameters = trackSelectionParameters.buildUpon()
                 preferences.getString("preferred_audio_language", null)
