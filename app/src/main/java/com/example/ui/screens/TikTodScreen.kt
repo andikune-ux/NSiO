@@ -301,6 +301,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             )
         )
     }
+    val telegramGlowColors = remember { mutableStateMapOf<String, Color>() }
     var isJjCategory by remember { mutableStateOf(false) }
     var isCategoryFlipRunning by remember { mutableStateOf(false) }
     val categoryFlipRotation = remember { Animatable(0f) }
@@ -876,13 +877,35 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                 if (selectedTikTodCategory == 0) TextButton(onClick = { switchTikTodCategory(3) }) { Text("Pilih Avatar") }
             }
         } else if (media.type.equals("PHOTO", true)) {
-            // Drive photos are rendered as still images; they remain until the user swipes.
-            AsyncImage(
-                model = media.url.takeIf { it.isNotBlank() } ?: media.thumbnailUrl,
-                contentDescription = media.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
+            // Telegram media URLs use a private telegram:// scheme and cannot be decoded by Coil.
+            // Prefer the durable local preview downloaded by TelegramCatalogSync; keep Drive's
+            // original URL behavior unchanged.
+            val isTelegramPhoto = media.sourceType.startsWith("TELEGRAM", true) ||
+                telegramPlaylists.any { it.id == media.playlistId }
+            val photoModel = if (isTelegramPhoto) {
+                media.thumbnailUrl.takeIf { it.isNotBlank() }
+            } else {
+                media.url.takeIf { it.isNotBlank() } ?: media.thumbnailUrl.takeIf { it.isNotBlank() }
+            }
+            Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
+                if (photoModel != null) {
+                    AsyncImage(
+                        model = photoModel,
+                        contentDescription = media.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else if (isTelegramPhoto) {
+                    Column(
+                        Modifier.align(Alignment.Center).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, tint = Color.White.copy(alpha = .55f), modifier = Modifier.size(32.dp))
+                        Text("Pratinjau foto Telegram belum tersedia", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
+                    }
+                }
+            }
         } else {
             AndroidView(
                 modifier = Modifier.fillMaxSize()
@@ -1426,9 +1449,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             if (selectedAvatarSource == null) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 100.dp, bottom = 24.dp),
+                    modifier = Modifier.fillMaxSize().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 64.dp, bottom = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)
                 ) {
                     item {
                         Column(Modifier.fillMaxWidth().clickable { selectedTelegramPlaylistId = null; selectedAvatarSource = "DRIVE" }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1452,8 +1475,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                     }
                 }
             } else if (selectedAvatarSource == "TELEGRAM") {
-                Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp, vertical = 66.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { selectedAvatarSource = null }) { Text("‹ Kembali", color = Color.White) }
                         Text("Avatar Telegram", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
@@ -1464,9 +1487,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
                         ) {
                             items(telegramPlaylists, key = { it.id }) { playlist ->
                                 Column(Modifier.fillMaxWidth().clickable {
@@ -1474,9 +1497,20 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                     appliedAvatarLabel = playlist.name
                                     showAvatarAppliedDialog = true
                                 }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF55B9E8)) {
+                                    AvatarGlowFrame(
+                                        Modifier.fillMaxWidth().aspectRatio(1f),
+                                        tint = telegramGlowColors[playlist.id] ?: Color(0xFF55B9E8)
+                                    ) {
                                         Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color.White.copy(alpha = .10f)) {
-                                            AsyncImage(model = playlist.thumbnailUrl.ifBlank { PRIMARY_PROFILE_AVATAR_URL }, contentDescription = playlist.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                            AsyncImage(
+                                                model = playlist.thumbnailUrl.ifBlank { PRIMARY_PROFILE_AVATAR_URL },
+                                                contentDescription = playlist.name,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                                onSuccess = { result ->
+                                                    telegramGlowColors[playlist.id] = extractAvatarTint(result.result.drawable)
+                                                }
+                                            )
                                         }
                                     }
                                     Text(playlist.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -1490,9 +1524,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize()
                     .statusBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 16.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
             ) {
                 items(9) { profileIndex ->
                     val isJjCard = isJjCategory || isCategoryFlipRunning
@@ -2815,11 +2849,12 @@ private fun AvatarGlowFrame(
 
     val density = LocalDensity.current
     val tintInt = tint.copy(alpha = 1f).toArgb()
-    val gold = Color(0xFFFFD36A)
-    val goldBlend = Color(
-        red = tint.red * 0.52f + gold.red * 0.48f,
-        green = tint.green * 0.52f + gold.green * 0.48f,
-        blue = tint.blue * 0.52f + gold.blue * 0.48f,
+    // Keep the moving trail in the avatar's own hue; avoid the fixed gold tint
+    // that made Telegram's animation look unrelated to its profile image.
+    val tintHighlight = Color(
+        red = (tint.red + 0.22f).coerceAtMost(1f),
+        green = (tint.green + 0.22f).coerceAtMost(1f),
+        blue = (tint.blue + 0.22f).coerceAtMost(1f),
         alpha = 1f
     ).toArgb()
     val haloRadius = with(density) { 15.dp.toPx() }
@@ -2877,10 +2912,10 @@ private fun AvatarGlowFrame(
                         trailPaint.shader = RadialGradient(
                             point[0], point[1], radius,
                             intArrayOf(
-                                withAlpha(goldBlend, alpha),
-                                withAlpha(tintInt, alpha * 0.72f),
-                                withAlpha(goldBlend, alpha * 0.28f),
-                                withAlpha(goldBlend, 0f)
+                                withAlpha(tintHighlight, alpha),
+                                withAlpha(tintInt, alpha * 0.82f),
+                                withAlpha(tintHighlight, alpha * 0.28f),
+                                withAlpha(tintInt, 0f)
                             ),
                             floatArrayOf(0f, 0.32f, 0.72f, 1f),
                             Shader.TileMode.CLAMP

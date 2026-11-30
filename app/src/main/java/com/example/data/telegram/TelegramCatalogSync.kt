@@ -339,8 +339,10 @@ object TelegramCatalogSync {
 
                     val messageId = mediaId.substringAfterLast(':').toLongOrNull() ?: continue
                     val recovered = verifiedMedia[mediaId] ?: continue
-                    val recoveredThumbnail = if (thumbnailMissing && recovered.thumbnailFileId > 0) {
-                        downloadTelegramThumbnail(context, mediaId, recovered.thumbnailFileId).orEmpty()
+                    val previewFileId = recovered.thumbnailFileId.takeIf { it > 0 }
+                        ?: recovered.fileId.takeIf { recovered.isPhoto && it > 0 }
+                    val recoveredThumbnail = if (thumbnailMissing && previewFileId != null) {
+                        downloadTelegramThumbnail(context, mediaId, previewFileId).orEmpty()
                     } else savedItem.thumbnailUrl
                     val extension = resolveTelegramPlaybackFormat(recovered.mimeType).extension
                     val streamUrl = "telegram://media/$chatId/$messageId/${recovered.fileId}.$extension"
@@ -396,8 +398,10 @@ object TelegramCatalogSync {
                                         val currentThumbnailMissing = current.thumbnailUrl.isBlank() ||
                                             (currentThumbnailUri.scheme == "file" &&
                                                 currentThumbnailUri.path?.let(::File)?.isFile != true)
-                                        if (currentThumbnailMissing && media.thumbnailFileId > 0) {
-                                            val thumbnail = downloadTelegramThumbnail(context, id, media.thumbnailFileId)
+                                        val previewFileId = media.thumbnailFileId.takeIf { it > 0 }
+                                            ?: media.fileId.takeIf { media.isPhoto && it > 0 }
+                                        if (currentThumbnailMissing && previewFileId != null) {
+                                            val thumbnail = downloadTelegramThumbnail(context, id, previewFileId)
                                             if (!thumbnail.isNullOrBlank()) {
                                                 database.mediaDao().updateThumbnailUrl(id, thumbnail)
                                                 current = current.copy(thumbnailUrl = thumbnail)
@@ -437,9 +441,11 @@ object TelegramCatalogSync {
                                         Log.w(TAG, "Media Telegram ${media.messageId} diabaikan karena file ID tidak valid.")
                                         continue
                                     }
-                                    val thumbnailUrl = if (media.thumbnailFileId > 0) {
-                                        downloadTelegramThumbnail(context, id, media.thumbnailFileId).orEmpty()
-                                    } else ""
+                                    val previewFileId = media.thumbnailFileId.takeIf { it > 0 }
+                                        ?: media.fileId.takeIf { media.isPhoto && it > 0 }
+                                    val thumbnailUrl = previewFileId?.let {
+                                        downloadTelegramThumbnail(context, id, it).orEmpty()
+                                    } ?: ""
                                     val captionTitle = media.caption.takeIf { it.isNotBlank() }
                                         ?.lineSequence()?.firstOrNull()?.trim()?.take(120)
                                     val title = captionTitle ?: "${playlist.name} ${unnamedMediaSequence++}"
