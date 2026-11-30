@@ -67,6 +67,7 @@ import com.example.ui.MainViewModel
 import com.example.data.cache.AppCacheCleaner
 import com.example.ui.components.AmbientFluidBackground
 import com.example.ui.components.AppToastHost
+import com.example.ui.components.rememberAppIsResumed
 import com.example.ui.components.Toast
 import com.example.ui.components.LocalAppLanguage
 import com.example.ui.components.LocalDevModeTextSelection
@@ -87,6 +88,9 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.update.AppUpdateManager
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.isActive
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -109,20 +113,26 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val context = LocalContext.current
+            val appResumed = rememberAppIsResumed()
+            val diagnosticsScope = rememberCoroutineScope()
+            val shortcutUpdateScope = rememberCoroutineScope()
             val cacheResetScope = rememberCoroutineScope()
             var cacheResetRunning by remember { mutableStateOf(false) }
             var secretMessage by remember { mutableStateOf<String?>(null) }
-            var pendingCrashLog by remember { mutableStateOf(CrashLogStore.readLatest(context)) }
-            var crashHistory by remember { mutableStateOf(CrashLogStore.readHistory(context)) }
+            var pendingCrashLog by remember { mutableStateOf<CrashLogEntry?>(null) }
+            var crashHistory by remember { mutableStateOf(emptyList<CrashLogSummary>()) }
             var showCrashHistory by remember { mutableStateOf(false) }
             var selectedCrashLog by remember { mutableStateOf<CrashLogEntry?>(null) }
             var showTelegramPlaybackDiagnostics by remember { mutableStateOf(false) }
             var telegramPlaybackLogs by remember { mutableStateOf(TelegramPlaybackDiagnostics.readHistory(context)) }
-            LaunchedEffect(Unit) {
+            LaunchedEffect(appResumed) {
+                if (!appResumed) return@LaunchedEffect
+                pendingCrashLog = withContext(Dispatchers.IO) { CrashLogStore.readLatest(context) }
+                crashHistory = withContext(Dispatchers.IO) { CrashLogStore.readHistory(context) }
                 repeat(30) {
-                    if (pendingCrashLog != null) return@LaunchedEffect
+                    if (!isActive || pendingCrashLog != null) return@LaunchedEffect
                     kotlinx.coroutines.delay(500L)
-                    pendingCrashLog = CrashLogStore.readLatest(context)
+                    pendingCrashLog = withContext(Dispatchers.IO) { CrashLogStore.readLatest(context) }
                 }
             }
             var showCacheResetConfirm by remember { mutableStateOf(false) }
@@ -154,7 +164,13 @@ class MainActivity : ComponentActivity() {
                                 }
                                 "103" -> "PANDUAN GESTUR NSiO\\n• Gunakan gestur yang tersedia pada pemutar media.\\n• Gunakan DPAD/remote untuk berpindah fokus.\\n• Tekan Back untuk kembali."
                                 "104" -> { viewModel.toggleDisplayMode(); "Mode tampilan diganti. Periksa Pengaturan untuk melihat mode aktif." }
-                                "111" -> { crashHistory = CrashLogStore.readHistory(context); showCrashHistory = true; null }
+                                "111" -> {
+                                    diagnosticsScope.launch {
+                                        crashHistory = withContext(Dispatchers.IO) { CrashLogStore.readHistory(context) }
+                                        showCrashHistory = true
+                                    }
+                                    null
+                                }
                                 "445" -> { telegramPlaybackLogs = TelegramPlaybackDiagnostics.readHistory(context); showTelegramPlaybackDiagnostics = true; null }
                                 "333" -> "INFORMASI SISTEM\\nPerangkat: ${Build.MANUFACTURER} ${Build.MODEL}\\nAndroid: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\\nArsitektur: ${Build.SUPPORTED_ABIS.joinToString()}"
                                 "555" -> {
@@ -209,7 +225,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(shortcutDownloadId, shortcutDownloadVersion) {
+            LaunchedEffect(shortcutDownloadId, shortcutDownloadVersion, appResumed) {
+                if (!appResumed) return@LaunchedEffect
                 val id = shortcutDownloadId ?: return@LaunchedEffect
                 val version = shortcutDownloadVersion ?: return@LaunchedEffect
                 if (AppUpdateManager.compareVersions(BuildConfig.VERSION_NAME, version) >= 0) {
@@ -220,8 +237,8 @@ class MainActivity : ComponentActivity() {
                     shortcutUpdateMessage = "Pembaruan v$version sudah terpasang."
                     return@LaunchedEffect
                 }
-                while (true) {
-                    val state = AppUpdateManager.queryDownload(context, id)
+                while (isActive) {
+                    val state = withContext(Dispatchers.IO) { AppUpdateManager.queryDownload(context, id) }
                     if (state == null) {
                         shortcutUpdateMessage = "Status unduhan tidak ditemukan. Coba cek update kembali."
                         AppUpdateManager.clearPending(context)
@@ -232,7 +249,11 @@ class MainActivity : ComponentActivity() {
                     shortcutDownloadProgress = state.progress
                     when (state.status) {
                         android.app.DownloadManager.STATUS_SUCCESSFUL -> {
-                            if (AppUpdateManager.finalizeDownloadedApk(context, version) && AppUpdateManager.isDownloadedApkValid(context, version)) {
+                            val valid = withContext(Dispatchers.IO) {
+                                AppUpdateManager.finalizeDownloadedApk(context, version) &&
+                                    AppUpdateManager.isDownloadedApkValid(context, version)
+                            }
+                            if (valid) {
                                 shortcutReadyVersion = version
                                 shortcutUpdateMessage = "APK v$version selesai diunduh dan lolos validasi."
                             } else {
@@ -277,11 +298,16 @@ class MainActivity : ComponentActivity() {
                     confirmButton = {
                         if (shortcutReadyVersion != null) {
                             Button(onClick = {
-                                when (AppUpdateManager.install(context, shortcutReadyVersion!!)) {
-                                    AppUpdateManager.InstallResult.OPENED -> shortcutUpdateMessage = "Installer Android dibuka. Konfirmasi pemasangan untuk menyelesaikan update."
-                                    AppUpdateManager.InstallResult.PERMISSION_REQUIRED -> shortcutUpdateMessage = "Aktifkan izin Instal aplikasi tidak dikenal untuk NSiO, lalu ketik 102= kembali."
-                                    AppUpdateManager.InstallResult.INVALID_APK -> shortcutUpdateMessage = "APK tidak valid atau tanda tangan tidak cocok. Unduh ulang."
-                                    AppUpdateManager.InstallResult.FAILED -> shortcutUpdateMessage = "Gagal membuka installer Android."
+                                shortcutUpdateScope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        AppUpdateManager.install(context, shortcutReadyVersion!!)
+                                    }
+                                    when (result) {
+                                        AppUpdateManager.InstallResult.OPENED -> shortcutUpdateMessage = "Installer Android dibuka. Konfirmasi pemasangan untuk menyelesaikan update."
+                                        AppUpdateManager.InstallResult.PERMISSION_REQUIRED -> shortcutUpdateMessage = "Aktifkan izin Instal aplikasi tidak dikenal untuk NSiO, lalu ketik 102= kembali."
+                                        AppUpdateManager.InstallResult.INVALID_APK -> shortcutUpdateMessage = "APK tidak valid atau tanda tangan tidak cocok. Unduh ulang."
+                                        AppUpdateManager.InstallResult.FAILED -> shortcutUpdateMessage = "Gagal membuka installer Android."
+                                    }
                                 }
                             }) { Text("INSTALL SEKARANG") }
                         } else if (release?.available == true && shortcutDownloadId == null) {
@@ -291,9 +317,14 @@ class MainActivity : ComponentActivity() {
                                         .onFailure { shortcutUpdateMessage = "Tidak dapat membuka izin penyimpanan: ${it.localizedMessage}" }
                                     shortcutUpdateMessage = "Izinkan akses penyimpanan NSiO, lalu ketik 102= kembali untuk mengunduh."
                                 } else {
-                                    runCatching { AppUpdateManager.startDownload(context, release) }
-                                        .onSuccess { id -> shortcutDownloadId = id; shortcutDownloadVersion = release.latestVersion; shortcutReadyVersion = null; shortcutDownloadProgress = 0; shortcutUpdateMessage = "Unduhan v${release.latestVersion} dimulai..." }
-                                        .onFailure { shortcutUpdateMessage = "Gagal memulai unduhan: ${it.localizedMessage ?: "periksa izin dan koneksi"}" }
+                                    shortcutUpdateScope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { AppUpdateManager.startDownload(context, release) }
+                                        }
+                                        result
+                                            .onSuccess { id -> shortcutDownloadId = id; shortcutDownloadVersion = release.latestVersion; shortcutReadyVersion = null; shortcutDownloadProgress = 0; shortcutUpdateMessage = "Unduhan v${release.latestVersion} dimulai..." }
+                                            .onFailure { shortcutUpdateMessage = "Gagal memulai unduhan: ${it.localizedMessage ?: "periksa izin dan koneksi"}" }
+                                    }
                                 }
                             }) { Text("DOWNLOAD") }
                         } else if (shortcutDownloadId != null) {
@@ -342,9 +373,11 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(context, "Log berhasil disalin.", Toast.LENGTH_SHORT).show()
                     },
                     onDelete = {
-                        CrashLogStore.delete(context, crashLog.id)
-                        pendingCrashLog = null
-                        crashHistory = CrashLogStore.readHistory(context)
+                        diagnosticsScope.launch {
+                            withContext(Dispatchers.IO) { CrashLogStore.delete(context, crashLog.id) }
+                            pendingCrashLog = null
+                            crashHistory = withContext(Dispatchers.IO) { CrashLogStore.readHistory(context) }
+                        }
                     },
                     onBack = { pendingCrashLog = null }
                 )
@@ -354,8 +387,10 @@ class MainActivity : ComponentActivity() {
                 CrashLogHistoryDialog(
                     entries = crashHistory,
                     onOpen = { id ->
-                        selectedCrashLog = CrashLogStore.readEntry(context, id)
-                        showCrashHistory = false
+                        diagnosticsScope.launch {
+                            selectedCrashLog = withContext(Dispatchers.IO) { CrashLogStore.readEntry(context, id) }
+                            showCrashHistory = false
+                        }
                     },
                     onDismiss = { showCrashHistory = false }
                 )
@@ -371,15 +406,19 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(context, "Log berhasil disalin.", Toast.LENGTH_SHORT).show()
                     },
                     onDelete = {
-                        CrashLogStore.delete(context, crashLog.id)
-                        selectedCrashLog = null
-                        crashHistory = CrashLogStore.readHistory(context)
-                        showCrashHistory = true
+                        diagnosticsScope.launch {
+                            withContext(Dispatchers.IO) { CrashLogStore.delete(context, crashLog.id) }
+                            selectedCrashLog = null
+                            crashHistory = withContext(Dispatchers.IO) { CrashLogStore.readHistory(context) }
+                            showCrashHistory = true
+                        }
                     },
                     onBack = {
                         selectedCrashLog = null
-                        crashHistory = CrashLogStore.readHistory(context)
-                        showCrashHistory = true
+                        diagnosticsScope.launch {
+                            crashHistory = withContext(Dispatchers.IO) { CrashLogStore.readHistory(context) }
+                            showCrashHistory = true
+                        }
                     }
                 )
             }
