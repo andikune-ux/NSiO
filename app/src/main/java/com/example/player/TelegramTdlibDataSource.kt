@@ -71,7 +71,7 @@ internal class TelegramTdlibDataSource(
         try {
             currentUri = dataSpec.uri
             val uri = dataSpec.uri
-            TelegramPlaybackDiagnostics.record("Sumber dibuka", "Skema sumber=telegram; posisi awal=${dataSpec.position} byte; panjang permintaan=${dataSpec.length}")
+            TelegramPlaybackDiagnostics.record("Sumber dibuka", "Skema sumber=telegram; posisi=${dataSpec.position}; posisi absolut=${dataSpec.absoluteStreamPosition}; offset URI=${dataSpec.uriPositionOffset}; panjang=${dataSpec.length}; flags=${dataSpec.flags}")
             if (!uri.scheme.equals("telegram", ignoreCase = true) || !uri.host.equals("media", ignoreCase = true)) {
                 throw IOException("Alamat internal media Telegram tidak valid.")
             }
