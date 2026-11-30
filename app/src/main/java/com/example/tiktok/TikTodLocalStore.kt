@@ -97,6 +97,21 @@ internal class TikTodLocalStore(context: Context) {
         prefs.edit().putString("avatar_source:$profileId:$avatarId", source).apply()
     }
 
+    fun selectedAvatarTelegramPlaylistId(profileId: String, avatarId: String): String? =
+        prefs.getString("avatar_telegram_playlist:$profileId:$avatarId", null)
+            ?.takeIf(String::isNotBlank)
+
+    fun setSelectedAvatarTelegramPlaylistId(profileId: String, avatarId: String, playlistId: String?) {
+        if (avatarId.isBlank()) return
+        val editor = prefs.edit()
+        if (playlistId.isNullOrBlank()) {
+            editor.remove("avatar_telegram_playlist:$profileId:$avatarId")
+        } else {
+            editor.putString("avatar_telegram_playlist:$profileId:$avatarId", playlistId)
+        }
+        editor.apply()
+    }
+
     /** Export only feed preferences and discovery state belonging to one profile. */
     fun exportProfilePreferences(profileId: String): JSONObject = JSONObject().apply {
         put("selectedAvatar", selectedAvatar(profileId))
