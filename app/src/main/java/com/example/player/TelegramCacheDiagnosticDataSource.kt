@@ -30,13 +30,13 @@ internal class TelegramCacheDiagnosticDataSource(
         opened = true
         TelegramPlaybackDiagnostics.record(
             "CacheDataSource dibuka",
-            "uri=${safeUri(dataSpec.uri)}; posisi=${dataSpec.position}; panjang=${dataSpec.length}; key=${dataSpec.key.orEmpty()}"
+            "uri=${safeUri(dataSpec.uri)}; posisi=${dataSpec.position}; posisiAbsolut=${dataSpec.absoluteStreamPosition}; offsetUri=${dataSpec.uriPositionOffset}; panjang=${dataSpec.length}; flags=${dataSpec.flags}; key=${dataSpec.key.orEmpty()}"
         )
         return try {
             val resolvedLength = delegate.open(dataSpec)
             TelegramPlaybackDiagnostics.record(
                 "CacheDataSource open berhasil",
-                "posisi=${dataSpec.position}; panjang diminta=${dataSpec.length}; panjang hasil=$resolvedLength; uri=${safeUri(dataSpec.uri)}"
+                "posisi=${dataSpec.position}; posisiAbsolut=${dataSpec.absoluteStreamPosition}; offsetUri=${dataSpec.uriPositionOffset}; panjang diminta=${dataSpec.length}; panjang hasil=$resolvedLength; uri=${safeUri(dataSpec.uri)}"
             )
             resolvedLength
         } catch (error: Throwable) {
@@ -114,7 +114,7 @@ internal class TelegramCacheDiagnosticDataSource(
         }.joinToString(" -> ")
         TelegramPlaybackDiagnostics.record(
             "CacheDataSource gagal saat $stage",
-            "posisi DataSpec=${spec?.position}; panjang DataSpec=${spec?.length}; posisi baca aktual=$readPosition; byte diterima=$bytesRead; jumlah read=$successfulReads; uri=${spec?.uri?.let(::safeUri)}; rantai=$chain"
+            "posisi DataSpec=${spec?.position}; posisi absolut=${spec?.absoluteStreamPosition}; offset URI=${spec?.uriPositionOffset}; panjang DataSpec=${spec?.length}; flags=${spec?.flags}; posisi baca aktual=$readPosition; byte diterima=$bytesRead; jumlah read=$successfulReads; uri=${spec?.uri?.let(::safeUri)}; rantai=$chain"
         )
         android.util.Log.e("NSiO.TelegramCache", "CacheDataSource $stage failed at readPosition=$readPosition bytesRead=$bytesRead", error)
     }
