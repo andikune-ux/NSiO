@@ -238,6 +238,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     val hostActivity = remember(context) { context.findTikTodActivity() }
     val originalOrientation = remember(hostActivity) { hostActivity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     val owner = LocalLifecycleOwner.current
+    val appResumed = rememberAppIsResumed()
     val activeProfile by viewModel.activeProfile.collectAsState()
     val primaryDisplayFont = rememberTikTodDisplayFont()
     val yangManaNameFont = rememberTikTodNameFont()
@@ -291,6 +292,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         CS3IPlayer(context.applicationContext, assignmentPreviewScope, manageMediaSessionService = false)
     }
     val assignmentPreviewState by assignmentPreviewPlayer.playerState.collectAsState()
+    var resumeAssignmentPreviewOnReturn by remember { mutableStateOf(false) }
     var showAvatarAppliedDialog by remember { mutableStateOf(false) }
     var appliedAvatarLabel by remember { mutableStateOf("") }
     var feed by remember { mutableStateOf(emptyList<com.example.data.model.MediaItem>()) }
@@ -462,11 +464,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         val actualDuration = assignmentPreviewState.durationMs
         if (actualDuration > 0L) viewModel.savePreviewMediaDuration(previewId, actualDuration)
     }
-    LaunchedEffect(activeAssignmentPreviewId, showYangManaSettings, showVideoManager) {
-        if (activeAssignmentPreviewId == null || (!showYangManaSettings && !showVideoManager)) return@LaunchedEffect
+    LaunchedEffect(activeAssignmentPreviewId, showYangManaSettings, showVideoManager, appResumed) {
+        if (!appResumed || activeAssignmentPreviewId == null || (!showYangManaSettings && !showVideoManager)) return@LaunchedEffect
         previewJumpIndex = 0
         val previewFractions = listOf(0.25f, 0.50f, 0.75f)
-        while (true) {
+        while (isActive) {
             delay(2600L)
             val player = assignmentPreviewPlayer.exoPlayer ?: continue
             val duration = player.duration
@@ -752,6 +754,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
+                    resumeAssignmentPreviewOnReturn = assignmentPreviewState.isPlaying
+                    assignmentPreviewPlayer.pause()
                     val currentMedia = viewModel.currentlyPlaying.value
                     val state = viewModel.player.playerState.value
                     resumeOnReturn = state.isPlaying
@@ -761,6 +765,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                     viewModel.pausePlaybackForBackground()
                 }
                 Lifecycle.Event.ON_START -> {
+                    if (resumeAssignmentPreviewOnReturn &&
+                        activeAssignmentPreviewId != null &&
+                        (showYangManaSettings || showVideoManager)
+                    ) {
+                        assignmentPreviewPlayer.play()
+                    }
+                    resumeAssignmentPreviewOnReturn = false
                     val targetId = resumeMediaId
                     if (resumeOnReturn && !targetId.isNullOrBlank() &&
                         viewModel.currentlyPlaying.value?.id == targetId
