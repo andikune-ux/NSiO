@@ -236,6 +236,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var selectedTikTodCategory by remember { mutableIntStateOf(2) }
     var selectedAvatarSource by remember(activeProfile?.id) { mutableStateOf<String?>(null) }
     var selectedTelegramPlaylistId by remember(activeProfile?.id) { mutableStateOf<String?>(null) }
+    var pendingTelegramMediaId by remember { mutableStateOf<String?>(null) }
     var showTelegramPlaylistProfile by remember { mutableStateOf(false) }
     val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
@@ -528,7 +529,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
 
     // Each playable category owns an independent queue, current item and playhead.
     // Category switches pause the shared player and restore only the target session.
-    LaunchedEffect(selectedTikTodCategory, selectedAvatarId, categorySource, forYouFeed) {
+    LaunchedEffect(selectedTikTodCategory, selectedAvatarId, categorySource, forYouFeed, pendingTelegramMediaId) {
         if (selectedTikTodCategory == 3) {
             viewModel.player.pause()
             activeCategorySessionKey = null
@@ -551,9 +552,17 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             val updatedQueue = feed.filter { it.id in targetIds } +
                 targetQueue.filterNot { item -> feed.any { it.id == item.id } }
             feed = updatedQueue
-            val retainedIndex = currentId?.let { id -> updatedQueue.indexOfFirst { it.id == id } } ?: -1
-            if (retainedIndex >= 0) index = retainedIndex
-            else if (updatedQueue.isNotEmpty()) startAt(0, updatedQueue, preloadNext = false)
+            val requestedIndex = pendingTelegramMediaId?.let { id ->
+                updatedQueue.indexOfFirst { it.id == id }
+            } ?: -1
+            if (requestedIndex >= 0) {
+                pendingTelegramMediaId = null
+                startAt(requestedIndex, updatedQueue, preloadNext = false)
+            } else {
+                val retainedIndex = currentId?.let { id -> updatedQueue.indexOfFirst { it.id == id } } ?: -1
+                if (retainedIndex >= 0) index = retainedIndex
+                else if (updatedQueue.isNotEmpty()) startAt(0, updatedQueue, preloadNext = false)
+            }
             return@LaunchedEffect
         }
 
@@ -563,10 +572,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                 targetQueue.filterNot { item -> saved.queue.any { it.id == item.id } }
         } else if (selectedTikTodCategory == 2) targetQueue else TikTodFeedPolicy.newCycle(targetQueue)
         feed = restoredQueue
+        val requestedIndex = pendingTelegramMediaId?.let { id ->
+            restoredQueue.indexOfFirst { it.id == id }
+        } ?: -1
         val restoredIndex = saved?.mediaId?.let { id ->
             restoredQueue.indexOfFirst { it.id == id }
         } ?: -1
-        index = restoredIndex.takeIf { it >= 0 } ?: 0
+        index = requestedIndex.takeIf { it >= 0 }
+            ?: restoredIndex.takeIf { it >= 0 }
+            ?: 0
+        if (requestedIndex >= 0) pendingTelegramMediaId = null
         activeCategorySessionKey = key
         lastFeedCategory = selectedTikTodCategory
         lastFeedAvatarId = selectedAvatarId
@@ -2461,6 +2476,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                 Column(
                                     Modifier.fillMaxWidth().clickable {
                                         selectedTelegramPlaylistId = selectedTelegramPlaylist.id
+                                        pendingTelegramMediaId = item.id
                                         showTelegramPlaylistProfile = false
                                         switchTikTodCategory(0)
                                     },
