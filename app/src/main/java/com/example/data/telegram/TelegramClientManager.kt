@@ -2017,7 +2017,7 @@ object TelegramClientManager {
                     if (activeDownloadPermits.remove(fileId, permit)) permit.release()
                     return@Thread
                 }
-                activeClient.send(TdApi.DownloadFile(fileId, priority, 0L, 0L, true)) { result ->
+                activeClient.send(TdApi.DownloadFile(fileId, priority, 0L, 0L, false)) { result ->
                     when (result) {
                         is TdApi.File -> {
                             val local = result.local
