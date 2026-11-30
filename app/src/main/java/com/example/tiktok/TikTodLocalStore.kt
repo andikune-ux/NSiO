@@ -24,6 +24,40 @@ internal class TikTodLocalStore(context: Context) {
     fun addView(mediaId: String): Int = (viewCount(mediaId) + 1).also {
         prefs.edit().putInt("views:$mediaId", it).apply()
     }
+
+    /** Keep a bounded, newest-first watch history for each profile and TikTod collection. */
+    fun markRecentlyWatched(profileId: String, collectionKey: String, mediaId: String, watchedAt: Long = System.currentTimeMillis()) {
+        if (profileId.isBlank() || collectionKey.isBlank() || mediaId.isBlank()) return
+        val key = "recently_watched:$profileId:$collectionKey"
+        val history = runCatching { JSONObject(prefs.getString(key, "{}") ?: "{}") }
+            .getOrElse { JSONObject() }
+        history.put(mediaId, watchedAt.coerceAtLeast(1L))
+        val ordered = buildList {
+            val keys = history.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                add(id to history.optLong(id, 0L))
+            }
+        }.sortedByDescending { it.second }.take(200)
+        val trimmed = JSONObject().apply { ordered.forEach { (id, time) -> put(id, time) } }
+        prefs.edit().putString(key, trimmed.toString()).apply()
+    }
+
+    fun recentlyWatchedIds(profileId: String, collectionKey: String): List<String> {
+        if (profileId.isBlank() || collectionKey.isBlank()) return emptyList()
+        val key = "recently_watched:$profileId:$collectionKey"
+        return runCatching {
+            val history = JSONObject(prefs.getString(key, "{}") ?: "{}")
+            buildList {
+                val keys = history.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val timestamp = history.optLong(id, 0L)
+                    if (id.isNotBlank() && timestamp > 0L) add(id to timestamp)
+                }
+            }.sortedByDescending { it.second }.map { it.first }
+        }.getOrDefault(emptyList())
+    }
     private fun stringSet(key: String): Set<String> = prefs.getStringSet(key, emptySet())?.toSet().orEmpty()
 
     fun lastVideoId(profileId: String): String? =
