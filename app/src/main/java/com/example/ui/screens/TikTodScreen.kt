@@ -249,7 +249,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
-    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId) {
+    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, jedagJedugPlaylistIds) {
         when (selectedTikTodCategory) {
             0 -> selectedTelegramPlaylistId?.let { TikTodFeedPolicy.forTelegramPlaylist(mediaList, it) }
                 ?: TikTodFeedPolicy.forAvatar(eligible, effectiveAvatarAssignments, selectedAvatarId)
