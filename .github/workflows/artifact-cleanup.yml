@@ -1,0 +1,83 @@
+name: NSiO Artifact Cleanup
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: nsio-artifact-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: 🧹 Retain 3 Newest NSiO APK Artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prune old APK build artifacts
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const runs = await github.paginate(
+              github.rest.actions.listWorkflowRunsForRepo,
+              { owner, repo, per_page: 100 }
+            );
+            const activeRunIds = new Set(
+              runs.filter(run => run.status !== "completed").map(run => run.id)
+            );
+
+            const allArtifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { owner, repo, per_page: 100 }
+            );
+
+            const apkArtifacts = allArtifacts.filter(artifact =>
+              !artifact.expired && /^NSiO-v/.test(artifact.name)
+            );
+
+            const protectedArtifacts = apkArtifacts.filter(artifact =>
+              artifact.workflow_run?.id && activeRunIds.has(artifact.workflow_run.id)
+            );
+            const completedArtifacts = apkArtifacts.filter(artifact =>
+              !artifact.workflow_run?.id || !activeRunIds.has(artifact.workflow_run.id)
+            );
+
+            completedArtifacts.sort((a, b) =>
+              Date.parse(b.created_at) - Date.parse(a.created_at)
+            );
+
+            const keep = completedArtifacts.slice(0, 3);
+            const deleteList = completedArtifacts.slice(3);
+
+            core.info(`Completed APK artifacts: ${completedArtifacts.length}`);
+            core.info(`Protected artifacts from active runs: ${protectedArtifacts.length}`);
+            core.info(`Keeping newest 3 completed APK artifacts; deleting ${deleteList.length} older artifacts.`);
+
+            for (const artifact of deleteList) {
+              try {
+                await github.rest.actions.deleteArtifact({
+                  owner, repo, artifact_id: artifact.id
+                });
+                core.info(`Deleted ${artifact.name} (created ${artifact.created_at}).`);
+              } catch (error) {
+                if (error.status === 404) continue;
+                if ([403, 429].includes(error.status) || error.status >= 500) {
+                  core.warning(`Deletion stopped due to API limits or server error: ${error.message}`);
+                  break;
+                }
+                throw error;
+              }
+            }
+
+            core.summary
+              .addHeading("NSiO Artifact Cleanup")
+              .addBulletList([
+                `Retained: ${keep.length} newest completed APK artifacts`,
+                `Protected active-run artifacts: ${protectedArtifacts.length}`,
+                `Deleted: ${deleteList.length} older artifacts (subject to API errors)`
+              ])
+              .write();
