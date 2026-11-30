@@ -2,7 +2,7 @@ name: NSiO Artifact Cleanup
 
 on:
   schedule:
-    - cron: '30 3 * * *'
+    - cron: '0 */3 * * *'
   workflow_dispatch:
 
 permissions:
