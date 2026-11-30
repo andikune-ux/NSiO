@@ -86,6 +86,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -131,6 +132,8 @@ import com.example.embedded.api.ModuleMediaResult
 import com.example.embedded.api.ModuleMediaSource
 import com.example.embedded.host.CatalogMediaAdapter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.isActive
 import androidx.compose.animation.core.Animatable
 import kotlinx.coroutines.delay
@@ -366,90 +369,119 @@ fun HomeScreen(
         }
     }
 
-    val filteredItems = remember(
+    // Catalog filtering, sorting and grouping are CPU-heavy for large libraries.
+    // Keep these transforms off the UI thread so scrolling and gestures stay responsive.
+    val filteredItems by produceState(
+        initialValue = emptyList<MediaItem>(),
         mediaList, isTelegramUnlocked, searchQuery, expandedSourceType,
         selectedVideoFilters, selectedFilter, drivePlaylistIds
     ) {
-        mediaList.filter { item ->
-        val matchesTelegramAccess = !item.sourceType.startsWith("TELEGRAM", true) || isTelegramUnlocked
-        val matchesSearch = searchQuery.isEmpty() ||
-                item.title.contains(searchQuery, ignoreCase = true) ||
-                item.category.contains(searchQuery, ignoreCase = true)
-        val matchesExpandedSource = expandedSourceType == null || item.sourceType.equals(expandedSourceType, ignoreCase = true)
-        val matchesVideoCategories = item.sourceType.startsWith("TELEGRAM", true) ||
-            selectedVideoFilters.isEmpty() ||
-            selectedVideoFilters.any { category -> matchesVideoCategory(category, "${item.type} ${item.category} ${item.title}") }
-        val isDriveMedia = MediaSourceClassifier.isDriveMedia(item, drivePlaylistIds)
-        val matchesFilter = when (selectedFilter) {
-            "ALL_SOURCES" -> isDriveMedia || item.sourceType == "CLOUDSTREAM" || item.sourceType.startsWith("TELEGRAM", true)
-            "DRIVE_ALL" -> isDriveMedia
-            "TELEGRAM_ALL" -> item.sourceType.startsWith("TELEGRAM", true)
-            "CLOUDSTREAM_ALL" -> item.sourceType == "CLOUDSTREAM"
-            "LINK" -> item.sourceType == "LINK"
-            "STREAM" -> item.sourceType == "STREAM"
-            "REPO" -> item.sourceType == "REPO"
-            "CLOUDSTREAM" -> item.sourceType == "CLOUDSTREAM"
-            "FILE" -> item.sourceType == "FILE"
-            "FAV" -> item.isFavorite
-            else -> if (selectedFilter.startsWith("CATEGORY:")) {
-                val selectedCategory = selectedFilter.removePrefix("CATEGORY:")
-                item.category.split("•", ",", "|", ";")
-                    .any { it.trim().equals(selectedCategory, ignoreCase = true) }
-            } else if (selectedFilter.startsWith("TELEGRAM_SOURCE:")) {
-                item.sourceType.startsWith("TELEGRAM", true) && item.playlistId == selectedFilter.removePrefix("TELEGRAM_SOURCE:")
-            } else if (selectedFilter.startsWith("DRIVE_PLAYLIST:")) {
-                isDriveMedia && item.playlistId == selectedFilter.removePrefix("DRIVE_PLAYLIST:")
-            } else if (selectedFilter.startsWith("PLAYLIST:")) {
-                item.playlistId == selectedFilter.removePrefix("PLAYLIST:")
-            } else if (selectedFilter.startsWith("CLOUDSTREAM_PLUGIN:")) {
-                item.sourceType == "CLOUDSTREAM" && item.pluginId == selectedFilter.removePrefix("CLOUDSTREAM_PLUGIN:")
-            } else if (selectedFilter.startsWith("CLOUDSTREAM_REPO:")) {
-                item.sourceType == "CLOUDSTREAM" && item.repositoryId == selectedFilter.removePrefix("CLOUDSTREAM_REPO:")
-            } else true
-        }
-        !item.type.equals("PHOTO", true) && matchesTelegramAccess && matchesSearch && matchesFilter && matchesExpandedSource && matchesVideoCategories && item.sourceType != "SERVER"
-        }
-    }
-
-    val filteredList = remember(filteredItems, selectedSort) {
-        when (selectedSort) {
-        "TITLE" -> filteredItems.sortedBy { it.title.trim().lowercase() }
-"CONTINUE" -> WatchHistoryPolicy.continueWatching(filteredItems)
-        "HISTORY" -> WatchHistoryPolicy.recentlyWatched(filteredItems)
-        "FAVORITES" -> filteredItems.filter { it.isFavorite }.sortedByDescending { it.createdAt }
-        else -> filteredItems.sortedByDescending { it.createdAt }
-    }
-    }
-
-    val sourceGroups = remember(filteredList) {
-        filteredList.groupBy { it.sourceType.uppercase() }
-            .toSortedMap(compareBy<String> {
-                when (it) {
-                    "LINK" -> 0
-                    "DRIVE" -> 1
-                    "STREAM" -> 2
-                    "REPO" -> 3
-                    "CLOUDSTREAM" -> 4
-                    "FILE" -> 5
-                    else -> 6
+        value = withContext(Dispatchers.Default) {
+            mediaList.filter { item ->
+                val matchesTelegramAccess = !item.sourceType.startsWith("TELEGRAM", true) || isTelegramUnlocked
+                val matchesSearch = searchQuery.isEmpty() ||
+                    item.title.contains(searchQuery, ignoreCase = true) ||
+                    item.category.contains(searchQuery, ignoreCase = true)
+                val matchesExpandedSource = expandedSourceType == null ||
+                    item.sourceType.equals(expandedSourceType, ignoreCase = true)
+                val matchesVideoCategories = item.sourceType.startsWith("TELEGRAM", true) ||
+                    selectedVideoFilters.isEmpty() ||
+                    selectedVideoFilters.any { category ->
+                        matchesVideoCategory(category, "${item.type} ${item.category} ${item.title}")
+                    }
+                val isDriveMedia = MediaSourceClassifier.isDriveMedia(item, drivePlaylistIds)
+                val matchesFilter = when (selectedFilter) {
+                    "ALL_SOURCES" -> isDriveMedia || item.sourceType == "CLOUDSTREAM" || item.sourceType.startsWith("TELEGRAM", true)
+                    "DRIVE_ALL" -> isDriveMedia
+                    "TELEGRAM_ALL" -> item.sourceType.startsWith("TELEGRAM", true)
+                    "CLOUDSTREAM_ALL" -> item.sourceType == "CLOUDSTREAM"
+                    "LINK" -> item.sourceType == "LINK"
+                    "STREAM" -> item.sourceType == "STREAM"
+                    "REPO" -> item.sourceType == "REPO"
+                    "CLOUDSTREAM" -> item.sourceType == "CLOUDSTREAM"
+                    "FILE" -> item.sourceType == "FILE"
+                    "FAV" -> item.isFavorite
+                    else -> if (selectedFilter.startsWith("CATEGORY:")) {
+                        val selectedCategory = selectedFilter.removePrefix("CATEGORY:")
+                        item.category.split("•", ",", "|", ";")
+                            .any { it.trim().equals(selectedCategory, ignoreCase = true) }
+                    } else if (selectedFilter.startsWith("TELEGRAM_SOURCE:")) {
+                        item.sourceType.startsWith("TELEGRAM", true) &&
+                            item.playlistId == selectedFilter.removePrefix("TELEGRAM_SOURCE:")
+                    } else if (selectedFilter.startsWith("DRIVE_PLAYLIST:")) {
+                        isDriveMedia && item.playlistId == selectedFilter.removePrefix("DRIVE_PLAYLIST:")
+                    } else if (selectedFilter.startsWith("PLAYLIST:")) {
+                        item.playlistId == selectedFilter.removePrefix("PLAYLIST:")
+                    } else if (selectedFilter.startsWith("CLOUDSTREAM_PLUGIN:")) {
+                        item.sourceType == "CLOUDSTREAM" &&
+                            item.pluginId == selectedFilter.removePrefix("CLOUDSTREAM_PLUGIN:")
+                    } else if (selectedFilter.startsWith("CLOUDSTREAM_REPO:")) {
+                        item.sourceType == "CLOUDSTREAM" &&
+                            item.repositoryId == selectedFilter.removePrefix("CLOUDSTREAM_REPO:")
+                    } else true
                 }
-            }.thenBy { it })
-    }
-    val cloudStreamSectionGroups = remember(sourceGroups, orderedCloudStreamPluginFilters) {
-        val pluginOrder = orderedCloudStreamPluginFilters.mapIndexed { index, pair -> pair.first to index }.toMap()
-        sourceGroups["CLOUDSTREAM"].orEmpty()
-            .flatMap { mediaItem ->
-                mediaItem.category.split(" • ")
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .map { sectionName -> sectionName to mediaItem }
+                !item.type.equals("PHOTO", true) && matchesTelegramAccess && matchesSearch &&
+                    matchesFilter && matchesExpandedSource && matchesVideoCategories && item.sourceType != "SERVER"
             }
-            .groupBy { (sectionName, mediaItem) -> mediaItem.pluginId to sectionName }
-            .toSortedMap(
-                compareBy<Pair<String, String>> { pluginOrder[it.first] ?: Int.MAX_VALUE }
-                    .thenBy { it.second.lowercase() }
-            )
-            .mapValues { (_, memberships) -> memberships.map { it.second }.distinctBy { it.id } }
+        }
+    }
+
+    val filteredList by produceState(
+        initialValue = emptyList<MediaItem>(),
+        filteredItems, selectedSort
+    ) {
+        value = withContext(Dispatchers.Default) {
+            when (selectedSort) {
+                "TITLE" -> filteredItems.sortedBy { it.title.trim().lowercase() }
+                "CONTINUE" -> WatchHistoryPolicy.continueWatching(filteredItems)
+                "HISTORY" -> WatchHistoryPolicy.recentlyWatched(filteredItems)
+                "FAVORITES" -> filteredItems.filter { it.isFavorite }.sortedByDescending { it.createdAt }
+                else -> filteredItems.sortedByDescending { it.createdAt }
+            }
+        }
+    }
+
+    val sourceGroups by produceState(
+        initialValue = emptyMap<String, List<MediaItem>>(),
+        filteredList
+    ) {
+        value = withContext(Dispatchers.Default) {
+            filteredList.groupBy { it.sourceType.uppercase() }
+                .toSortedMap(compareBy<String> {
+                    when (it) {
+                        "LINK" -> 0
+                        "DRIVE" -> 1
+                        "STREAM" -> 2
+                        "REPO" -> 3
+                        "CLOUDSTREAM" -> 4
+                        "FILE" -> 5
+                        else -> 6
+                    }
+                }.thenBy { it })
+        }
+    }
+
+    val cloudStreamSectionGroups by produceState(
+        initialValue = emptyMap<Pair<String, String>, List<MediaItem>>(),
+        sourceGroups, orderedCloudStreamPluginFilters
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val pluginOrder = orderedCloudStreamPluginFilters
+                .mapIndexed { index, pair -> pair.first to index }.toMap()
+            sourceGroups["CLOUDSTREAM"].orEmpty()
+                .flatMap { mediaItem ->
+                    mediaItem.category.split(" • ")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .map { sectionName -> sectionName to mediaItem }
+                }
+                .groupBy { (sectionName, mediaItem) -> mediaItem.pluginId to sectionName }
+                .toSortedMap(
+                    compareBy<Pair<String, String>> { pluginOrder[it.first] ?: Int.MAX_VALUE }
+                        .thenBy { it.second.lowercase() }
+                )
+                .mapValues { (_, memberships) -> memberships.map { it.second }.distinctBy { it.id } }
+        }
     }
 
     BoxWithConstraints(
