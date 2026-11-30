@@ -36,6 +36,27 @@ class TikTodLocalStoreTest {
     }
 
     @Test
+    fun avatarSourceAndTelegramPlaylistPreferencesRoundTripThroughBackup() {
+        val prefs = context.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = TikTodLocalStore(context)
+        store.setSelectedAvatarSource("profile-a", "p2:balqyz", "TELEGRAM")
+        store.setSelectedAvatarTelegramPlaylistId("profile-a", "p2:balqyz", "old-playlist")
+
+        val payload = store.exportProfilePreferences("profile-a")
+        prefs.edit().clear().commit()
+        store.importProfilePreferences(
+            "profile-a",
+            payload,
+            emptyMap(),
+            mapOf("old-playlist" to "restored-playlist")
+        )
+
+        assertEquals("TELEGRAM", store.selectedAvatarSource("profile-a", "p2:balqyz"))
+        assertEquals("restored-playlist", store.selectedAvatarTelegramPlaylistId("profile-a", "p2:balqyz"))
+    }
+
+    @Test
     fun explicitRestoreCanCorrectAConfirmedAvatarOwner() {
         val prefs = context.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
