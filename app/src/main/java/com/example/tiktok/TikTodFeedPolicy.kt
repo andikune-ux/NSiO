@@ -5,12 +5,36 @@ import com.example.data.model.MediaSourceClassifier
 import java.net.URI
 import java.net.URLDecoder
 
-/** Feed policy: Drive videos and photos, randomized without repetition inside one cycle. */
+/** Feed policy: configured Drive and Telegram photos/videos, randomized without repetition inside one cycle. */
 internal object TikTodFeedPolicy {
-    fun eligible(items: List<MediaItem>, profileId: String, drivePlaylistIds: Set<String>): List<MediaItem> =
+    fun isTelegramMedia(item: MediaItem, telegramPlaylistIds: Set<String> = emptySet()): Boolean =
+        item.playlistId in telegramPlaylistIds ||
+            item.sourceType.startsWith("TELEGRAM", ignoreCase = true)
+
+    fun isDriveMedia(item: MediaItem, drivePlaylistIds: Set<String> = emptySet()): Boolean =
+        MediaSourceClassifier.isDriveMedia(item, drivePlaylistIds)
+
+    /** Shared feed includes only configured Drive/Telegram media and supports both photos and videos. */
+    fun eligible(
+        items: List<MediaItem>,
+        profileId: String,
+        drivePlaylistIds: Set<String>,
+        telegramPlaylistIds: Set<String> = emptySet()
+    ): List<MediaItem> =
         items.asSequence()
             .filter { it.profileId == profileId }
-            .filter { MediaSourceClassifier.isDriveMedia(it, drivePlaylistIds) }
+            .filter { isDriveMedia(it, drivePlaylistIds) || (it.playlistId in telegramPlaylistIds && isTelegramMedia(it, telegramPlaylistIds)) }
+            .filter { it.type.equals("VIDEO", true) || it.type.equals("PHOTO", true) }
+            .filter { it.availabilityStatus.equals("AVAILABLE", true) }
+            .distinctBy { it.id }
+            .toList()
+
+    /** Telegram profile content is derived only from the playlist's own cached catalog rows. */
+    fun forTelegramPlaylist(items: List<MediaItem>, playlistId: String): List<MediaItem> =
+        if (playlistId.isBlank()) emptyList() else items.asSequence()
+            .filter { it.playlistId == playlistId && it.sourceType.startsWith("TELEGRAM", true) }
+            .filter { it.type.equals("VIDEO", true) || it.type.equals("PHOTO", true) }
+            .filter { it.availabilityStatus.equals("AVAILABLE", true) }
             .distinctBy { it.id }
             .toList()
 
@@ -35,7 +59,7 @@ internal object TikTodFeedPolicy {
     ): Map<String, Int> {
         val uniqueVideos = items.distinctBy(::assignmentKey)
         return avatarIds.associateWith { avatarId ->
-            uniqueVideos.count { assignmentOwner(it, assignments) == avatarId }
+            uniqueVideos.count { isDriveMedia(it) && assignmentOwner(it, assignments) == avatarId }
         }
     }
 
@@ -58,11 +82,11 @@ internal object TikTodFeedPolicy {
 
     /** A Mau Mu feed is restricted to the single selected avatar, including page-two JJ avatars. */
     fun forAvatar(items: List<MediaItem>, assignments: Map<String, String>, avatarId: String): List<MediaItem> =
-        if (avatarId.isBlank()) emptyList() else items.filter { assignmentOwner(it, assignments) == avatarId }
+        if (avatarId.isBlank()) emptyList() else items.filter { isDriveMedia(it) && assignmentOwner(it, assignments) == avatarId }
 
     /** Jedag Jedug aggregates all videos owned by any page-two avatar, and nothing from page one. */
     fun jedagJedug(items: List<MediaItem>, assignments: Map<String, String>): List<MediaItem> =
-        items.filter { assignmentOwner(it, assignments)?.startsWith("p2:") == true }
+        items.filter { isDriveMedia(it) && assignmentOwner(it, assignments)?.startsWith("p2:") == true }
 
     fun newCycle(items: List<MediaItem>, previousFirstId: String? = null, random: kotlin.random.Random = kotlin.random.Random.Default): List<MediaItem> {
         if (items.isEmpty()) return emptyList()

@@ -29,6 +29,41 @@ class TikTodFeedPolicyTest {
     }
 
     @Test
+    fun eligibleCombinesConfiguredDriveAndTelegramPhotosAndVideosWithoutDuplicates() {
+        val telegramVideo = item("tg-video", "TELEGRAM", "VIDEO").copy(playlistId = "tg-chat-1")
+        val telegramPhoto = item("tg-photo", "TELEGRAM", "PHOTO").copy(playlistId = "tg-chat-1")
+        val duplicateTelegramPhoto = telegramPhoto.copy(title = "duplicate row")
+        val unconfiguredTelegram = item("tg-unconfigured", "TELEGRAM").copy(playlistId = "not-selected")
+        val link = item("link", "LINK")
+        val result = TikTodFeedPolicy.eligible(
+            listOf(item("drive"), telegramVideo, telegramPhoto, duplicateTelegramPhoto, unconfiguredTelegram, link),
+            "profile-a", emptySet(), setOf("tg-chat-1")
+        )
+        assertEquals(listOf("drive", "tg-video", "tg-photo"), result.map { it.id })
+    }
+
+    @Test
+    fun telegramPlaylistProfileContainsOnlyItsOwnAvailablePhotosAndVideos() {
+        val video = item("tg-video", "TELEGRAM", "VIDEO").copy(playlistId = "chat-a")
+        val photo = item("tg-photo", "TELEGRAM", "PHOTO").copy(playlistId = "chat-a")
+        val other = item("tg-other", "TELEGRAM").copy(playlistId = "chat-b")
+        val unavailable = video.copy(id = "tg-gone", availabilityStatus = "UNAVAILABLE")
+        assertEquals(
+            listOf("tg-video", "tg-photo"),
+            TikTodFeedPolicy.forTelegramPlaylist(listOf(video, photo, other, unavailable), "chat-a").map { it.id }
+        )
+    }
+
+    @Test
+    fun driveAvatarAndJedagJedugNeverAcceptTelegramAssignments() {
+        val drive = item("drive")
+        val telegram = item("telegram", "TELEGRAM").copy(playlistId = "chat-a")
+        val assignments = mapOf("drive" to "p2:balqyz", "telegram" to "p2:balqyz")
+        assertEquals(listOf("drive"), TikTodFeedPolicy.forAvatar(listOf(drive, telegram), assignments, "p2:balqyz").map { it.id })
+        assertEquals(listOf("drive"), TikTodFeedPolicy.jedagJedug(listOf(drive, telegram), assignments).map { it.id })
+    }
+
+    @Test
     fun drivePhotoImageUrlKeepsCanonicalDriveAssignmentIdentity() {
         val photo = item("photo-entry", "DRIVE", "PHOTO").copy(
             url = "https://lh3.googleusercontent.com/d/actual-drive-file-id=w2000",
