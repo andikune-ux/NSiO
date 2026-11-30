@@ -303,58 +303,11 @@ jobs:
           fi
           gh release create "$VERSION_TAG" "$APK" "$CHECKSUM" --target "$GITHUB_SHA" --title "NSiO $VERSION_TAG" --generate-notes
 
-  artifact_cleanup:
-    name: 🧹 Retain 3 Newest Build Artifacts
-    runs-on: ubuntu-latest
-    concurrency:
-      group: nsio-main-artifact-cleanup
-      cancel-in-progress: false
-    needs: [build, release]
-    if: ${{ always() && needs.build.result == 'success' }}
-    steps:
-      - name: Delete old artifacts (best effort)
-        uses: actions/github-script@v7
-        continue-on-error: true
-        with:
-          script: |
-            try {
-              const { owner, repo } = context.repo;
-              const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, { owner, repo, per_page: 100 });
-              const artifacts = [];
-              for (const run of runs.filter(item => item.path === ".github/workflows/build.yml")) {
-                const items = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, { owner, repo, run_id: run.id, per_page: 100 });
-                // Never prune artifacts belonging to an active run: downstream
-                // validation/release jobs may still need them.
-                if (run.status !== "completed") {
-                  core.info(`Protecting artifacts from active run ${run.id} (${run.status}).`);
-                  continue;
-                }
-                // Keep only distributable APK artifacts. The shared TDLib runtime
-                // artifact is an input to parallel jobs and must never be pruned here.
-                artifacts.push(...items.filter(item => !item.expired && /^NSiO-v/.test(item.name)));
-              }
-              artifacts.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-              for (const artifact of artifacts.slice(3)) {
-                try {
-                  await github.rest.actions.deleteArtifact({ owner, repo, artifact_id: artifact.id });
-                } catch (error) {
-                  if (error.status === 404) continue;
-                  if ([403, 429].includes(error.status) || error.status >= 500) {
-                    core.warning("Artifact cleanup paused by API limits; build and release are unaffected.");
-                    break;
-                  }
-                  throw error;
-                }
-              }
-            } catch (error) {
-              core.warning(`Artifact cleanup skipped; build/release unaffected: ${error.message}`);
-            }
-
   workflow_summary:
     name: 📝 Rangkuman Hasil Workflow
     runs-on: ubuntu-latest
     if: ${{ always() }}
-    needs: [lint, unit_tests, dependency_report, build, apk_validation, size_report, release, artifact_cleanup]
+    needs: [lint, unit_tests, dependency_report, build, apk_validation, size_report, release]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -378,7 +331,6 @@ jobs:
                 apk_validation: "Validasi APK",
                 size_report: "Laporan ukuran APK",
                 release: "Publikasi GitHub Release",
-                artifact_cleanup: "Pembersihan artifact lama"
               } as $labels
               | to_entries[]
               | "- " + (if .value.result == "success" then "✅ Berhasil" elif .value.result == "failure" then "❌ Gagal" elif .value.result == "cancelled" then "⏹️ Dibatalkan" elif .value.result == "skipped" then "⏭️ Dilewati" else "⏳ Tidak diketahui" end) + " — **" + $labels[.key] + "**"
