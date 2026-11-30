@@ -195,13 +195,23 @@ fun HomeScreen(
             }
         }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
     }
-    val drivePlaylists = remember(sourcePlaylists, mediaList) {
+    val driveMediaPlaylistIds by produceState(
+        initialValue = emptySet<String>(),
+        mediaList
+    ) {
+        value = withContext(Dispatchers.Default) {
+            mediaList.asSequence()
+                .filter(MediaSourceClassifier::isDriveMedia)
+                .map { it.playlistId }
+                .filter { it.isNotBlank() }
+                .toSet()
+        }
+    }
+    val drivePlaylists = remember(sourcePlaylists, driveMediaPlaylistIds) {
         sourcePlaylists.filter { playlist ->
             playlist.sourceType.equals("DRIVE", ignoreCase = true) ||
                 MediaSourceClassifier.isGoogleDriveUrl(playlist.url) ||
-                mediaList.any { item ->
-                    item.playlistId == playlist.id && MediaSourceClassifier.isDriveMedia(item)
-                }
+                playlist.id in driveMediaPlaylistIds
         }.sortedBy { it.name.lowercase() }
     }
     val drivePlaylistIds = remember(drivePlaylists) { drivePlaylists.mapTo(hashSetOf()) { it.id } }
