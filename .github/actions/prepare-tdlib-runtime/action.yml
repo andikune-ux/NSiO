@@ -1,0 +1,54 @@
+name: Prepare cached pinned TDLib runtime
+description: Restore or download and verify the immutable NSiO TDLib API 24 runtime, then stage it for Gradle.
+runs:
+  using: composite
+  steps:
+    - name: Restore TDLib runtime cache
+      id: tdlib-cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/tdlib-api24
+        key: nsio-tdlib-api24-${{ runner.os }}-66877fe3634faecb2c9a341f4b8b13eabad23b24c861dae86e456882541d6bee
+    - name: Download and verify pinned TDLib runtime on cache miss
+      if: steps.tdlib-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        DEST="$RUNNER_TEMP/tdlib-api24"
+        mkdir -p "$DEST"
+        TAG="tdlib-1.8.70-api24"
+        ARCHIVE="NSiO-TDLib-1.8.70-Android-API24.tar.gz"
+        CHECKSUM="$ARCHIVE.sha256"
+        BASE="https://github.com/andikune-ux/NSiO/releases/download/$TAG"
+        for attempt in $(seq 1 12); do
+          if curl --fail --location --silent --show-error "$BASE/$ARCHIVE" --output "$RUNNER_TEMP/$ARCHIVE" &&
+             curl --fail --location --silent --show-error "$BASE/$CHECKSUM" --output "$RUNNER_TEMP/$CHECKSUM"; then
+            break
+          fi
+          rm -f "$RUNNER_TEMP/$ARCHIVE" "$RUNNER_TEMP/$CHECKSUM"
+          if [[ "$attempt" -eq 12 ]]; then
+            echo "::error::Pinned TDLib release assets are unavailable after 12 attempts."
+            exit 1
+          fi
+          echo "Pinned TDLib assets not available yet (attempt $attempt/12); waiting 10s."
+          sleep 10
+        done
+        cd "$RUNNER_TEMP"
+        EXPECTED_SHA256="66877fe3634faecb2c9a341f4b8b13eabad23b24c861dae86e456882541d6bee"
+        ACTUAL_SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+        if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
+          echo "::error::Permanent TDLib archive digest mismatch. Expected $EXPECTED_SHA256, got $ACTUAL_SHA256."
+          exit 1
+        fi
+        sha256sum -c "$CHECKSUM"
+        tar -xzf "$ARCHIVE" -C "$DEST"
+    - name: Validate and stage TDLib runtime
+      shell: bash
+      run: |
+        set -euo pipefail
+        test -s "$RUNNER_TEMP/tdlib-api24/java/org/drinkless/tdlib/Client.java"
+        test -s "$RUNNER_TEMP/tdlib-api24/java/org/drinkless/tdlib/TdApi.java"
+        for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+          test -s "$RUNNER_TEMP/tdlib-api24/jniLibs/$abi/libtdjni.so"
+        done
+        bash scripts/prepare-tdlib-android-api24.sh "$RUNNER_TEMP/tdlib-api24"
