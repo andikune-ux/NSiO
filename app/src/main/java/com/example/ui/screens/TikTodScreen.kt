@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Visibility
@@ -108,6 +111,70 @@ private data class TikTodPlaybackSession(
 private const val PRIMARY_PROFILE_AVATAR_URL = "https://raw.githubusercontent.com/andikune-ux/icon/main/1795557171709.jpg"
 private const val RUBIK_PUDDLES_FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/rubikpuddles/RubikPuddles-Regular.ttf"
 private const val POPPINS_BOLD_FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf"
+
+@Composable
+private fun TikTodRecentWatchTile(
+    item: com.example.data.model.MediaItem,
+    onClick: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF222630)).clickable(onClick = onClick)
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f)
+                .clip(RoundedCornerShape(9.dp)).background(Color.Black)
+        ) {
+            if (item.thumbnailUrl.isNotBlank()) {
+                AsyncImage(
+                    model = item.thumbnailUrl,
+                    contentDescription = item.title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else if (!item.type.equals("PHOTO", true)) {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = "Video",
+                    tint = Color.White,
+                    modifier = Modifier.align(Alignment.Center).size(30.dp)
+                )
+            }
+            Surface(
+                Modifier.align(Alignment.TopStart).padding(5.dp),
+                shape = RoundedCornerShape(5.dp),
+                color = Color.Black.copy(alpha = 0.72f)
+            ) {
+                Text(
+                    "BARU SAJA DITONTON",
+                    Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
+                    color = Color.White,
+                    fontSize = 7.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+            if (!item.type.equals("PHOTO", true)) {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = "Putar",
+                    tint = Color.White,
+                    modifier = Modifier.align(Alignment.Center).size(30.dp)
+                )
+            }
+        }
+        Text(
+            item.title.ifBlank { "Media tanpa judul" },
+            color = Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
 @Composable
 private fun rememberTikTodNameFont(): FontFamily? {
@@ -266,6 +333,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
+    val telegramProfileGridState = remember(activeProfile?.id, selectedTelegramPlaylistId) { LazyGridState() }
+    var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
     val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, jedagJedugPlaylistIds, effectiveAvatarSource) {
         when (selectedTikTodCategory) {
             0 -> when (effectiveAvatarSource) {
@@ -340,6 +409,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var showManagerAddVideos by remember { mutableStateOf(false) }
     var confirmManagerRemoval by remember { mutableStateOf(false) }
     var managerTargetAvatarId by remember { mutableStateOf("p2:balqyz") }
+    val avatarProfileGridState = remember(activeProfile?.id, managerTargetAvatarId) { LazyGridState() }
+    var avatarHistoryJumped by remember(activeProfile?.id, managerTargetAvatarId) { mutableStateOf(false) }
     var lastFeedCategory by remember { mutableIntStateOf(2) }
     var lastFeedAvatarId by remember { mutableStateOf(selectedAvatarId) }
     var categorySessions by remember(activeProfile?.id) {
@@ -629,6 +700,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     LaunchedEffect(playerState.isPlaying, media?.id, activeProfile?.id) {
         val profileId = activeProfile?.id
         if (media != null && profileId != null) {
+            val historyCollectionKey = if (effectiveAvatarSource == "TELEGRAM") {
+                selectedTelegramPlaylistId?.let { "telegram:$it" }
+            } else selectedAvatarId
+            if (selectedTikTodCategory == 0 && !historyCollectionKey.isNullOrBlank()) {
+                if (media.type.equals("PHOTO", true)) {
+                    store.markRecentlyWatched(profileId, historyCollectionKey, media.id)
+                } else if (playerState.isPlaying) {
+                    store.markRecentlyWatched(profileId, historyCollectionKey, media.id)
+                }
+            }
             if (media.type.equals("PHOTO", true)) {
                 // A still image counts once when it becomes the active feed item.
                 if (!countedView) {
@@ -1096,7 +1177,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             }
 
             // TikTok-style creator identity and caption: compact, anchored bottom-left.
-            if (!isCleanMode) {
+            if (!isCleanMode || isPhotoMedia) {
             Column(
                 Modifier.align(Alignment.BottomStart)
                     .padding(start = 14.dp, end = 82.dp, bottom = 76.dp),
@@ -1202,8 +1283,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             }
             }
 
-            // Separate TikTok-style action buttons: each icon has its own background and spacing.
-            if (!isCleanMode) {
+            // Photo items must always keep their action controls visible, even if Clean Mode changed during navigation.
+            if (!isCleanMode || isPhotoMedia) {
             Column(
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = 9.dp, bottom = 90.dp)
