@@ -613,16 +613,21 @@ object BackupUtils {
                         )
                         val identity = canonicalMediaIdentity(item)
                         val existingMatch = existingKeys[identity]
+                        val sourceAvatar = sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
+                            ?: sourceAssignments.optString(sourceIdentity).takeIf(String::isNotBlank)
                         if (existingMatch != null) {
+                            // Duplicate media still needs its Avatar relationship restored.
+                            // Resolve against the recipient row so canonical Drive IDs remain stable.
                             mediaIdMapping[sourceId] = existingMatch.id
+                            if (sourceAvatar != null) {
+                                importedAssignments[TikTodFeedPolicy.assignmentKey(existingMatch)] = sourceAvatar
+                            }
                             skippedCount++
                             continue
                         }
                         mediaDao.insertMedia(item)
                         existingKeys[identity] = item
                         mediaIdMapping[sourceId] = item.id
-                        val sourceAvatar = sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
-                            ?: sourceAssignments.optString(sourceIdentity).takeIf(String::isNotBlank)
                         if (sourceAvatar != null) importedAssignments[TikTodFeedPolicy.assignmentKey(item)] = sourceAvatar
                         importedCount++
                     }
