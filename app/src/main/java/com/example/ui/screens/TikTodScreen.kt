@@ -186,11 +186,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     }
     val telegramIds = remember(telegramPlaylists) { telegramPlaylists.mapTo(hashSetOf()) { it.id } }
     val jedagJedugPlaylistIds = remember(playlists, activeProfile?.id) {
-        playlists.filter {
-            it.profileId == activeProfile?.id &&
-                (it.sourceType.equals("DRIVE", true) || MediaSourceClassifier.isGoogleDriveUrl(it.url)) &&
-                it.name.trim().equals("JEDAG JEDUG", ignoreCase = true)
-        }.mapTo(hashSetOf()) { it.id }
+        store.jedagJedugPlaylistIds(activeProfile?.id.orEmpty()).toMutableSet().apply {
+            playlists.filter {
+                it.profileId == activeProfile?.id &&
+                    (it.sourceType.equals("DRIVE", true) || MediaSourceClassifier.isGoogleDriveUrl(it.url)) &&
+                    it.name.trim().equals("JEDAG JEDUG", ignoreCase = true)
+            }.mapTo(this) { it.id }
+        }
     }
     val eligible = remember(mediaList, activeProfile?.id, driveIds, telegramIds) {
         activeProfile?.id?.let { TikTodFeedPolicy.eligible(mediaList, it, driveIds, telegramIds) }.orEmpty()
