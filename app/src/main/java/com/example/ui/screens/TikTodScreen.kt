@@ -256,7 +256,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         when (selectedTikTodCategory) {
             0 -> selectedTelegramPlaylistId?.let { TikTodFeedPolicy.forTelegramPlaylist(mediaList, it) }
                 ?: TikTodFeedPolicy.forAvatar(eligible, effectiveAvatarAssignments, selectedAvatarId)
-            1 -> TikTodFeedPolicy.jedagJedug(mediaList, jedagJedugPlaylistIds)
+            1 -> TikTodFeedPolicy.jedagJedug(mediaList, jedagJedugPlaylistIds, activeProfile?.id.orEmpty())
             2 -> eligible
             else -> emptyList()
         }
