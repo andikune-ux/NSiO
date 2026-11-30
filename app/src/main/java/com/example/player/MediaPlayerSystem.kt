@@ -222,28 +222,6 @@ class CS3IPlayer(
     private var lastMediaCacheKey: String? = null
     private var drivePreloadJob: Job? = null
 
-    /** Delete Telegram's watched byte ranges only after Media3 releases active readers. */
-    private fun clearStoppedTelegramCache(cacheKey: String?) {
-        if (cacheKey.isNullOrBlank() || !cacheKey.startsWith("telegram:")) return
-        // The Media3 key and TDLib's temporary sparse file are both disposable once
-        // this item is no longer being watched. TDLib cleanup is deferred by its lease gate.
-        val fileId = cacheKey.substringAfterLast(':').toIntOrNull()
-        if (fileId != null) {
-            TelegramClientManager.deleteDownloadedFile(fileId)
-            val preferences = context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
-            if (preferences.getInt("telegram_active_file_id", 0) == fileId) {
-                preferences.edit().remove("telegram_active_file_id").commit()
-            }
-        }
-        coroutineScope.launch(Dispatchers.IO) {
-            repeat(40) {
-                if (DriveMediaCache.removeTelegramCacheKey(cacheKey)) return@launch
-                delay(250L)
-            }
-            Log.w("NSiOPlayer", "Telegram cache cleanup deferred because Media3 still has active readers: $cacheKey")
-        }
-    }
-
     companion object {
         private val CLEARKEY_UUID: UUID = UUID.fromString("e2719d58-a985-b3c9-781a-b030af78d30e")
         const val DEFAULT_FALLBACK_URL = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
@@ -252,24 +230,6 @@ class CS3IPlayer(
     }
 
     init {
-        // Read the previous process' active file marker before any new playback can
-        // replace it. Disk/cache cleanup itself must never block player construction.
-        val preferences = context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
-        val staleTelegramFileId = preferences.getInt("telegram_active_file_id", 0)
-        coroutineScope.launch(Dispatchers.IO) {
-            // If Telegram playback has already opened a cache in this process, leave it
-            // untouched. Otherwise remove the abandoned process cache off the UI thread.
-            val cacheCleared = DriveMediaCache.clearTelegramForNewProcess(context)
-            if (cacheCleared && staleTelegramFileId > 0) {
-                TelegramClientManager.deleteDownloadedFile(context, staleTelegramFileId)
-                if (preferences.getInt("telegram_active_file_id", 0) == staleTelegramFileId) {
-                    preferences.edit().remove("telegram_active_file_id").commit()
-                }
-            }
-            if (!cacheCleared) {
-                Log.d("NSiOPlayer", "Telegram startup cache cleanup skipped: cache is already active or in use.")
-            }
-        }
         // Keep audio synchronization preference across app launches and player recreation.
         audioDelayMs = preferences.getInt("audio_delay_ms", 0).coerceIn(-2000, 2000)
         subtitleDelayMs = preferences.getInt("subtitle_delay_ms", 0).coerceIn(-5000, 5000)
@@ -477,9 +437,6 @@ class CS3IPlayer(
                                     currentPositionMs = duration,
                                     playbackEnded = true
                                 )
-                                // The user has finished watching this item; do not retain
-                                // Telegram byte ranges as a permanent offline download.
-                                clearStoppedTelegramCache(lastMediaCacheKey)
                             }
                             Player.STATE_IDLE -> {
                                 bufferingStartedAtMs = 0L
@@ -1087,11 +1044,6 @@ class CS3IPlayer(
         val previousTelegramFileId = previousPlaybackCacheIdentity
             ?.takeIf { it.startsWith("telegram:") }
             ?.substringAfterLast(':')?.toIntOrNull() ?: 0
-        if (previousPlaybackCacheIdentity != playbackCacheIdentity &&
-            previousTelegramFileId > 0 && previousTelegramFileId != activeTelegramFileId
-        ) {
-            clearStoppedTelegramCache(previousPlaybackCacheIdentity)
-        }
         context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE).edit().apply {
             if (activeTelegramFileId > 0) putInt("telegram_active_file_id", activeTelegramFileId)
             else remove("telegram_active_file_id")
@@ -1271,12 +1223,10 @@ class CS3IPlayer(
     }
 
     override fun stop() {
-        val stoppedCacheKey = lastMediaCacheKey
         exoPlayer?.let { player ->
             player.stop()
             player.clearMediaItems()
         }
-        clearStoppedTelegramCache(stoppedCacheKey)
         lastMediaCacheKey = null
         activeMediaCacheKey = null
         lastUrl = ""
@@ -1584,10 +1534,8 @@ class CS3IPlayer(
 
     override fun release() {
         progressJob?.cancel()
-        val releasedCacheKey = lastMediaCacheKey
         exoPlayer?.release()
         exoPlayer = null
-        clearStoppedTelegramCache(releasedCacheKey)
     }
 }
 
