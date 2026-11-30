@@ -56,11 +56,11 @@ class TikTodFeedPolicyTest {
 
     @Test
     fun driveAvatarAndJedagJedugNeverAcceptTelegramAssignments() {
-        val drive = item("drive")
+        val drive = item("drive").copy(playlistId = "drive-list")
         val telegram = item("telegram", "TELEGRAM").copy(playlistId = "chat-a")
         val assignments = mapOf("drive" to "p2:balqyz", "telegram" to "p2:balqyz")
         assertEquals(listOf("drive"), TikTodFeedPolicy.forAvatar(listOf(drive, telegram), assignments, "p2:balqyz").map { it.id })
-        assertEquals(listOf("drive"), TikTodFeedPolicy.jedagJedug(listOf(drive, telegram), assignments).map { it.id })
+        assertEquals(listOf("drive"), TikTodFeedPolicy.jedagJedug(listOf(drive, telegram), setOf("drive-list")).map { it.id })
     }
 
     @Test
@@ -109,14 +109,17 @@ class TikTodFeedPolicyTest {
     }
 
     @Test
-    fun jedagJedugCombinesAllPageTwoAvatarsAndExcludesPageOne() {
-        val items = listOf(item("page-one"), item("jj-one"), item("jj-two"))
-        val assignments = mapOf(
-            "page-one" to "p1:balqyz",
-            "jj-one" to "p2:balqyz",
-            "jj-two" to "p2:ayu"
+    fun jedagJedugUsesExplicitPlaylistMembershipNotAvatarOwnership() {
+        val items = listOf(
+            item("page-one").copy(playlistId = "other"),
+            item("jj-one").copy(playlistId = "jedag"),
+            item("jj-two").copy(playlistId = "jedag"),
+            item("p2-but-not-jedag").copy(playlistId = "other")
         )
-        assertEquals(listOf("jj-one", "jj-two"), TikTodFeedPolicy.jedagJedug(items, assignments).map { it.id })
+        assertEquals(
+            listOf("jj-one", "jj-two"),
+            TikTodFeedPolicy.jedagJedug(items, setOf("jedag")).map { it.id }
+        )
     }
 
     @Test
@@ -124,7 +127,7 @@ class TikTodFeedPolicyTest {
         val items = listOf(item("assigned"), item("unassigned"))
         val assignments = mapOf("assigned" to "p1:balqyz")
         assertEquals(listOf("assigned"), TikTodFeedPolicy.forAvatar(items, assignments, "p1:balqyz").map { it.id })
-        assertTrue(TikTodFeedPolicy.jedagJedug(items, assignments).isEmpty())
+        assertTrue(TikTodFeedPolicy.jedagJedug(items, emptySet()).isEmpty())
     }
 
     @Test
