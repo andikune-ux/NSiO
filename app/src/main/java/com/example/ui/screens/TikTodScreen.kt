@@ -250,8 +250,14 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     val effectiveAvatarSource = activeProfile?.id?.let {
         store.selectedAvatarSource(it, selectedAvatarId)
     } ?: "DRIVE"
-    var selectedTelegramPlaylistId by remember(activeProfile?.id, selectedAvatarId) {
-        mutableStateOf(activeProfile?.id?.let { store.selectedAvatarTelegramPlaylistId(it, selectedAvatarId) })
+    var selectedTelegramPlaylistId by remember(telegramPlaylists, activeProfile?.id, selectedAvatarId) {
+        mutableStateOf(activeProfile?.id?.let { profileId ->
+            val savedId = store.selectedAvatarTelegramPlaylistId(profileId, selectedAvatarId)
+            val savedUrl = store.selectedAvatarTelegramPlaylistUrl(profileId, selectedAvatarId)
+            telegramPlaylists.firstOrNull { playlist ->
+                playlist.id == savedId || (!savedUrl.isNullOrBlank() && playlist.url.trim() == savedUrl)
+            }?.id ?: savedId
+        })
     }
     var pendingTelegramMediaId by remember { mutableStateOf<String?>(null) }
     var showTelegramPlaylistProfile by remember { mutableStateOf(false) }
@@ -1135,6 +1141,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                 activeProfile?.id?.let {
                                     store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM")
                                     store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, telegramOwner!!.id)
+                                    store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, telegramOwner!!.url)
                                 }
                                 selectedAvatarSource = "TELEGRAM"
                                 showTelegramPlaylistProfile = true
@@ -1501,6 +1508,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                             activeProfile?.id?.let {
                                 store.setSelectedAvatarSource(it, selectedAvatarId, "DRIVE")
                                 store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, null)
+                                store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, null)
                             }
                         }, horizontalAlignment = Alignment.CenterHorizontally) {
                             AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF79B7E8)) {
@@ -1548,6 +1556,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                     activeProfile?.id?.let {
                                         store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM")
                                         store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, playlist.id)
+                                        store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, playlist.url)
                                     }
                                     selectedAvatarSource = "TELEGRAM"
                                     appliedAvatarLabel = playlist.name
@@ -2569,6 +2578,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                         activeProfile?.id?.let {
                                             store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM")
                                             store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, selectedTelegramPlaylist.id)
+                                            store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, selectedTelegramPlaylist.url)
                                         }
                                         selectedAvatarSource = "TELEGRAM"
                                         pendingTelegramMediaId = item.id
