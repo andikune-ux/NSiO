@@ -130,6 +130,31 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `TikTod recent watch history is isolated by profile and Avatar collection`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val store = com.example.tiktok.TikTodLocalStore(context)
+    val profileId = "recent_watch_test_${System.nanoTime()}"
+
+    store.markRecentlyWatched(profileId, "p1:balqyz", "older-video", 100L)
+    store.markRecentlyWatched(profileId, "p1:balqyz", "newer-video", 200L)
+    store.markRecentlyWatched(profileId, "p2:balqyz", "page-two-video", 300L)
+    store.markRecentlyWatched("${profileId}_other", "p1:balqyz", "other-profile-video", 400L)
+
+    assertEquals(
+      listOf("newer-video", "older-video"),
+      store.recentlyWatchedIds(profileId, "p1:balqyz")
+    )
+    assertEquals(
+      listOf("page-two-video"),
+      store.recentlyWatchedIds(profileId, "p2:balqyz")
+    )
+    assertEquals(
+      emptyList<String>(),
+      store.recentlyWatchedIds("${profileId}_other", "p2:balqyz")
+    )
+  }
+
+  @Test
   fun `TikTod profile preferences restore with remapped media IDs`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val store = com.example.tiktok.TikTodLocalStore(context)
