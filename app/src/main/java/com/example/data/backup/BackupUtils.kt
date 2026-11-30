@@ -541,6 +541,14 @@ object BackupUtils {
                     val existingPlaylists = playlistDao.getForProfile(currentProfileId).toMutableList()
                     val playlistIdMap = mutableMapOf<String, String>()
                     val playlistArray = root.optJSONArray("sourcePlaylists") ?: JSONArray()
+                    val sourcePlaylistNames = buildMap {
+                        for (index in 0 until playlistArray.length()) {
+                            val playlist = playlistArray.optJSONObject(index) ?: continue
+                            val id = playlist.optString("id")
+                            val name = playlist.optString("name").trim()
+                            if (id.isNotBlank() && name.isNotBlank()) put(id, name)
+                        }
+                    }
                     val backupTelegramPlaylistIds = buildSet {
                         existingPlaylists.filter(::isTelegramPlaylistForBackup).forEach { add(it.id) }
                         for (index in 0 until playlistArray.length()) {
@@ -613,8 +621,13 @@ object BackupUtils {
                         )
                         val identity = canonicalMediaIdentity(item)
                         val existingMatch = existingKeys[identity]
+                        val confirmedPlaylistAvatar = if (
+                            m.optString("type", "VIDEO").equals("VIDEO", true) &&
+                            sourcePlaylistNames[m.optString("playlistId")].equals("JJ Balqyz", ignoreCase = true)
+                        ) "p2:balqyz" else null
                         val sourceAvatar = sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
                             ?: sourceAssignments.optString(sourceIdentity).takeIf(String::isNotBlank)
+                            ?: confirmedPlaylistAvatar
                         if (existingMatch != null) {
                             // Duplicate media still needs its Avatar relationship restored.
                             // Resolve against the recipient row so canonical Drive IDs remain stable.
