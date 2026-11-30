@@ -3150,6 +3150,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     }
 }
 
+}
 
 @Composable
 private fun AvatarGlowFrame(
