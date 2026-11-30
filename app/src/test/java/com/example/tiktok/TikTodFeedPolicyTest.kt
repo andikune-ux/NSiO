@@ -114,7 +114,9 @@ class TikTodFeedPolicyTest {
             item("page-one").copy(playlistId = "other"),
             item("jj-one").copy(playlistId = "jedag"),
             item("jj-two").copy(playlistId = "jedag"),
-            item("p2-but-not-jedag").copy(playlistId = "other")
+            item("p2-but-not-jedag").copy(playlistId = "other"),
+            item("telegram-in-jedag").copy(sourceType = "TELEGRAM", playlistId = "jedag"),
+            item("other-profile-jedag").copy(profileId = "profile-b", playlistId = "jedag")
         )
         assertEquals(
             listOf("jj-one", "jj-two"),
