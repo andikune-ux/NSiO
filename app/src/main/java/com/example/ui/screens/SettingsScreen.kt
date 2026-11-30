@@ -789,11 +789,16 @@ fun SettingsScreen(
                                 Text("${android.text.format.Formatter.formatShortFileSize(context, apk.sizeBytes)} • ${java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(apk.lastModified))}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Button(onClick = {
-                                when (AppUpdateManager.installDownloadedApk(context, apk.fileName)) {
-                                    AppUpdateManager.InstallResult.OPENED -> updateMessage = "Installer Android dibuka untuk v${apk.version}."
-                                    AppUpdateManager.InstallResult.PERMISSION_REQUIRED -> updateMessage = "Izinkan NSiO memasang aplikasi tidak dikenal, lalu tekan Instal lagi."
-                                    AppUpdateManager.InstallResult.INVALID_APK -> updateMessage = "APK tidak valid atau tanda tangan aplikasi tidak cocok."
-                                    AppUpdateManager.InstallResult.FAILED -> updateMessage = "Gagal membuka installer APK."
+                                updateScope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        AppUpdateManager.installDownloadedApk(context, apk.fileName)
+                                    }
+                                    when (result) {
+                                        AppUpdateManager.InstallResult.OPENED -> updateMessage = "Installer Android dibuka untuk v${apk.version}."
+                                        AppUpdateManager.InstallResult.PERMISSION_REQUIRED -> updateMessage = "Izinkan NSiO memasang aplikasi tidak dikenal, lalu tekan Instal lagi."
+                                        AppUpdateManager.InstallResult.INVALID_APK -> updateMessage = "APK tidak valid atau tanda tangan aplikasi tidak cocok."
+                                        AppUpdateManager.InstallResult.FAILED -> updateMessage = "Gagal membuka installer APK."
+                                    }
                                 }
                             }, enabled = updateStorageAllowed, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp), shape = RoundedCornerShape(10.dp)) {
@@ -802,10 +807,17 @@ fun SettingsScreen(
                                 Text(if (apk.isInstallable) "Instal" else "Rusak", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                             IconButton(onClick = {
-                                if (AppUpdateManager.deleteDownloadedApk(context, apk.fileName)) {
-                                    updateHistory = AppUpdateManager.listDownloadedApks(context)
-                                    updateMessage = "APK v${apk.version} dihapus dari riwayat."
-                                } else updateMessage = "APK tidak dapat dihapus. Periksa izin penyimpanan."
+                                updateScope.launch {
+                                    val deleted = withContext(Dispatchers.IO) {
+                                        AppUpdateManager.deleteDownloadedApk(context, apk.fileName)
+                                    }
+                                    if (deleted) {
+                                        updateHistory = withContext(Dispatchers.IO) {
+                                            AppUpdateManager.listDownloadedApks(context)
+                                        }
+                                        updateMessage = "APK v${apk.version} dihapus dari riwayat."
+                                    } else updateMessage = "APK tidak dapat dihapus. Periksa izin penyimpanan."
+                                }
                             }, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Default.Delete, contentDescription = "Hapus APK v${apk.version}", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                             }
@@ -995,7 +1007,11 @@ fun SettingsScreen(
                         androidx.compose.material3.LinearProgressIndicator(progress = updateProgress / 100f, modifier = Modifier.fillMaxWidth())
                         Button(
                             onClick = {
-                                updateDownloadId?.let { AppUpdateManager.cancelDownload(context, it) }
+                                updateScope.launch {
+                                    updateDownloadId?.let { id ->
+                                        withContext(Dispatchers.IO) { AppUpdateManager.cancelDownload(context, id) }
+                                    }
+                                }
                                 AppUpdateManager.clearPending(context)
                                 updateDownloadId = null
                                 updateVersion = null
@@ -1009,11 +1025,16 @@ fun SettingsScreen(
                     readyToInstallVersion != null -> {
                         Button(
                             onClick = {
-                                when (AppUpdateManager.install(context, readyToInstallVersion!!)) {
-                                    AppUpdateManager.InstallResult.OPENED -> updateMessage = "Installer Android dibuka. Konfirmasi pemasangan untuk menyelesaikan update."
-                                    AppUpdateManager.InstallResult.PERMISSION_REQUIRED -> updateMessage = "Aktifkan izin 'Instal aplikasi tidak dikenal' untuk NSiO, lalu tekan Instal lagi."
-                                    AppUpdateManager.InstallResult.INVALID_APK -> updateMessage = "APK tidak valid atau tanda tangan aplikasi tidak cocok. Unduh ulang dari rilis resmi."
-                                    AppUpdateManager.InstallResult.FAILED -> updateMessage = "Gagal membuka installer Android."
+                                updateScope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        AppUpdateManager.install(context, readyToInstallVersion!!)
+                                    }
+                                    when (result) {
+                                        AppUpdateManager.InstallResult.OPENED -> updateMessage = "Installer Android dibuka. Konfirmasi pemasangan untuk menyelesaikan update."
+                                        AppUpdateManager.InstallResult.PERMISSION_REQUIRED -> updateMessage = "Aktifkan izin 'Instal aplikasi tidak dikenal' untuk NSiO, lalu tekan Instal lagi."
+                                        AppUpdateManager.InstallResult.INVALID_APK -> updateMessage = "APK tidak valid atau tanda tangan aplikasi tidak cocok. Unduh ulang dari rilis resmi."
+                                        AppUpdateManager.InstallResult.FAILED -> updateMessage = "Gagal membuka installer Android."
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -1038,7 +1059,10 @@ fun SettingsScreen(
                             ) { Text("NANTI", fontSize = 11.sp) }
                             Button(
                                 onClick = {
-                                    runCatching { AppUpdateManager.startDownload(context, release) }
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching { AppUpdateManager.startDownload(context, release) }
+                                    }
+                                    result
                                         .onSuccess { id ->
                                             updateDownloadId = id
                                             updateVersion = release.latestVersion
