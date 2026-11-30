@@ -7,9 +7,6 @@ import android.provider.OpenableColumns
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -82,6 +79,7 @@ import androidx.compose.material3.Text as Material3Text
 import com.example.ui.components.AppText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
@@ -118,6 +116,7 @@ import com.example.data.model.WatchHistoryPolicy
 import com.example.ui.MainViewModel
 import com.example.data.security.TelegramPinStore
 import com.example.ui.components.MediaGridCard
+import com.example.ui.components.rememberAppIsResumed
 import com.example.ui.components.PinDialog
 import com.example.ui.components.liquidGlass
 import com.example.ui.components.liquidGlassTvFocusable
@@ -132,6 +131,8 @@ import com.example.embedded.api.ModuleMediaResult
 import com.example.embedded.api.ModuleMediaSource
 import com.example.embedded.host.CatalogMediaAdapter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import androidx.compose.animation.core.Animatable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -329,15 +330,19 @@ fun HomeScreen(
     }
 
     val isDark = MaterialTheme.colorScheme.background.run { (red + green + blue) < 1.5f }
-    val headerReflection = rememberInfiniteTransition(label = "header_glass_reflection")
-    val headerReflectionPosition by headerReflection.animateFloat(
-        initialValue = -0.85f,
-        targetValue = 1.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing)
-        ),
-        label = "header_glass_reflection_position"
-    )
+    val isResumed = rememberAppIsResumed()
+    val headerReflectionPosition = remember { Animatable(-0.85f) }
+    LaunchedEffect(isResumed) {
+        if (isResumed) {
+            while (isActive) {
+                headerReflectionPosition.animateTo(
+                    targetValue = 1.85f,
+                    animationSpec = tween(durationMillis = 9000, easing = LinearEasing)
+                )
+                headerReflectionPosition.snapTo(-0.85f)
+            }
+        }
+    }
     val accentColor = MaterialTheme.colorScheme.primary
 
     fun matchesVideoCategory(category: String, metadata: String): Boolean {
@@ -484,7 +489,7 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(24.dp))
                     .background(Color.White.copy(alpha = if (isDark) 0.18f else 0.48f))
                     .drawBehind {
-                        val sweepX = size.width * headerReflectionPosition
+                        val sweepX = size.width * headerReflectionPosition.value
                         drawRoundRect(
                             brush = Brush.linearGradient(
                                 colorStops = arrayOf(
