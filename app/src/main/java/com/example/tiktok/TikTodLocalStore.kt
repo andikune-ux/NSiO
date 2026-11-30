@@ -4,6 +4,14 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Author identity is snapshotted so comments remain attributed after profile changes. */
+internal data class TikTodComment(
+    val text: String,
+    val authorProfileId: String,
+    val authorName: String,
+    val authorAvatar: String
+)
+
 /** TikTod engagement and preferences are deliberately device-local. */
 internal class TikTodLocalStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
@@ -160,21 +168,73 @@ internal class TikTodLocalStore(context: Context) {
     fun quality(): String = prefs.getString("quality", "Original") ?: "Original"
     fun setQuality(value: String) { prefs.edit().putString("quality", value).apply() }
 
-    fun comments(mediaId: String): List<String> = runCatching {
+    fun comments(mediaId: String): List<TikTodComment> = runCatching {
         val array = JSONArray(prefs.getString("comments:$mediaId", "[]"))
-        (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+        buildList {
+            for (index in 0 until array.length()) {
+                val value = array.opt(index)
+                when (value) {
+                    is JSONObject -> {
+                        val text = value.optString("text").trim()
+                        if (text.isNotBlank()) add(
+                            TikTodComment(
+                                text = text,
+                                authorProfileId = value.optString("authorProfileId"),
+                                authorName = value.optString("authorName").ifBlank { "Pengguna" },
+                                authorAvatar = value.optString("authorAvatar")
+                            )
+                        )
+                    }
+                    is String -> value.trim().takeIf(String::isNotBlank)?.let {
+                        // Backward compatibility for comments saved as plain JSON strings.
+                        add(TikTodComment(it, "", "Pengguna lama", "👤"))
+                    }
+                }
+            }
+        }
     }.getOrDefault(emptyList())
 
-    fun addComment(mediaId: String, comment: String): List<String> {
-        val next = comments(mediaId) + comment.trim().take(1000)
-        val array = JSONArray().apply { next.forEach(::put) }
+    fun addComment(
+        mediaId: String,
+        comment: String,
+        authorProfileId: String,
+        authorName: String,
+        authorAvatar: String
+    ): List<TikTodComment> {
+        val text = comment.trim().take(1000)
+        if (text.isBlank()) return comments(mediaId)
+        val next = comments(mediaId) + TikTodComment(
+            text = text,
+            authorProfileId = authorProfileId,
+            authorName = authorName.ifBlank { "Pengguna" },
+            authorAvatar = authorAvatar
+        )
+        val array = JSONArray().apply {
+            next.forEach { entry ->
+                put(JSONObject().apply {
+                    put("text", entry.text)
+                    put("authorProfileId", entry.authorProfileId)
+                    put("authorName", entry.authorName)
+                    put("authorAvatar", entry.authorAvatar)
+                })
+            }
+        }
         prefs.edit().putString("comments:$mediaId", array.toString()).apply()
         return next
     }
 
-    fun deleteComment(mediaId: String, index: Int): List<String> {
+    fun deleteComment(mediaId: String, index: Int): List<TikTodComment> {
         val next = comments(mediaId).toMutableList().also { if (index in it.indices) it.removeAt(index) }
-        val array = JSONArray().apply { next.forEach(::put) }
+        val array = JSONArray().apply {
+            next.forEach { entry ->
+                put(JSONObject().apply {
+                    put("text", entry.text)
+                    put("authorProfileId", entry.authorProfileId)
+                    put("authorName", entry.authorName)
+                    put("authorAvatar", entry.authorAvatar)
+                })
+            }
+        }
         prefs.edit().putString("comments:$mediaId", array.toString()).apply()
         return next
     }
