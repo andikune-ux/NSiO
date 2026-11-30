@@ -43,6 +43,7 @@ class TikTodLocalStoreTest {
         store.setSelectedAvatarSource("profile-a", "p2:balqyz", "TELEGRAM")
         store.setSelectedAvatarTelegramPlaylistId("profile-a", "p2:balqyz", "old-playlist")
         store.setSelectedAvatarTelegramPlaylistUrl("profile-a", "p2:balqyz", "telegram://chat/-1001234567890")
+        store.setJedagJedugPlaylistIds("profile-a", setOf("old-jedag"))
 
         val payload = store.exportProfilePreferences("profile-a")
         prefs.edit().clear().commit()
@@ -50,12 +51,13 @@ class TikTodLocalStoreTest {
             "profile-a",
             payload,
             emptyMap(),
-            mapOf("old-playlist" to "restored-playlist")
+            mapOf("old-playlist" to "restored-playlist", "old-jedag" to "new-jedag")
         )
 
         assertEquals("TELEGRAM", store.selectedAvatarSource("profile-a", "p2:balqyz"))
         assertEquals("restored-playlist", store.selectedAvatarTelegramPlaylistId("profile-a", "p2:balqyz"))
         assertEquals("telegram://chat/-1001234567890", store.selectedAvatarTelegramPlaylistUrl("profile-a", "p2:balqyz"))
+        assertEquals(setOf("new-jedag"), store.jedagJedugPlaylistIds("profile-a"))
     }
 
     @Test
