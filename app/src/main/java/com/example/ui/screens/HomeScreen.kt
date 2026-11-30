@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -81,6 +82,8 @@ import androidx.compose.material3.Text as Material3Text
 import com.example.ui.components.AppText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +133,7 @@ import com.example.embedded.api.ModuleMediaSource
 import com.example.embedded.host.CatalogMediaAdapter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import coil.compose.AsyncImage
 
 @Composable
@@ -147,6 +151,25 @@ fun HomeScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
     val selectedSort by viewModel.selectedSort.collectAsState()
+    // Filter keys include PLAYLIST:<id>, so the all-media grid and each selected
+    // playlist retain independent scroll positions while PlayerScreen replaces HomeScreen.
+    val gridPositionKey = remember(activeProfile?.id, selectedFilter, selectedSort, searchQuery) {
+        listOf(activeProfile?.id.orEmpty(), selectedFilter, selectedSort, searchQuery).joinToString("|")
+    }
+    val savedGridPosition = viewModel.homeGridScrollPosition(gridPositionKey)
+    val homeGridState = key(gridPositionKey) {
+        rememberLazyGridState(
+            initialFirstVisibleItemIndex = savedGridPosition.first,
+            initialFirstVisibleItemScrollOffset = savedGridPosition.second
+        )
+    }
+    LaunchedEffect(gridPositionKey, homeGridState) {
+        snapshotFlow {
+            homeGridState.firstVisibleItemIndex to homeGridState.firstVisibleItemScrollOffset
+        }.distinctUntilChanged().collect { (index, offset) ->
+            viewModel.saveHomeGridScrollPosition(gridPositionKey, index, offset)
+        }
+    }
     var selectedVideoFilters by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
     var editingDriveMedia by remember { mutableStateOf<MediaItem?>(null) }
     var editedDriveMediaName by remember { mutableStateOf("") }
@@ -776,6 +799,7 @@ fun HomeScreen(
                     }
                 } else {
                     LazyVerticalGrid(
+                        state = homeGridState,
                         columns = GridCells.Fixed(columns),
                         contentPadding = PaddingValues(top = 4.dp, bottom = if (isPhoneLayout) 96.dp else 80.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
