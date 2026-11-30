@@ -162,7 +162,7 @@ object CrashLogStore {
                     val samples = mutableListOf<Pair<Long, String>>()
                     repeat(5) { index ->
                         val sampledAt = SystemClock.uptimeMillis()
-                        val stack = mainThread.stackTrace.joinToString("\\n") { frame -> "    at $frame" }
+                        val stack = mainThread.stackTrace.joinToString("\n") { frame -> "    at $frame" }
                             .ifBlank { "Main-thread stack trace tidak tersedia." }
                         samples += sampledAt to stack
                         if (index < 4) {
