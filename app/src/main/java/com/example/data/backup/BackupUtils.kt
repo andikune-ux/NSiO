@@ -582,6 +582,16 @@ object BackupUtils {
                         }
                         playlistIdMap[sourceId] = target.id
                     }
+                    val tikTodStore = TikTodLocalStore(context)
+                    val confirmedJedagPlaylistIds = sourcePlaylistNames
+                        .filterValues { it.equals("JEDAG JEDUG", ignoreCase = true) }
+                        .keys.mapNotNullTo(hashSetOf()) { playlistIdMap[it] }
+                    if (confirmedJedagPlaylistIds.isNotEmpty()) {
+                        tikTodStore.setJedagJedugPlaylistIds(
+                            currentProfileId,
+                            tikTodStore.jedagJedugPlaylistIds(currentProfileId) + confirmedJedagPlaylistIds
+                        )
+                    }
 
                     val sourceAssignments = root.optJSONObject("avatarAssignments") ?: JSONObject()
                     val importedAssignments = mutableMapOf<String, String>()
@@ -653,7 +663,6 @@ object BackupUtils {
                     }
 
                     // Preserve recipient ownership for all existing videos; only assign newly imported IDs.
-                    val tikTodStore = TikTodLocalStore(context)
                     importedAssignments.forEach { (mediaKey, avatarId) ->
                         tikTodStore.assignVideos(
                             currentProfileId,
