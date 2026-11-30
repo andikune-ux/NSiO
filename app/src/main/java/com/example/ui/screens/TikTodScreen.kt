@@ -1611,7 +1611,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                 store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, null)
                             }
                         }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF79B7E8)) {
+                            AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF79B7E8), appResumed = appResumed) {
                                 Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF26384A)) {
                                     Box(contentAlignment = Alignment.Center) { Text("DRIVE", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
                                 }
@@ -1624,7 +1624,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                             selectedAvatarSource = "TELEGRAM"
                             activeProfile?.id?.let { store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM") }
                         }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF55B9E8)) {
+                            AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF55B9E8), appResumed = appResumed) {
                                 Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF183D55)) {
                                     Box(contentAlignment = Alignment.Center) { Text("TELEGRAM", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                                 }
@@ -1664,7 +1664,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                 }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     AvatarGlowFrame(
                                         Modifier.fillMaxWidth().aspectRatio(1f),
-                                        tint = telegramGlowColors[playlist.id] ?: Color(0xFF55B9E8)
+                                        tint = telegramGlowColors[playlist.id] ?: Color(0xFF55B9E8),
+                                        appResumed = appResumed
                                     ) {
                                         Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color.White.copy(alpha = .10f)) {
                                             AsyncImage(
@@ -1709,7 +1710,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                         AvatarGlowFrame(
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                             tint = avatarGlowColors.getOrElse(profileIndex) { Color.Transparent },
-                            enabled = profileIndex < 8
+                            enabled = profileIndex < 8,
+                            appResumed = appResumed
                         ) {
                             Surface(
                                 modifier = Modifier.fillMaxSize()
@@ -3141,10 +3143,11 @@ private fun AvatarGlowFrame(
     modifier: Modifier = Modifier,
     tint: Color,
     enabled: Boolean = true,
+    appResumed: Boolean,
     content: @Composable () -> Unit
 ) {
     val rotation = remember { Animatable(0f) }
-    val shouldAnimate = enabled && rememberAppIsResumed()
+    val shouldAnimate = enabled && appResumed
     LaunchedEffect(shouldAnimate) {
         if (shouldAnimate) {
             // Keep the original 360-degree path and 2,500 ms linear cycle.
