@@ -769,7 +769,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                         activeAssignmentPreviewId != null &&
                         (showYangManaSettings || showVideoManager)
                     ) {
-                        assignmentPreviewPlayer.play()
+                        assignmentPreviewPlayer.exoPlayer?.play()
                     }
                     resumeAssignmentPreviewOnReturn = false
                     val targetId = resumeMediaId
