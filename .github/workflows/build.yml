@@ -8,8 +8,11 @@ on:
 permissions:
   contents: write
   actions: write
-# No workflow-level concurrency group: each commit gets its own full CI run.
-# Shared publication and cleanup operations are serialized at their job level.
+# Keep CI focused on the newest main commit. A newer push supersedes queued or
+# running validation for older commits, while jobs within the latest run remain parallel.
+concurrency:
+  group: nsio-main-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   tdlib_runtime:
