@@ -237,6 +237,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var speed by remember { mutableFloatStateOf(store.speed()) }
     var quality by remember { mutableStateOf(store.quality()) }
     var resumeOnReturn by remember { mutableStateOf(false) }
+    var resumeMediaId by remember { mutableStateOf<String?>(null) }
+    var resumePositionMs by remember { mutableLongStateOf(0L) }
     var landscapeMode by remember { mutableStateOf(false) }
     var backAt by remember { mutableLongStateOf(0L) }
     // TikTod keeps category navigation independent from the active video feed.
@@ -645,13 +647,28 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
-                    resumeOnReturn = latestIsPlaying.value
+                    val currentMedia = viewModel.currentlyPlaying.value
+                    val state = viewModel.player.playerState.value
+                    resumeOnReturn = state.isPlaying
+                    resumeMediaId = currentMedia?.id
+                    resumePositionMs = state.currentPositionMs.coerceAtLeast(0L)
                     viewModel.player.cancelDrivePreload()
                     viewModel.pausePlaybackForBackground()
                 }
-                Lifecycle.Event.ON_START -> if (resumeOnReturn) {
-                    viewModel.player.togglePlayPause()
+                Lifecycle.Event.ON_START -> {
+                    val targetId = resumeMediaId
+                    if (resumeOnReturn && !targetId.isNullOrBlank() &&
+                        viewModel.currentlyPlaying.value?.id == targetId
+                    ) {
+                        val currentState = viewModel.player.playerState.value
+                        if (!currentState.isPlaying) {
+                            viewModel.player.seekTo(resumePositionMs)
+                            viewModel.player.togglePlayPause()
+                        }
+                    }
                     resumeOnReturn = false
+                    resumeMediaId = null
+                    resumePositionMs = 0L
                 }
                 else -> Unit
             }
