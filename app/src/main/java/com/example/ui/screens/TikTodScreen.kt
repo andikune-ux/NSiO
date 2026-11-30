@@ -180,8 +180,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         playlists.filter { it.sourceType.equals("DRIVE", true) || MediaSourceClassifier.isGoogleDriveUrl(it.url) }
             .mapTo(hashSetOf()) { it.id }
     }
-    val eligible = remember(mediaList, activeProfile?.id, driveIds) {
-        activeProfile?.id?.let { TikTodFeedPolicy.eligible(mediaList, it, driveIds) }.orEmpty()
+    val telegramPlaylists = remember(playlists, activeProfile?.id) {
+        playlists.filter { it.profileId == activeProfile?.id && it.sourceType.startsWith("TELEGRAM", true) }
+    }
+    val telegramIds = remember(telegramPlaylists) { telegramPlaylists.mapTo(hashSetOf()) { it.id } }
+    val eligible = remember(mediaList, activeProfile?.id, driveIds, telegramIds) {
+        activeProfile?.id?.let { TikTodFeedPolicy.eligible(mediaList, it, driveIds, telegramIds) }.orEmpty()
     }
     var avatarAssignments by remember(activeProfile?.id) {
         mutableStateOf(activeProfile?.id?.let(store::avatarAssignments).orEmpty())
@@ -230,9 +234,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var backAt by remember { mutableLongStateOf(0L) }
     // TikTod keeps category navigation independent from the active video feed.
     var selectedTikTodCategory by remember { mutableIntStateOf(2) }
-    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments) {
+    var selectedAvatarSource by remember(activeProfile?.id) { mutableStateOf<String?>(null) }
+    var selectedTelegramPlaylistId by remember(activeProfile?.id) { mutableStateOf<String?>(null) }
+    var showTelegramPlaylistProfile by remember { mutableStateOf(false) }
+    val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
+        telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
+    }
+    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId) {
         when (selectedTikTodCategory) {
-            0 -> TikTodFeedPolicy.forAvatar(eligible, effectiveAvatarAssignments, selectedAvatarId)
+            0 -> selectedTelegramPlaylistId?.let { TikTodFeedPolicy.forTelegramPlaylist(mediaList, it) }
+                ?: TikTodFeedPolicy.forAvatar(eligible, effectiveAvatarAssignments, selectedAvatarId)
             1 -> TikTodFeedPolicy.jedagJedug(eligible, effectiveAvatarAssignments)
             2 -> eligible
             else -> emptyList()
@@ -307,7 +318,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var preloadAllowedMediaId by remember { mutableStateOf<String?>(null) }
 
     fun categorySessionKey(category: Int, avatarId: String = selectedAvatarId): String =
-        if (category == 0) "0:$avatarId" else category.toString()
+        if (category == 0) "0:${selectedTelegramPlaylistId ?: avatarId}" else category.toString()
 
     fun saveCurrentCategorySession() {
         if (selectedTikTodCategory == 3) return
@@ -1022,28 +1033,37 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                         fontWeight = FontWeight.Bold
                     )
                 }
+                val telegramOwner = telegramPlaylists.firstOrNull { it.id == media.playlistId }
                 val assignedAvatarId = TikTodFeedPolicy.assignmentOwner(media, effectiveAvatarAssignments)?.takeIf { it.isNotBlank() }
                 val assignedAvatarIndex = assignedAvatarId?.substringAfter(':')?.let { id ->
                     yangManaAvatarIds.indexOf(id).takeIf { it >= 0 }
                 }
-                val isDefaultKuntiMeong = assignedAvatarId == null || assignedAvatarIndex == null
-                val displayedAvatarName = if (isDefaultKuntiMeong) {
-                    "Kunti Meong Collection"
-                } else {
-                    val baseName = yangManaNames[assignedAvatarIndex!!]
-                    if (assignedAvatarId!!.startsWith("p2:")) "JJ $baseName" else baseName
+                val isTelegramIdentity = telegramOwner != null
+                val isDefaultKuntiMeong = !isTelegramIdentity && (assignedAvatarId == null || assignedAvatarIndex == null)
+                val displayedAvatarName = when {
+                    isTelegramIdentity -> telegramOwner!!.name
+                    isDefaultKuntiMeong -> "Kunti Meong Collection"
+                    else -> {
+                        val baseName = yangManaNames[assignedAvatarIndex!!]
+                        if (assignedAvatarId!!.startsWith("p2:")) "JJ $baseName" else baseName
+                    }
                 }
-                val displayedAvatarImage = if (isDefaultKuntiMeong) {
-                    PRIMARY_PROFILE_AVATAR_URL
-                } else {
-                    yangManaAvatarImages[assignedAvatarIndex!!]
+                val displayedAvatarImage = when {
+                    isTelegramIdentity -> telegramOwner!!.thumbnailUrl.ifBlank { PRIMARY_PROFILE_AVATAR_URL }
+                    isDefaultKuntiMeong -> PRIMARY_PROFILE_AVATAR_URL
+                    else -> yangManaAvatarImages[assignedAvatarIndex!!]
                 }
                 Row(
                     modifier = Modifier.clip(RoundedCornerShape(10.dp))
                         .clickable {
-                            managerTargetAvatarId = assignedAvatarId ?: selectedAvatarId
-                            showManagerAddVideos = false
-                            showVideoManager = true
+                            if (isTelegramIdentity) {
+                                selectedTelegramPlaylistId = telegramOwner!!.id
+                                showTelegramPlaylistProfile = true
+                            } else {
+                                managerTargetAvatarId = assignedAvatarId ?: selectedAvatarId
+                                showManagerAddVideos = false
+                                showVideoManager = true
+                            }
                         }
                         .padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1388,6 +1408,69 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                     }
                 }
             }
+            if (selectedAvatarSource == null) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 100.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    item {
+                        Column(Modifier.fillMaxWidth().clickable { selectedAvatarSource = "DRIVE" }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF79B7E8)) {
+                                Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF26384A)) {
+                                    Box(contentAlignment = Alignment.Center) { Text("DRIVE", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                            Text("Avatar Drive", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                    item {
+                        Column(Modifier.fillMaxWidth().clickable { selectedAvatarSource = "TELEGRAM" }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF55B9E8)) {
+                                Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF183D55)) {
+                                    Box(contentAlignment = Alignment.Center) { Text("TELEGRAM", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                            Text("Avatar Telegram", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                }
+            } else if (selectedAvatarSource == "TELEGRAM") {
+                Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp, vertical = 66.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { selectedAvatarSource = null }) { Text("‹ Kembali", color = Color.White) }
+                        Text("Avatar Telegram", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    if (telegramPlaylists.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Belum ada playlist Telegram yang dikonfigurasi.", color = Color.White.copy(alpha = .72f))
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(telegramPlaylists, key = { it.id }) { playlist ->
+                                Column(Modifier.fillMaxWidth().clickable {
+                                    selectedTelegramPlaylistId = playlist.id
+                                    appliedAvatarLabel = playlist.name
+                                    showAvatarAppliedDialog = true
+                                }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF55B9E8)) {
+                                        Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color.White.copy(alpha = .10f)) {
+                                            AsyncImage(model = playlist.thumbnailUrl.ifBlank { PRIMARY_PROFILE_AVATAR_URL }, contentDescription = playlist.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                        }
+                                    }
+                                    Text(playlist.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize()
@@ -1508,6 +1591,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                         Text("Pengaturan", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+            }
             }
         }
     }
