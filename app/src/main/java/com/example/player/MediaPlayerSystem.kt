@@ -230,6 +230,7 @@ class CS3IPlayer(
     }
 
     init {
+        val preferences = context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
         // Keep audio synchronization preference across app launches and player recreation.
         audioDelayMs = preferences.getInt("audio_delay_ms", 0).coerceIn(-2000, 2000)
         subtitleDelayMs = preferences.getInt("subtitle_delay_ms", 0).coerceIn(-5000, 5000)
