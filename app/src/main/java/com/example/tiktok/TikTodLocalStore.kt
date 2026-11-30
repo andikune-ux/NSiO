@@ -116,6 +116,16 @@ internal class TikTodLocalStore(context: Context) {
         prefs.getString("avatar_telegram_playlist_url:$profileId:$avatarId", null)
             ?.takeIf(String::isNotBlank)
 
+    fun jedagJedugPlaylistIds(profileId: String): Set<String> =
+        stringSet("jedag_jedug_playlists:$profileId")
+
+    fun setJedagJedugPlaylistIds(profileId: String, playlistIds: Set<String>) {
+        prefs.edit().putStringSet(
+            "jedag_jedug_playlists:$profileId",
+            playlistIds.filter(String::isNotBlank).toSet()
+        ).apply()
+    }
+
     fun setSelectedAvatarTelegramPlaylistUrl(profileId: String, avatarId: String, url: String?) {
         if (avatarId.isBlank()) return
         val editor = prefs.edit()
@@ -160,6 +170,9 @@ internal class TikTodLocalStore(context: Context) {
                     put(key.removePrefix(prefix), value)
                 }
             }
+        })
+        put("jedagJedugPlaylistIds", JSONArray().apply {
+            jedagJedugPlaylistIds(profileId).sorted().forEach(::put)
         })
     }
 
@@ -215,6 +228,15 @@ internal class TikTodLocalStore(context: Context) {
                 val avatarId = keys.next()
                 setSelectedAvatarTelegramPlaylistUrl(profileId, avatarId, urls.optString(avatarId))
             }
+        }
+        payload.optJSONArray("jedagJedugPlaylistIds")?.let { sourceIds ->
+            val mapped = buildSet {
+                for (index in 0 until sourceIds.length()) {
+                    val sourceId = sourceIds.optString(index)
+                    playlistIdMapping[sourceId]?.let(::add)
+                }
+            }
+            setJedagJedugPlaylistIds(profileId, jedagJedugPlaylistIds(profileId) + mapped)
         }
     }
 
