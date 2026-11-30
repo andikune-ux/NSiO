@@ -36,7 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -333,7 +333,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
-    val telegramProfileGridState = remember(activeProfile?.id, selectedTelegramPlaylistId) { LazyGridState() }
+    val telegramProfileGridState = key(activeProfile?.id, selectedTelegramPlaylistId) { rememberLazyGridState() }
     var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
     val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, jedagJedugPlaylistIds, effectiveAvatarSource) {
         when (selectedTikTodCategory) {
@@ -410,7 +410,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var showManagerAddVideos by remember { mutableStateOf(false) }
     var confirmManagerRemoval by remember { mutableStateOf(false) }
     var managerTargetAvatarId by remember { mutableStateOf("p2:balqyz") }
-    val avatarProfileGridState = remember(activeProfile?.id, managerTargetAvatarId) { LazyGridState() }
+    val avatarProfileGridState = key(activeProfile?.id, managerTargetAvatarId) { rememberLazyGridState() }
     var avatarHistoryJumped by remember(activeProfile?.id, managerTargetAvatarId) { mutableStateOf(false) }
     var lastFeedCategory by remember { mutableIntStateOf(2) }
     var lastFeedAvatarId by remember { mutableStateOf(selectedAvatarId) }
