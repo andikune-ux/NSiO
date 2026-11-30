@@ -88,6 +88,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.PlayerView
 import com.example.data.model.MediaSourceClassifier
 import com.example.ui.MainViewModel
+import com.example.ui.components.rememberAppIsResumed
 import com.example.tiktok.TikTodFeedPolicy
 import com.example.tiktok.TikTodLocalStore
 import com.example.tiktok.TikTodComment
@@ -95,6 +96,7 @@ import com.example.player.CS3IPlayer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -3131,15 +3133,16 @@ private fun AvatarGlowFrame(
     content: @Composable () -> Unit
 ) {
     val rotation = remember { Animatable(0f) }
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            rotation.snapTo(0f)
-            return@LaunchedEffect
-        }
-        // Same linear 360-degree path animation used by HOME.iO NeonFocusBorder.
-        while (true) {
-            rotation.snapTo(0f)
-            rotation.animateTo(360f, tween(2500, easing = LinearEasing))
+    val shouldAnimate = enabled && rememberAppIsResumed()
+    LaunchedEffect(shouldAnimate) {
+        if (shouldAnimate) {
+            // Keep the original 360-degree path and 2,500 ms linear cycle.
+            // Lifecycle cancellation pauses the current angle instead of resetting
+            // it, so returning from background does not change the border design.
+            while (isActive) {
+                rotation.animateTo(360f, tween(2500, easing = LinearEasing))
+                rotation.snapTo(0f)
+            }
         }
     }
 
