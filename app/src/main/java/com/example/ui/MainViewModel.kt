@@ -81,6 +81,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloadManager = VideoDownloadManager.getInstance(application)
     val downloads = downloadManager.downloads
     val player = PlayerRuntime.get(application)
+    private val homeGridPositions = mutableMapOf<String, Pair<Int, Int>>()
+
+    fun homeGridScrollPosition(key: String): Pair<Int, Int> =
+        homeGridPositions[key] ?: (0 to 0)
+
+    fun saveHomeGridScrollPosition(key: String, index: Int, offset: Int) {
+        if (key.isBlank()) return
+        homeGridPositions[key] = index.coerceAtLeast(0) to offset.coerceAtLeast(0)
+    }
+
     private var cloudStreamVerifierJob: Job? = null
     private class TelegramMetadataRecoveryRequest(resumePlayback: Boolean) {
         val resumePlayback = java.util.concurrent.atomic.AtomicBoolean(resumePlayback)
