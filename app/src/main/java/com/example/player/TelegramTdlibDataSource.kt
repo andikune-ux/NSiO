@@ -171,9 +171,16 @@ internal class TelegramTdlibDataSource(
                 }
             }
         } catch (error: Exception) {
-            val cancelled = closed || error is InterruptedException ||
-                Thread.currentThread().isInterrupted || generateSequence(error) { it.cause }
-                    .any { it is InterruptedException || it is InterruptedIOException }
+            var cause: Throwable? = error
+            var interruptedCause = false
+            while (cause != null) {
+                if (cause is InterruptedException || cause is InterruptedIOException) {
+                    interruptedCause = true
+                    break
+                }
+                cause = cause.cause
+            }
+            val cancelled = closed || interruptedCause || Thread.currentThread().isInterrupted
             if (cancelled) {
                 val cancellation = InterruptedIOException(
                     "Pembacaan rentang Telegram dibatalkan saat sumber Media3 ditutup (fileId=$fileId, byte=$position)."
