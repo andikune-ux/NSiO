@@ -404,6 +404,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var isCategoryFlipRunning by remember { mutableStateOf(false) }
     val categoryFlipRotation = remember { Animatable(0f) }
     val categoryFlipScope = rememberCoroutineScope()
+    val profileScrollScope = rememberCoroutineScope()
     var showYangManaSettings by remember { mutableStateOf(false) }
     var showVideoManager by remember { mutableStateOf(false) }
     var showManagerAddVideos by remember { mutableStateOf(false) }
@@ -2103,6 +2104,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         val managerVideos = TikTodFeedPolicy.forAvatar(
             eligible, effectiveAvatarAssignments, managerTargetAvatarId
         )
+        val managerRecentVideos = activeProfile?.id?.let { profileId ->
+            store.recentlyWatchedIds(profileId, managerTargetAvatarId)
+                .mapNotNull { watchedId -> managerVideos.firstOrNull { it.id == watchedId } }
+        }.orEmpty()
         val unassignedManagerVideos = eligible.filter {
             TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments).isNullOrBlank()
         }
@@ -2197,9 +2202,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                            LazyVerticalGrid(
+                                state = avatarProfileGridState,
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier.fillMaxSize(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(bottom = 8.dp)
@@ -2319,6 +2326,55 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                             Spacer(Modifier.width(3.dp))
                                             Text("Preview", fontSize = 10.sp)
                                         }
+                                    }
+                                }
+                            if (managerRecentVideos.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        "Baru saja ditonton",
+                                        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                items(managerRecentVideos, key = { "recent:${it.id}" }) { recentItem ->
+                                    TikTodRecentWatchTile(recentItem) {
+                                        selectedAvatarId = managerTargetAvatarId
+                                        activeProfile?.id?.let { store.setSelectedAvatar(it, managerTargetAvatarId) }
+                                        pendingTelegramMediaId = recentItem.id
+                                        showVideoManager = false
+                                        switchTikTodCategory(0)
+                                    }
+                                }
+                            }
+                            }
+                            val recentSectionVisible = avatarProfileGridState.layoutInfo.visibleItemsInfo
+                                .any { it.index >= managerVideos.size }
+                            if (managerRecentVideos.isNotEmpty() &&
+                                !avatarHistoryJumped &&
+                                !avatarProfileGridState.isScrollInProgress &&
+                                !recentSectionVisible
+                            ) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                                        .size(44.dp).clickable {
+                                            avatarHistoryJumped = true
+                                            profileScrollScope.launch {
+                                                avatarProfileGridState.animateScrollToItem(managerVideos.size)
+                                            }
+                                        },
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Lihat baru saja ditonton",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(30.dp)
+                                        )
                                     }
                                 }
                             }
@@ -2616,6 +2672,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         val playlistItems = remember(mediaList, selectedTelegramPlaylist.id) {
             TikTodFeedPolicy.forTelegramPlaylist(mediaList, selectedTelegramPlaylist.id)
         }
+        val recentPlaylistItems = activeProfile?.id?.let { profileId ->
+            store.recentlyWatchedIds(profileId, "telegram:${selectedTelegramPlaylist.id}")
+                .mapNotNull { watchedId -> playlistItems.firstOrNull { it.id == watchedId } }
+        }.orEmpty()
         Dialog(
             onDismissRequest = { showTelegramPlaylistProfile = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2648,9 +2708,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                             Text("Belum ada foto atau video pada playlist ini.", color = Color.White.copy(alpha = .7f))
                         }
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxSize(),
+                        Box(Modifier.fillMaxSize()) {
+                            LazyVerticalGrid(
+                                state = telegramProfileGridState,
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier.fillMaxSize(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -2691,6 +2753,60 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                         }
                                     }
                                     Text(item.title, color = Color.White, fontSize = 11.sp, maxLines = 2)
+                                }
+                            if (recentPlaylistItems.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        "Baru saja ditonton",
+                                        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                items(recentPlaylistItems, key = { "recent:${it.id}" }) { recentItem ->
+                                    TikTodRecentWatchTile(recentItem) {
+                                        selectedTelegramPlaylistId = selectedTelegramPlaylist.id
+                                        activeProfile?.id?.let {
+                                            store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM")
+                                            store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, selectedTelegramPlaylist.id)
+                                            store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, selectedTelegramPlaylist.url)
+                                        }
+                                        selectedAvatarSource = "TELEGRAM"
+                                        pendingTelegramMediaId = recentItem.id
+                                        showTelegramPlaylistProfile = false
+                                        switchTikTodCategory(0)
+                                    }
+                                }
+                            }
+                            }
+                            val recentSectionVisible = telegramProfileGridState.layoutInfo.visibleItemsInfo
+                                .any { it.index >= playlistItems.size }
+                            if (recentPlaylistItems.isNotEmpty() &&
+                                !telegramHistoryJumped &&
+                                !telegramProfileGridState.isScrollInProgress &&
+                                !recentSectionVisible
+                            ) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                                        .size(44.dp).clickable {
+                                            telegramHistoryJumped = true
+                                            profileScrollScope.launch {
+                                                telegramProfileGridState.animateScrollToItem(playlistItems.size)
+                                            }
+                                        },
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Lihat baru saja ditonton",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
