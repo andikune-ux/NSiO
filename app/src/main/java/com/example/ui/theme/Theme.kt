@@ -10,7 +10,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val AppShapes = Shapes(\n    small = RoundedCornerShape(10.dp),\n    medium = RoundedCornerShape(14.dp),\n    large = RoundedCornerShape(20.dp)\n)\n\nprivate val DarkColorScheme = darkColorScheme(
+private val AppShapes = Shapes(
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp)
+)
+
+private val DarkColorScheme = darkColorScheme(
     primary = BrandPrimarySoft,
     onPrimary = Color(0xFF17151F),
     primaryContainer = Color(0xFF39354F),
@@ -61,6 +67,8 @@ fun MyApplicationTheme(
 
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        typography = Typography,\n        shapes = AppShapes,\n        content = content
+        typography = Typography,
+        shapes = AppShapes,
+        content = content
     )
 }
