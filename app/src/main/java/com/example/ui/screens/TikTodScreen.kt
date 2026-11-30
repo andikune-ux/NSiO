@@ -2805,6 +2805,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 620.dp)
                     .navigationBarsPadding()
+                    .imePadding()
                     .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
