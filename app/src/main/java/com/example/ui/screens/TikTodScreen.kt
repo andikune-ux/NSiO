@@ -188,6 +188,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     val jedagJedugPlaylistIds = remember(playlists, activeProfile?.id) {
         playlists.filter {
             it.profileId == activeProfile?.id &&
+                (it.sourceType.equals("DRIVE", true) || MediaSourceClassifier.isGoogleDriveUrl(it.url)) &&
                 it.name.trim().equals("JEDAG JEDUG", ignoreCase = true)
         }.mapTo(hashSetOf()) { it.id }
     }
