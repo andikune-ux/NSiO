@@ -122,13 +122,30 @@ internal class TikTodLocalStore(context: Context) {
         put("newVideos", JSONArray().apply {
             stringSet("new_videos:$profileId").sorted().forEach(::put)
         })
+        put("avatarSources", JSONObject().apply {
+            val prefix = "avatar_source:$profileId:"
+            prefs.all.forEach { (key, value) ->
+                if (key.startsWith(prefix) && value is String && value in setOf("DRIVE", "TELEGRAM")) {
+                    put(key.removePrefix(prefix), value)
+                }
+            }
+        })
+        put("avatarTelegramPlaylists", JSONObject().apply {
+            val prefix = "avatar_telegram_playlist:$profileId:"
+            prefs.all.forEach { (key, value) ->
+                if (key.startsWith(prefix) && value is String && value.isNotBlank()) {
+                    put(key.removePrefix(prefix), value)
+                }
+            }
+        })
     }
 
     /** Restore feed state after source media IDs have been mapped to recipient IDs. */
     fun importProfilePreferences(
         profileId: String,
         payload: JSONObject,
-        mediaIdMapping: Map<String, String>
+        mediaIdMapping: Map<String, String>,
+        playlistIdMapping: Map<String, String> = emptyMap()
     ) {
         payload.optString("selectedAvatar").takeIf(String::isNotBlank)?.let {
             setSelectedAvatar(profileId, it)
@@ -152,6 +169,23 @@ internal class TikTodLocalStore(context: Context) {
         val sourceLast = payload.optString("lastVideoId")
         mediaIdMapping[sourceLast]?.let { editor.putString("last_video:$profileId", it) }
         editor.apply()
+
+        payload.optJSONObject("avatarSources")?.let { sources ->
+            val keys = sources.keys()
+            while (keys.hasNext()) {
+                val avatarId = keys.next()
+                setSelectedAvatarSource(profileId, avatarId, sources.optString(avatarId))
+            }
+        }
+        payload.optJSONObject("avatarTelegramPlaylists")?.let { playlists ->
+            val keys = playlists.keys()
+            while (keys.hasNext()) {
+                val avatarId = keys.next()
+                val sourcePlaylistId = playlists.optString(avatarId)
+                val targetPlaylistId = playlistIdMapping[sourcePlaylistId] ?: sourcePlaylistId
+                setSelectedAvatarTelegramPlaylistId(profileId, avatarId, targetPlaylistId)
+            }
+        }
     }
 
     /**
