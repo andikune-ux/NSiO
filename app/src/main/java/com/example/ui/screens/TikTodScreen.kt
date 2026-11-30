@@ -698,7 +698,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     // Do not restart the current index merely because ViewModel.currentlyPlaying
     // briefly lags behind Compose feed state; that race can reset playback or
     // make a stale item appear to be skipped.
-    LaunchedEffect(playerState.isPlaying, media?.id, activeProfile?.id) {
+    LaunchedEffect(
+        playerState.isPlaying, media?.id, activeProfile?.id,
+        selectedTikTodCategory, selectedAvatarId, effectiveAvatarSource, selectedTelegramPlaylistId
+    ) {
         val profileId = activeProfile?.id
         if (media != null && profileId != null) {
             val historyCollectionKey = if (effectiveAvatarSource == "TELEGRAM") {
@@ -2262,6 +2265,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                                         color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
+                                            if (managerRecentVideos.any { it.id == item.id }) {
+                                                Surface(Modifier.align(Alignment.TopStart).padding(6.dp),
+                                                    shape = RoundedCornerShape(5.dp), color = Color.Black.copy(alpha = 0.76f)) {
+                                                    Text("BARU SAJA DITONTON", Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
+                                                        color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
                                             Surface(Modifier.align(Alignment.BottomEnd).padding(6.dp),
                                                 shape = RoundedCornerShape(5.dp), color = Color.Black.copy(alpha = 0.68f)) {
                                                 Text(formatTikTodTime(previewDurationMs),
@@ -2328,6 +2338,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                         }
                                     }
                                 }
+                            }
                             if (managerRecentVideos.isNotEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
                                     Text(
@@ -2347,7 +2358,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                         switchTikTodCategory(0)
                                     }
                                 }
-                            }
                             }
                             val recentSectionVisible = avatarProfileGridState.layoutInfo.visibleItemsInfo
                                 .any { it.index >= managerVideos.size }
@@ -2751,9 +2761,17 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                                 modifier = Modifier.align(Alignment.Center).size(34.dp)
                                             )
                                         }
+                                        if (recentPlaylistItems.any { it.id == item.id }) {
+                                            Surface(Modifier.align(Alignment.TopStart).padding(6.dp),
+                                                shape = RoundedCornerShape(5.dp), color = Color.Black.copy(alpha = 0.76f)) {
+                                                Text("BARU SAJA DITONTON", Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
+                                                    color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
                                     }
                                     Text(item.title, color = Color.White, fontSize = 11.sp, maxLines = 2)
                                 }
+                            }
                             if (recentPlaylistItems.isNotEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
                                     Text(
@@ -2778,7 +2796,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                         switchTikTodCategory(0)
                                     }
                                 }
-                            }
                             }
                             val recentSectionVisible = telegramProfileGridState.layoutInfo.visibleItemsInfo
                                 .any { it.index >= playlistItems.size }
