@@ -585,6 +585,7 @@ object BackupUtils {
 
                     val sourceAssignments = root.optJSONObject("avatarAssignments") ?: JSONObject()
                     val importedAssignments = mutableMapOf<String, String>()
+                    val confirmedAvatarAssignmentKeys = mutableSetOf<String>()
                     val mediaIdMapping = mutableMapOf<String, String>()
                     val mediaArray = root.getJSONArray("mediaItems")
                     var importedCount = 0
@@ -625,15 +626,17 @@ object BackupUtils {
                             m.optString("type", "VIDEO").equals("VIDEO", true) &&
                             sourcePlaylistNames[m.optString("playlistId")].equals("JJ Balqyz", ignoreCase = true)
                         ) "p2:balqyz" else null
-                        val sourceAvatar = sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
+                        val sourceAvatar = confirmedPlaylistAvatar
+                            ?: sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
                             ?: sourceAssignments.optString(sourceIdentity).takeIf(String::isNotBlank)
-                            ?: confirmedPlaylistAvatar
                         if (existingMatch != null) {
                             // Duplicate media still needs its Avatar relationship restored.
                             // Resolve against the recipient row so canonical Drive IDs remain stable.
                             mediaIdMapping[sourceId] = existingMatch.id
                             if (sourceAvatar != null) {
-                                importedAssignments[TikTodFeedPolicy.assignmentKey(existingMatch)] = sourceAvatar
+                                val key = TikTodFeedPolicy.assignmentKey(existingMatch)
+                                importedAssignments[key] = sourceAvatar
+                                if (confirmedPlaylistAvatar != null) confirmedAvatarAssignmentKeys += key
                             }
                             skippedCount++
                             continue
@@ -641,14 +644,23 @@ object BackupUtils {
                         mediaDao.insertMedia(item)
                         existingKeys[identity] = item
                         mediaIdMapping[sourceId] = item.id
-                        if (sourceAvatar != null) importedAssignments[TikTodFeedPolicy.assignmentKey(item)] = sourceAvatar
+                        if (sourceAvatar != null) {
+                            val key = TikTodFeedPolicy.assignmentKey(item)
+                            importedAssignments[key] = sourceAvatar
+                            if (confirmedPlaylistAvatar != null) confirmedAvatarAssignmentKeys += key
+                        }
                         importedCount++
                     }
 
                     // Preserve recipient ownership for all existing videos; only assign newly imported IDs.
                     val tikTodStore = TikTodLocalStore(context)
                     importedAssignments.forEach { (mediaKey, avatarId) ->
-                        tikTodStore.assignVideos(currentProfileId, listOf(mediaKey), avatarId)
+                        tikTodStore.assignVideos(
+                            currentProfileId,
+                            listOf(mediaKey),
+                            avatarId,
+                            forceReassignment = mediaKey in confirmedAvatarAssignmentKeys
+                        )
                     }
                     root.optJSONObject("tikTodPreferences")?.let {
                         tikTodStore.importProfilePreferences(currentProfileId, it, mediaIdMapping)
