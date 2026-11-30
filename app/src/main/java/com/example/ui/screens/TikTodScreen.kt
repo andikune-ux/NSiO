@@ -1416,7 +1416,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     item {
-                        Column(Modifier.fillMaxWidth().clickable { selectedAvatarSource = "DRIVE" }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.fillMaxWidth().clickable { selectedTelegramPlaylistId = null; selectedAvatarSource = "DRIVE" }, horizontalAlignment = Alignment.CenterHorizontally) {
                             AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF79B7E8)) {
                                 Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF26384A)) {
                                     Box(contentAlignment = Alignment.Center) { Text("DRIVE", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
@@ -2409,6 +2409,87 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                             },
                             modifier = Modifier.align(Alignment.End)
                         ) { Text("Tutup preview") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTelegramPlaylistProfile && selectedTelegramPlaylist != null) {
+        val playlistItems = remember(mediaList, selectedTelegramPlaylist.id) {
+            TikTodFeedPolicy.forTelegramPlaylist(mediaList, selectedTelegramPlaylist.id)
+        }
+        Dialog(
+            onDismissRequest = { showTelegramPlaylistProfile = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize().padding(12.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF11151B),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = .18f))
+            ) {
+                Column(Modifier.fillMaxSize().padding(16.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(
+                            model = selectedTelegramPlaylist.thumbnailUrl.ifBlank { PRIMARY_PROFILE_AVATAR_URL },
+                            contentDescription = selectedTelegramPlaylist.name,
+                            modifier = Modifier.size(46.dp).clip(CircleShape),
+                            contentScale = ContentScale.Crop
+                        )
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(selectedTelegramPlaylist.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("${playlistItems.size} foto dan video", color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
+                        }
+                        IconButton(onClick = { showTelegramPlaylistProfile = false }) {
+                            Icon(Icons.Default.Close, contentDescription = "Tutup", tint = Color.White)
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    if (playlistItems.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Belum ada foto atau video pada playlist ini.", color = Color.White.copy(alpha = .7f))
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(playlistItems, key = { it.id }) { item ->
+                                Column(
+                                    Modifier.fillMaxWidth().clickable {
+                                        selectedTelegramPlaylistId = selectedTelegramPlaylist.id
+                                        showTelegramPlaylistProfile = false
+                                        switchTikTodCategory(0)
+                                    },
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxWidth().aspectRatio(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFF252B34))
+                                    ) {
+                                        AsyncImage(
+                                            model = item.thumbnailUrl.ifBlank { item.url },
+                                            contentDescription = item.title,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        if (item.type.equals("VIDEO", true)) {
+                                            Icon(
+                                                Icons.Default.PlayArrow,
+                                                contentDescription = "Video",
+                                                tint = Color.White,
+                                                modifier = Modifier.align(Alignment.Center).size(34.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(item.title, color = Color.White, fontSize = 11.sp, maxLines = 2)
+                                }
+                            }
+                        }
                     }
                 }
             }
