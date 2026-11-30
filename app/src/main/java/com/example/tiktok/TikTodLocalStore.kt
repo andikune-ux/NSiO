@@ -57,7 +57,12 @@ internal class TikTodLocalStore(context: Context) {
     fun corruptAvatarAssignmentsBackup(profileId: String): String? =
         prefs.getString("avatar_assignments_corrupt_backup:$profileId", null)
 
-    fun assignVideos(profileId: String, mediaIds: Collection<String>, avatarId: String) {
+    fun assignVideos(
+        profileId: String,
+        mediaIds: Collection<String>,
+        avatarId: String,
+        forceReassignment: Boolean = false
+    ) {
         val json = JSONObject().apply {
             avatarAssignments(profileId).forEach { (mediaId, ownerId) -> put(mediaId, ownerId) }
         }
@@ -67,7 +72,7 @@ internal class TikTodLocalStore(context: Context) {
             } else {
                 val currentOwner = json.optString(mediaId)
                 // Never silently move a video from one Avatar to another.
-                if (!json.has(mediaId) || currentOwner == avatarId) json.put(mediaId, avatarId)
+                if (forceReassignment || !json.has(mediaId) || currentOwner == avatarId) json.put(mediaId, avatarId)
             }
         }
         prefs.edit().putString("avatar_assignments:$profileId", json.toString()).apply()
