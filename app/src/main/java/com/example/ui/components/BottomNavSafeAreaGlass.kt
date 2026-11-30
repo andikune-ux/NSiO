@@ -1,17 +1,17 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.isActive
 
 /**
  * Bottom glass safe-area boundary. Its height is also reserved from the
@@ -27,15 +28,19 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun BottomNavSafeAreaGlass(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "bottom_safe_glass")
-    val reflectionPosition by transition.animateFloat(
-        initialValue = -0.85f,
-        targetValue = 1.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing)
-        ),
-        label = "bottom_safe_glass_reflection"
-    )
+    val isResumed = rememberAppIsResumed()
+    val reflectionPosition = remember { Animatable(-0.85f) }
+    LaunchedEffect(isResumed) {
+        if (isResumed) {
+            while (isActive) {
+                reflectionPosition.animateTo(
+                    targetValue = 1.85f,
+                    animationSpec = tween(durationMillis = 9000, easing = LinearEasing)
+                )
+                reflectionPosition.snapTo(-0.85f)
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -43,7 +48,7 @@ fun BottomNavSafeAreaGlass(modifier: Modifier = Modifier) {
             .height(48.05.dp)
             .drawBehind {
                 drawRect(scheme.surface.copy(alpha = 0.90f))
-                val sweepX = size.width * reflectionPosition
+                val sweepX = size.width * reflectionPosition.value
                 drawRect(
                     brush = Brush.linearGradient(
                         colorStops = arrayOf(
