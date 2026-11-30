@@ -88,6 +88,7 @@ internal object TikTodFeedPolicy {
     fun jedagJedug(items: List<MediaItem>, playlistIds: Set<String>, profileId: String): List<MediaItem> =
         if (playlistIds.isEmpty() || profileId.isBlank()) emptyList() else items.asSequence()
             .filter { it.profileId == profileId }
+            .filterNot { isTelegramMedia(it) }
             .filter { isDriveMedia(it, playlistIds) && it.playlistId in playlistIds }
             .filter { it.type.equals("VIDEO", true) }
             .filter { it.availabilityStatus.equals("AVAILABLE", true) }
