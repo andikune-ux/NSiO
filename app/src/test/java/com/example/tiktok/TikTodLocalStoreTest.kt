@@ -19,6 +19,7 @@ class TikTodLocalStoreTest {
     @Test
     fun legacyStringCommentsRemainReadableAndNewCommentsKeepTheirAuthors() {
         val prefs = context.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
         prefs.edit().putString("comments:media-a", JSONArray().put("Komentar lama").toString()).commit()
 
         val store = TikTodLocalStore(context)
@@ -35,8 +36,21 @@ class TikTodLocalStoreTest {
     }
 
     @Test
+    fun explicitRestoreCanCorrectAConfirmedAvatarOwner() {
+        val prefs = context.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = TikTodLocalStore(context)
+        store.assignVideos("profile-a", listOf("jj-video"), "p1:rawina")
+        store.assignVideos("profile-a", listOf("jj-video"), "p2:balqyz")
+        assertEquals("p1:rawina", store.avatarAssignments("profile-a")["jj-video"])
+        store.assignVideos("profile-a", listOf("jj-video"), "p2:balqyz", forceReassignment = true)
+        assertEquals("p2:balqyz", store.avatarAssignments("profile-a")["jj-video"])
+    }
+
+    @Test
     fun malformedAvatarAssignmentsArePreservedBeforeNewWrites() {
         val prefs = context.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
         prefs.edit().putString("avatar_assignments:profile-a", "{broken-json").commit()
 
         val store = TikTodLocalStore(context)
