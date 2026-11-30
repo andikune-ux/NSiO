@@ -330,8 +330,8 @@ class CS3IPlayer(
                     } else {
                         DefaultDataSource.Factory(context, httpDataSourceFactory)
                     }
-                // Telegram uses a dedicated non-evicting cache so previously watched
-                // byte ranges remain available for replay until the user clears app cache.
+                // Telegram uses a dedicated cache so previously watched byte ranges
+                // remain available for replay until evicted or the user clears app cache.
                 // Other remote sources retain the shared bounded Drive/CloudStream cache.
                 val selectedCache = if (activeMediaCacheKey?.startsWith("telegram:") == true) {
                     DriveMediaCache.getTelegram(context)

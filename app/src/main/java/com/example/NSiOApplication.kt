@@ -11,6 +11,7 @@ import coil.disk.DiskCache
 import com.lagradost.cloudstream3.setCloudstreamHttpClient
 import com.lagradost.nicehttp.addGenericDns
 import com.example.data.work.CatalogRefreshScheduler
+import com.example.player.DriveMediaCache
 import com.example.player.TelegramPlaybackDiagnostics
 import okhttp3.OkHttpClient
 import java.io.File
@@ -66,6 +67,7 @@ class NSiOApplication : Application(), ImageLoaderFactory {
         )
         CrashLogStore.install(this)
         TelegramPlaybackDiagnostics.initialize(this)
+        invalidateObsoleteTelegramPlaybackCache()
 
         // WorkManager's AndroidX Startup initializer normally runs before Application.onCreate.
         // Explicitly initialize as a fallback for hosts/tests where that provider is not run.
@@ -75,5 +77,22 @@ class NSiOApplication : Application(), ImageLoaderFactory {
             // Already initialized by AndroidX Startup; keep the existing configuration.
         }
         CatalogRefreshScheduler.schedule(this)
+    }
+
+    /**
+     * Older builds cached TDLib byte ranges using relative offsets, which committed
+     * the wrong bytes under stable `telegram:` keys. Drop those spans once after
+     * upgrading so replay starts from clean cache instead of poisoned spans.
+     */
+    private fun invalidateObsoleteTelegramPlaybackCache() {
+        val preferences = getSharedPreferences("nsio_telegram_cache_revision", MODE_PRIVATE)
+        if (preferences.getInt("offset_fix_revision", 0) >= 1) return
+        runCatching {
+            DriveMediaCache.getTelegram(this)
+            DriveMediaCache.clearTelegram(this)
+        }.onFailure { error ->
+            android.util.Log.w("NSiO.TelegramCache", "Gagal membersihkan cache Telegram lama.", error)
+        }
+        preferences.edit().putInt("offset_fix_revision", 1).apply()
     }
 }

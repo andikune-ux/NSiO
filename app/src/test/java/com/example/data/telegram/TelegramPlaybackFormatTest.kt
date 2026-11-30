@@ -117,38 +117,98 @@ class TelegramPlaybackFormatTest {
             downloadCompleted = true
         )
         assertEquals(1_500_000L, prefix)
-        assertEquals(true, TelegramFileRangeMath.contains(1_499_999L, 0L, prefix, 1_500_000L))
+        assertEquals(
+            true,
+            TelegramFileRangeMath.contains(
+                offset = 1_499_999L,
+                downloadOffset = 0L,
+                availablePrefix = prefix,
+                pathLength = 1_500_000L,
+                downloadCompleted = true
+            )
+        )
         assertEquals(0, TelegramFileRangeMath.readableByteCount(512_000L, 0L, 0L))
     }
 
     @Test
-    fun partialTdlibFileReadsUseOffsetRelativeToLocalPartAndSupportRepeatedSeeks() {
+    fun partialTdlibFileReadsUseAbsoluteOffsetsAndSupportRepeatedSeeks() {
         val localPart = java.io.File.createTempFile("nsio-telegram-range", ".bin")
         try {
             val bytes = ByteArray(96) { (it + 20).toByte() }
             localPart.writeBytes(bytes)
+            val available = TelegramFileRangeMath.availablePrefix(
+                downloadedPrefixSize = bytes.size.toLong(),
+                pathLength = localPart.length(),
+                downloadOffset = 0L,
+                downloadCompleted = false
+            )
+
+            val forward = TelegramFileRangeMath.readAvailableRange(localPart, 40L, 0L, available, 12L)
+            assertEquals(bytes.sliceArray(40 until 52).toList(), forward.toList())
+
+            val backward = TelegramFileRangeMath.readAvailableRange(localPart, 5L, 0L, available, 9L)
+            assertEquals(bytes.sliceArray(5 until 14).toList(), backward.toList())
+
+            val nearEnd = TelegramFileRangeMath.readAvailableRange(localPart, 90L, 0L, available, 20L)
+            assertEquals(bytes.sliceArray(90 until 96).toList(), nearEnd.toList())
+        } finally {
+            localPart.delete()
+        }
+    }
+
+    @Test
+    fun partialTdlibSparseFileReadsAtAbsoluteLogicalOffsets() {
+        val localPart = java.io.File.createTempFile("nsio-telegram-sparse", ".bin")
+        try {
+            val bytes = ByteArray(96) { (it + 40).toByte() }
             val downloadOffset = 4_194_304L
+            java.io.RandomAccessFile(localPart, "rw").use { output ->
+                output.seek(downloadOffset)
+                output.write(bytes)
+            }
             val available = TelegramFileRangeMath.availablePrefix(
                 downloadedPrefixSize = bytes.size.toLong(),
                 pathLength = localPart.length(),
                 downloadOffset = downloadOffset,
                 downloadCompleted = false
             )
+            assertEquals(downloadOffset + bytes.size, localPart.length())
 
-            val forward = TelegramFileRangeMath.readAvailableRange(
+            val middle = TelegramFileRangeMath.readAvailableRange(
                 localPart, downloadOffset + 40L, downloadOffset, available, 12L
             )
-            assertEquals(bytes.sliceArray(40 until 52).toList(), forward.toList())
+            assertEquals(bytes.sliceArray(40 until 52).toList(), middle.toList())
 
-            val backward = TelegramFileRangeMath.readAvailableRange(
-                localPart, downloadOffset + 5L, downloadOffset, available, 9L
+            val beginning = TelegramFileRangeMath.readAvailableRange(
+                localPart, downloadOffset, downloadOffset, available, 4L
             )
-            assertEquals(bytes.sliceArray(5 until 14).toList(), backward.toList())
+            assertEquals(bytes.sliceArray(0 until 4).toList(), beginning.toList())
+        } finally {
+            localPart.delete()
+        }
+    }
 
-            val nearEnd = TelegramFileRangeMath.readAvailableRange(
-                localPart, downloadOffset + 90L, downloadOffset, available, 20L
+    @Test
+    fun completedTdlibFileReadsFromZeroEvenWithLateOffsetMetadata() {
+        val localPart = java.io.File.createTempFile("nsio-telegram-complete", ".bin")
+        try {
+            val bytes = ByteArray(64) { it.toByte() }
+            localPart.writeBytes(bytes)
+            val available = TelegramFileRangeMath.availablePrefix(
+                downloadedPrefixSize = 0L,
+                pathLength = localPart.length(),
+                downloadOffset = 4_194_304L,
+                downloadCompleted = true
             )
-            assertEquals(bytes.sliceArray(90 until 96).toList(), nearEnd.toList())
+            val read = TelegramFileRangeMath.readAvailableRange(
+                path = localPart,
+                offset = 8L,
+                downloadOffset = 4_194_304L,
+                availablePrefix = available,
+                limit = 8L,
+                downloadCompleted = true
+            )
+            assertEquals(bytes.sliceArray(8 until 16).toList(), read.toList())
         } finally {
             localPart.delete()
         }
@@ -158,8 +218,12 @@ class TelegramPlaybackFormatTest {
     fun partialTdlibFileRejectsBytesOutsideTheDownloadedWindow() {
         val localPart = java.io.File.createTempFile("nsio-telegram-window", ".bin")
         try {
-            localPart.writeBytes(ByteArray(32) { it.toByte() })
+            val bytes = ByteArray(32) { it.toByte() }
             val start = 8_000L
+            java.io.RandomAccessFile(localPart, "rw").use { output ->
+                output.seek(start)
+                output.write(bytes)
+            }
             val prefix = TelegramFileRangeMath.availablePrefix(32L, localPart.length(), start, false)
             assertEquals(false, TelegramFileRangeMath.contains(start - 1L, start, prefix, localPart.length()))
             assertEquals(false, TelegramFileRangeMath.contains(start + 32L, start, prefix, localPart.length()))

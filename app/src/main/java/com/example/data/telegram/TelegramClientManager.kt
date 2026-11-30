@@ -1617,7 +1617,8 @@ object TelegramClientManager {
                 offset = offset,
                 downloadOffset = local.downloadOffset,
                 availablePrefix = availablePrefix,
-                limit = limit
+                limit = limit,
+                downloadCompleted = local.isDownloadingCompleted
             )
         } catch (error: java.io.IOException) {
             throw java.io.IOException("Gagal membaca rentang Telegram: fileId=${file.id}, offset=$offset, downloadOffset=${local.downloadOffset}.", error)
@@ -1638,7 +1639,13 @@ object TelegramClientManager {
                 downloadCompleted = local.isDownloadingCompleted && path?.isFile == true
             )
             val hasRequestedBytes = path?.isFile == true &&
-                TelegramFileRangeMath.contains(offset, local.downloadOffset, availablePrefix, path.length())
+                TelegramFileRangeMath.contains(
+                    offset = offset,
+                    downloadOffset = local.downloadOffset,
+                    availablePrefix = availablePrefix,
+                    pathLength = path.length(),
+                    downloadCompleted = local.isDownloadingCompleted
+                )
             val confirmedEof = latest.size > 0L && offset >= latest.size &&
                 local.isDownloadingCompleted && path?.isFile == true
             if (hasRequestedBytes || confirmedEof) return latest

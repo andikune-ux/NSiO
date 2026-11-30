@@ -111,8 +111,9 @@ internal object DriveMediaCache {
     }
 
     /**
-     * Telegram byte ranges are retained only for the currently watched item.
-     * The player removes the item's key when playback ends, is stopped, or is replaced.
+     * Telegram byte ranges are retained after playback stops so the same video can
+     * be replayed from cache. They are removed only by cache eviction, an account
+     * reset, or the user clearing app cache.
      */
     internal fun telegramCacheDirectory(context: Context): File =
         File(context.applicationContext.cacheDir, TELEGRAM_CACHE_DIRECTORY)
