@@ -15,79 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tdlib_runtime:
-    name: "📚 Prepare pinned TDLib runtime"
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 1
-      - name: Download permanent pinned TDLib API 24 release
-        shell: bash
-        run: |
-          set -euo pipefail
-          DEST="$RUNNER_TEMP/tdlib-api24"
-          mkdir -p "$DEST"
-          TAG="tdlib-1.8.70-api24"
-          ARCHIVE="NSiO-TDLib-1.8.70-Android-API24.tar.gz"
-          CHECKSUM="$ARCHIVE.sha256"
-          BASE="https://github.com/andikune-ux/NSiO/releases/download/$TAG"
-          # Use the immutable public asset URLs instead of the GitHub Releases API.
-          # This avoids API rate limits and never triggers a TDLib rebuild.
-          for attempt in $(seq 1 12); do
-            if curl --fail --location --silent --show-error "$BASE/$ARCHIVE" --output "$RUNNER_TEMP/$ARCHIVE" &&
-               curl --fail --location --silent --show-error "$BASE/$CHECKSUM" --output "$RUNNER_TEMP/$CHECKSUM"; then
-              break
-            fi
-            rm -f "$RUNNER_TEMP/$ARCHIVE" "$RUNNER_TEMP/$CHECKSUM"
-            if [[ "$attempt" -eq 12 ]]; then
-              echo "::error::Pinned TDLib release assets are unavailable after 12 attempts."
-              exit 1
-            fi
-            echo "Pinned TDLib assets not available yet (attempt $attempt/12); waiting 10s."
-            sleep 10
-          done
-          cd "$RUNNER_TEMP"
-          EXPECTED_SHA256="66877fe3634faecb2c9a341f4b8b13eabad23b24c861dae86e456882541d6bee"
-          ACTUAL_SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
-          if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
-            echo "::error::Permanent TDLib archive digest mismatch. Expected $EXPECTED_SHA256, got $ACTUAL_SHA256."
-            exit 1
-          fi
-          sha256sum -c "$CHECKSUM"
-          tar -xzf "$ARCHIVE" -C "$DEST"
-      - name: Validate TDLib runtime payload
-        run: |
-          set -euo pipefail
-          test -s "$RUNNER_TEMP/tdlib-api24/java/org/drinkless/tdlib/Client.java"
-          test -s "$RUNNER_TEMP/tdlib-api24/java/org/drinkless/tdlib/TdApi.java"
-          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-            test -s "$RUNNER_TEMP/tdlib-api24/jniLibs/$abi/libtdjni.so"
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NSiO-TDLib-runtime
-          path: ${{ runner.temp }}/tdlib-api24/
-          if-no-files-found: error
-          retention-days: 1
-
   lint:
     name: 🧹 Lint Check
     runs-on: ubuntu-latest
-    needs: [tdlib_runtime]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: NSiO-TDLib-runtime
-          path: ${{ runner.temp }}/tdlib-api24
-      - name: Stage verified TDLib Java/JNI runtime
-        run: bash scripts/prepare-tdlib-android-api24.sh "${{ runner.temp }}/tdlib-api24"
+      - uses: ./.github/actions/prepare-tdlib-runtime
       - uses: actions/setup-java@v4
         with: { distribution: zulu, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
@@ -101,18 +37,12 @@ jobs:
   unit_tests:
     name: 🧪 Unit Tests
     runs-on: ubuntu-latest
-    needs: [tdlib_runtime]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: NSiO-TDLib-runtime
-          path: ${{ runner.temp }}/tdlib-api24
-      - name: Stage verified TDLib Java/JNI runtime
-        run: bash scripts/prepare-tdlib-android-api24.sh "${{ runner.temp }}/tdlib-api24"
+      - uses: ./.github/actions/prepare-tdlib-runtime
       - uses: actions/setup-java@v4
         with: { distribution: zulu, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
@@ -149,18 +79,12 @@ jobs:
   dependency_report:
     name: 📚 Dependency Report
     runs-on: ubuntu-latest
-    needs: [tdlib_runtime]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: NSiO-TDLib-runtime
-          path: ${{ runner.temp }}/tdlib-api24
-      - name: Stage verified TDLib Java/JNI runtime
-        run: bash scripts/prepare-tdlib-android-api24.sh "${{ runner.temp }}/tdlib-api24"
+      - uses: ./.github/actions/prepare-tdlib-runtime
       - uses: actions/setup-java@v4
         with: { distribution: zulu, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
@@ -177,7 +101,6 @@ jobs:
   build:
     name: 📦 Build & Upload APK
     runs-on: ubuntu-latest
-    needs: [tdlib_runtime]
     outputs:
       version_tag: ${{ steps.version.outputs.version_tag }}
     steps:
@@ -185,12 +108,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: NSiO-TDLib-runtime
-          path: ${{ runner.temp }}/tdlib-api24
-      - name: Stage verified TDLib Java/JNI runtime
-        run: bash scripts/prepare-tdlib-android-api24.sh "${{ runner.temp }}/tdlib-api24"
+      - uses: ./.github/actions/prepare-tdlib-runtime
       - uses: actions/setup-java@v4
         with: { distribution: zulu, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
