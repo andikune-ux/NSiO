@@ -1194,7 +1194,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             }
 
         }
-        if (media != null) {
+        if (selectedTikTodCategory != 3 && media != null) {
             // TikTok-style creator identity and caption: compact, anchored bottom-left.
             if (!isCleanMode || isPhotoMedia) {
             Column(
