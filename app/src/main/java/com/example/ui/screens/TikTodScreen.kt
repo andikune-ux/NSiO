@@ -1193,6 +1193,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                 }
             }
 
+        }
+        if (media != null) {
             // TikTok-style creator identity and caption: compact, anchored bottom-left.
             if (!isCleanMode || isPhotoMedia) {
             Column(
@@ -1361,6 +1363,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
 
             }
 
+        if (!isPhotoMedia) {
             if (isCleanMode) {
                 Surface(
                     modifier = Modifier.align(Alignment.TopEnd)
@@ -2936,7 +2939,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             onDismissRequest = { showComments = false },
             containerColor = Color(0xFF171717),
             contentColor = Color.White,
-            scrimColor = Color.Black.copy(alpha = .28f),
+            scrimColor = Color.Transparent,
             dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = .35f)) }
         ) {
             Column(
@@ -3004,8 +3007,17 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF343434),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(activeProfile?.avatarEmoji?.ifBlank { "👤" } ?: "👤", fontSize = 18.sp)
+                        }
+                    }
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
@@ -3032,7 +3044,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                                 activeProfile?.avatarEmoji.orEmpty()
                             )
                             draft = ""
-                        }
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                     ) { Text("Kirim", color = Color(0xFF80CBC4), fontWeight = FontWeight.SemiBold) }
                 }
             }
