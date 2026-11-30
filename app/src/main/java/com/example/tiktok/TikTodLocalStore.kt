@@ -22,17 +22,32 @@ internal class TikTodLocalStore(context: Context) {
         prefs.getString("last_video:$profileId", null)?.takeIf(String::isNotBlank)
 
     /** Video-to-avatar ownership is stored locally per NSiO profile. Each video has at most one owner. */
-    fun avatarAssignments(profileId: String): Map<String, String> = runCatching {
-        val json = JSONObject(prefs.getString("avatar_assignments:$profileId", "{}").orEmpty())
-        buildMap {
-            val keys = json.keys()
-            while (keys.hasNext()) {
-                val mediaId = keys.next()
-                val avatarId = json.optString(mediaId)
-                if (mediaId.isNotBlank() && avatarId.isNotBlank()) put(mediaId, avatarId)
+    fun avatarAssignments(profileId: String): Map<String, String> {
+        val key = "avatar_assignments:$profileId"
+        val raw = prefs.getString(key, null) ?: return emptyMap()
+        return try {
+            val json = JSONObject(raw)
+            buildMap {
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val mediaId = keys.next()
+                    val avatarId = json.optString(mediaId)
+                    if (mediaId.isNotBlank() && avatarId.isNotBlank()) put(mediaId, avatarId)
+                }
             }
+        } catch (_: Exception) {
+            // Keep the original bytes before any later assignment write can replace the
+            // malformed preference. This makes corruption diagnosable and recoverable.
+            val backupKey = "avatar_assignments_corrupt_backup:$profileId"
+            if (!prefs.contains(backupKey)) {
+                prefs.edit().putString(backupKey, raw).apply()
+            }
+            emptyMap()
         }
-    }.getOrDefault(emptyMap())
+    }
+
+    fun corruptAvatarAssignmentsBackup(profileId: String): String? =
+        prefs.getString("avatar_assignments_corrupt_backup:$profileId", null)
 
     fun assignVideos(profileId: String, mediaIds: Collection<String>, avatarId: String) {
         val json = JSONObject().apply {
