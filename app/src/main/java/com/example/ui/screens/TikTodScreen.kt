@@ -243,9 +243,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var backAt by remember { mutableLongStateOf(0L) }
     // TikTod keeps category navigation independent from the active video feed.
     var selectedTikTodCategory by remember { mutableIntStateOf(2) }
-    var selectedAvatarSource by remember(activeProfile?.id, selectedAvatarId) {
-        mutableStateOf(activeProfile?.id?.let { store.selectedAvatarSource(it, selectedAvatarId) })
-    }
+    // This state controls the source-picker screen only; the actual feed source
+    // comes from the persistent per-Avatar preference below.
+    var selectedAvatarSource by remember(activeProfile?.id, selectedAvatarId) { mutableStateOf<String?>(null) }
+    val effectiveAvatarSource = activeProfile?.id?.let {
+        store.selectedAvatarSource(it, selectedAvatarId)
+    } ?: "DRIVE"
     var selectedTelegramPlaylistId by remember(activeProfile?.id, selectedAvatarId) {
         mutableStateOf(activeProfile?.id?.let { store.selectedAvatarTelegramPlaylistId(it, selectedAvatarId) })
     }
@@ -254,9 +257,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
-    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, jedagJedugPlaylistIds) {
+    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, jedagJedugPlaylistIds, effectiveAvatarSource) {
         when (selectedTikTodCategory) {
-            0 -> when (selectedAvatarSource) {
+            0 -> when (effectiveAvatarSource) {
                 "TELEGRAM" -> selectedTelegramPlaylistId?.let {
                     TikTodFeedPolicy.forTelegramPlaylist(mediaList, it)
                 }.orEmpty()
