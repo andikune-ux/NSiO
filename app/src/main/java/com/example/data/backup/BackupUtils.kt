@@ -663,7 +663,7 @@ object BackupUtils {
                         )
                     }
                     root.optJSONObject("tikTodPreferences")?.let {
-                        tikTodStore.importProfilePreferences(currentProfileId, it, mediaIdMapping)
+                        tikTodStore.importProfilePreferences(currentProfileId, it, mediaIdMapping, playlistIdMap)
                     }
                     root.optJSONObject("profilePreferences")?.let { preferences ->
                         val catalogPrefs = context.getSharedPreferences("nsio_catalog_preferences", Context.MODE_PRIVATE)
