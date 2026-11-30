@@ -1059,18 +1059,20 @@ fun SettingsScreen(
                             ) { Text("NANTI", fontSize = 11.sp) }
                             Button(
                                 onClick = {
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching { AppUpdateManager.startDownload(context, release) }
-                                    }
-                                    result
-                                        .onSuccess { id ->
-                                            updateDownloadId = id
-                                            updateVersion = release.latestVersion
-                                            readyToInstallVersion = null
-                                            updateProgress = 0
-                                            updateMessage = "Menyiapkan unduhan..."
+                                    updateScope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { AppUpdateManager.startDownload(context, release) }
                                         }
-                                        .onFailure { updateMessage = "Gagal memulai unduhan: ${it.localizedMessage ?: "periksa izin penyimpanan"}" }
+                                        result
+                                            .onSuccess { id ->
+                                                updateDownloadId = id
+                                                updateVersion = release.latestVersion
+                                                readyToInstallVersion = null
+                                                updateProgress = 0
+                                                updateMessage = "Menyiapkan unduhan..."
+                                            }
+                                            .onFailure { updateMessage = "Gagal memulai unduhan: ${it.localizedMessage ?: "periksa izin penyimpanan"}" }
+                                    }
                                 },
                                 modifier = Modifier.weight(1f)
                             ) { Text("UPDATE", fontSize = 11.sp) }
