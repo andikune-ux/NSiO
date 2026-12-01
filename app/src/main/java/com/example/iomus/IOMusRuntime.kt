@@ -48,7 +48,7 @@ object IOMusRuntime {
             appContext=context.applicationContext
             prefs=appContext.getSharedPreferences("nsio_iomus",Context.MODE_PRIVATE)
             val volume=prefs.getFloat("volume",0.8f).coerceIn(0f,1f)
-            player=ExoPlayer.Builder(appContext).build().apply{
+            player=ExoPlayer.Builder(appContext).setWakeMode(C.WAKE_MODE_LOCAL).build().apply{
                 setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),false)
                 this.volume=volume
                 addListener(object:Player.Listener{
