@@ -343,6 +343,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
     val telegramProfileGridState = key(activeProfile?.id, selectedTelegramPlaylistId) { rememberLazyGridState() }
+    val telegramSourceGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     val driveAvatarGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
     val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, jedagJedugPlaylistIds, effectiveAvatarSource) {
@@ -837,7 +838,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     var verticalDragStarted = false
                     var horizontalDragStarted = false
                     do {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.size > 1) {
                             multiTouch = true
@@ -1532,7 +1533,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         ) {
                             Text(
                                 text = category,
-                                color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
                                 fontSize = if (selected) 15.sp else 13.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
@@ -1542,7 +1543,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     .width(if (selected) 22.dp else 0.dp)
                                     .height(2.dp)
                                     .clip(CircleShape)
-                                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                    .background(if (selected) Color.White else Color.Transparent)
                             )
                         }
                     }
@@ -1672,7 +1673,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
-                            state = telegramProfileGridState
+                            state = telegramSourceGridState
                         ) {
                             items(telegramPlaylists, key = { it.id }) { playlist ->
                                 Column(Modifier.fillMaxWidth().clickable {
