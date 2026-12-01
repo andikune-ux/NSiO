@@ -15,6 +15,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -134,8 +136,11 @@ fun IOMusMiniPanel(
                 IconButton(onClick = { IOMusRuntime.previous() }) { Icon(Icons.Default.SkipPrevious, "Sebelumnya") }
                 IconButton(onClick = {
                     if (!IOMusRuntime.togglePlayPause()) {
-                        Toast.makeText(context, "Playlist belum diatur", Toast.LENGTH_SHORT).show()
-                        onOpenSearch()
+                        val readyPlaylist=state.playlists.firstOrNull{it.tracks.isNotEmpty()}
+                        if(readyPlaylist!=null) IOMusRuntime.playPlaylist(readyPlaylist.id) else {
+                            Toast.makeText(context, "Playlist belum diatur", Toast.LENGTH_SHORT).show()
+                            onOpenSearch()
+                        }
                     }
                 }) {
                     Icon(
@@ -349,11 +354,14 @@ fun IOMusScreen(
             state.queue.forEachIndexed { index, track ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-                        .clickable { IOMusRuntime.playQueueIndex(index) }.padding(7.dp),
+                        .clickable { IOMusRuntime.playQueueIndex(index) }.padding(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (index == state.queueIndex) "▶" else "${index + 1}.", Modifier.width(28.dp), fontSize = 10.sp)
+                    Text(if (index == state.queueIndex) "▶" else "${index + 1}.", Modifier.width(24.dp), fontSize = 10.sp)
                     Text(track.title, Modifier.weight(1f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { IOMusRuntime.moveQueueItem(index,(index-1).coerceAtLeast(0)) }, enabled = index>0, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowUp,"Naikkan antrean",modifier=Modifier.size(17.dp)) }
+                    IconButton(onClick = { IOMusRuntime.moveQueueItem(index,(index+1).coerceAtMost(state.queue.lastIndex)) }, enabled = index<state.queue.lastIndex, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowDown,"Turunkan antrean",modifier=Modifier.size(17.dp)) }
+                    IconButton(onClick = { IOMusRuntime.removeQueueItem(index) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Close,"Hapus dari antrean",modifier=Modifier.size(15.dp)) }
                 }
             }
         }
