@@ -3030,7 +3030,21 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(activeProfile?.avatarEmoji?.ifBlank { "👤" } ?: "👤", fontSize = 18.sp)
+                            val commentAvatar = activeProfile?.avatarEmoji.orEmpty()
+                            if (commentAvatar.startsWith("content://") ||
+                                commentAvatar.startsWith("https://") ||
+                                commentAvatar.startsWith("http://") ||
+                                commentAvatar.startsWith("file://")
+                            ) {
+                                AsyncImage(
+                                    model = commentAvatar,
+                                    contentDescription = "Foto profil pengguna",
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Text(commentAvatar.ifBlank { "👤" }, fontSize = 18.sp)
+                            }
                         }
                     }
                     OutlinedTextField(
