@@ -1197,7 +1197,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val sourceFile = File(photoPath)
                     if (sourceFile.isFile && sourceFile.length() > 0L) {
                         val extension = sourceFile.extension.takeIf { it.isNotBlank() } ?: "jpg"
-                        val targetDir = File(getApplication<Application>().cacheDir, "telegram/profiles").apply { mkdirs() }
+                        val targetDir = File(getApplication<Application>().filesDir, "telegram/profiles").apply { mkdirs() }
                         val targetFile = File(targetDir, "$chatId.$extension")
                         sourceFile.copyTo(targetFile, overwrite = true)
                         TelegramClientManager.state.value.chats.firstOrNull { it.id == chatId }
@@ -1358,7 +1358,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     thumbnailPath?.let { path ->
                         val source = File(path)
-                        val directory = File(getApplication<Application>().cacheDir, "telegram/thumbnails").apply { mkdirs() }
+                        val directory = File(getApplication<Application>().filesDir, "telegram/thumbnails").apply { mkdirs() }
                         val target = File(directory, "$mediaId.jpg")
                         runCatching {
                             if (source.isFile && source.length() > 0L) {
