@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
+import android.view.KeyEvent
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
@@ -85,9 +86,14 @@ import com.example.ui.screens.TikTodScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ProfileLoginScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.iomus.IOMusScreen
+import com.example.iomus.IOMusMiniPanel
+import com.example.iomus.IOMusDualVolumePanel
+import com.example.iomus.IOMusRuntime
 import com.example.ui.theme.MyApplicationTheme
 import com.example.update.AppUpdateManager
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.isActive
@@ -100,6 +106,7 @@ class MainActivity : ComponentActivity() {
     private var previousDecorForeground: android.graphics.drawable.Drawable? = null
     private var privacyCoverApplied = false
     @Volatile private var coreStarted = false
+    private var showDualVolumePanel by mutableStateOf(false)
 
     @androidx.media3.common.util.UnstableApi
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -208,7 +215,7 @@ class MainActivity : ComponentActivity() {
                     })
                 }
             } else {
-                MainApplicationContent(viewModel, isPipMode)
+                MainApplicationContent(viewModel, isPipMode, showDualVolumePanel) { showDualVolumePanel = false }
             }
 
             LaunchedEffect(showShortcutUpdatePopup) {
@@ -474,6 +481,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            showDualVolumePanel = true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Apply before Activity.onPause so the task snapshot has a chance to capture
@@ -598,16 +612,27 @@ class MainActivity : ComponentActivity() {
 
 @androidx.media3.common.util.UnstableApi
 @Composable
-private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean) {
+private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean, showDualVolumePanel: Boolean, onDismissDualVolumePanel: () -> Unit) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val devMode by viewModel.devMode.collectAsState()
     val currentlyPlaying by viewModel.currentlyPlaying.collectAsState()
+    val videoPlayerState by viewModel.player.playerState.collectAsState()
+    val iOMusState by IOMusRuntime.state.collectAsState()
     val activeProfile by viewModel.activeProfile.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
     var currentNav by rememberSaveable { mutableStateOf(NavDestination.HOME) }
     var showMultiview by rememberSaveable { mutableStateOf(false) }
     var showTikTod by rememberSaveable { mutableStateOf(false) }
+    var showIOMus by rememberSaveable { mutableStateOf(false) }
+    var iOMusAutoOpenSearch by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { IOMusRuntime.initialize(context) }
+    LaunchedEffect(showDualVolumePanel) {
+        if (showDualVolumePanel) {
+            delay(5000L)
+            onDismissDualVolumePanel()
+        }
+    }
 
     LaunchedEffect(settings.displayMode) {
         (context as? Activity)?.requestedOrientation = when (settings.displayMode) {
@@ -632,12 +657,14 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
                 Box(Modifier.fillMaxSize()) {
                 val isDark = androidx.compose.material3.MaterialTheme.colorScheme.background.red < 0.2f
                 AmbientFluidBackground(isDark = isDark)
-                if (showTikTod) {
-                    TikTodScreen(viewModel = viewModel, onClose = { showTikTod = false })
+                if (showIOMus) {
+                    IOMusScreen(onClose = { showIOMus = false; iOMusAutoOpenSearch = false }, initialOpenSearch = iOMusAutoOpenSearch)
+                } else if (showTikTod) {
+                    TikTodScreen(viewModel = viewModel, onClose = { showTikTod = false }, onOpenIOMusSearch = { showIOMus = true; iOMusAutoOpenSearch = true }, onShowDualVolumePanel = { /* already visible at app root */ })
                 } else if (showMultiview) {
                     MultiviewScreen(viewModel = viewModel, onClose = { showMultiview = false })
                 } else if (currentlyPlaying != null) {
-                    PlayerScreen(media = currentlyPlaying!!, viewModel = viewModel, onClose = { viewModel.closePlayer() }, isInPipMode = isPipMode)
+                    PlayerScreen(media = currentlyPlaying!!, viewModel = viewModel, onClose = { viewModel.closePlayer() }, isInPipMode = isPipMode, onOpenIOMusSearch = { showIOMus = true; iOMusAutoOpenSearch = true }, onShowDualVolumePanel = { /* app-level volume panel is already wired */ })
                 } else {
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
@@ -648,7 +675,7 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
                             val isLandscape = maxWidth >= maxHeight && maxWidth >= 520.dp
                             if (isLandscape) {
                                 Box(Modifier.fillMaxSize()) {
-                                    AppNavContent(currentNav, viewModel, devMode, { currentNav = it }, { showMultiview = true }, { showTikTod = true })
+                                    AppNavContent(currentNav, viewModel, devMode, { currentNav = it }, { showMultiview = true }, { showTikTod = true }, { showIOMus = true; iOMusAutoOpenSearch = false })
                                     VerticalNavToolbar(currentNav, { currentNav = it }, activeProfile?.avatarEmoji ?: "🎬", Modifier.align(Alignment.CenterStart))
                                 }
                             } else {
@@ -661,6 +688,17 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean)
                                 }
                             }
                         }
+                    }
+                }
+                if (showDualVolumePanel) {
+                    Box(Modifier.fillMaxSize().padding(top = 58.dp, end = 14.dp), contentAlignment = Alignment.TopEnd) {
+                        IOMusDualVolumePanel(
+                            videoVolume = videoPlayerState.volume,
+                            musicVolume = iOMusState.volume,
+                            onVideoVolumeChange = { viewModel.player.setVolume(it) },
+                            onMusicVolumeChange = { IOMusRuntime.setVolume(it) },
+                            onDismiss = onDismissDualVolumePanel
+                        )
                     }
                 }
                 }
@@ -860,7 +898,8 @@ private fun AppNavContent(
     devMode: Boolean,
     onNavigate: (NavDestination) -> Unit,
     onNavigateToMultiview: () -> Unit,
-    onNavigateToTikTod: () -> Unit
+    onNavigateToTikTod: () -> Unit,
+    onNavigateToIOMus: () -> Unit
 ) {
     AnimatedContent(
         targetState = destination,
@@ -873,7 +912,8 @@ private fun AppNavContent(
                 viewModel = viewModel,
                 onNavigateToExtension = { onNavigate(NavDestination.PLAYLIST) },
                 onNavigateToMultiview = onNavigateToMultiview,
-                onNavigateToTikTod = onNavigateToTikTod
+                onNavigateToTikTod = onNavigateToTikTod,
+                onNavigateToIOMus = onNavigateToIOMus
             )
             NavDestination.PLAYLIST -> PlaylistSelectionScreen(viewModel = viewModel, onNavigateToHome = { onNavigate(NavDestination.HOME) }, onNavigateToSourceManagement = { onNavigate(NavDestination.EXTENSION) })
             NavDestination.EXTENSION -> SourceManagementScreen(
