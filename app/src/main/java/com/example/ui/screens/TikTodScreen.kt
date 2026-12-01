@@ -1366,7 +1366,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 }
                     }
                 }
-                IOMusVinylButton(diameter = 38.dp) { showIOMusPanelForMediaId = media.id }
+                if (!isPhotoMedia) IOMusVinylButton(diameter = 38.dp) { showIOMusPanelForMediaId = media.id }
             }
             if (!isPhotoMedia && showIOMusPanelForMediaId == media.id) {
                 IOMusMiniPanel(
