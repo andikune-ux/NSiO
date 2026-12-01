@@ -68,6 +68,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -1310,7 +1311,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             Column(
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = 9.dp, bottom = 90.dp)
-                    .width(52.dp),
+                    .width(52.dp)
+                    .zIndex(2f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -2956,7 +2958,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = .35f)) }
         ) {
             Column(
-                Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 560.dp)
+                Modifier.fillMaxWidth().fillMaxHeight(0.78f).heightIn(min = 300.dp, max = 560.dp)
                     .imePadding()
                     .padding(horizontal = 18.dp)
             ) {
