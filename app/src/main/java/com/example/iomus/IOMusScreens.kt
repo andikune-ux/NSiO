@@ -1,6 +1,7 @@
 package com.example.iomus
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -244,6 +245,7 @@ fun IOMusScreen(
     initialOpenSearch: Boolean = false
 ) {
     val context = LocalContext.current
+    BackHandler(onBack = onClose)
     LaunchedEffect(Unit) { IOMusRuntime.initialize(context) }
     val state by IOMusRuntime.state.collectAsState()
     val focusRequester = remember { FocusRequester() }
