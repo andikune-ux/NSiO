@@ -1555,39 +1555,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
 
 
     if (selectedTikTodCategory == 3) {
+        // Do not attach a full-screen pointerInput here: it competes with LazyVerticalGrid
+        // gesture recognition. Each grid must receive vertical drags directly.
         Box(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-                .pointerInput(selectedTikTodCategory) {
-                    awaitEachGesture {
-                        // Child grids handle vertical scrolling; this parent only observes horizontal tab swipes.
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
-                        val pointerId = down.id
-                        var horizontal = 0f
-                        var recognized = false
-                        var multiTouch = false
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Final)
-                            if (event.changes.count { it.pressed } > 1) multiTouch = true
-                            val change = event.changes.firstOrNull { it.id == pointerId }
-                            if (!multiTouch && change != null && change.pressed) {
-                                val delta = change.position - down.position
-                                if (!recognized &&
-                                    kotlin.math.abs(delta.x) > viewConfiguration.touchSlop &&
-                                    kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y) * 1.2f
-                                ) recognized = true
-                                if (recognized) {
-                                    horizontal = delta.x
-                                    change.consume()
-                                }
-                            }
-                        } while (event.changes.any { it.pressed })
-                        val threshold = maxOf(48.dp.toPx(), size.width * 0.08f)
-                        if (!multiTouch && recognized && kotlin.math.abs(horizontal) >= threshold) {
-                            switchTikTodCategory((selectedTikTodCategory + if (horizontal < 0f) 1 else -1)
-                                .coerceIn(0, tikTodCategories.lastIndex))
-                        }
-                    }
-                }
         ) {
             Row(
                 modifier = Modifier.align(Alignment.TopCenter)
