@@ -216,8 +216,10 @@ fun IOMusMiniPanel(
 fun IOMusDualVolumePanel(
     videoVolume: Float,
     musicVolume: Float,
+    systemVolume: Float,
     onVideoVolumeChange: (Float) -> Unit,
     onMusicVolumeChange: (Float) -> Unit,
+    onSystemVolumeChange: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
     Surface(
@@ -238,6 +240,8 @@ fun IOMusDualVolumePanel(
             Slider(videoVolume.coerceIn(0f, 1f), onValueChange = onVideoVolumeChange)
             Text("iOMus Volume  •  ${(musicVolume * 100).toInt()}%", fontSize = 11.sp)
             Slider(musicVolume.coerceIn(0f, 1f), onValueChange = onMusicVolumeChange)
+            Text("Volume Sistem Android  •  ${(systemVolume * 100).toInt()}%", fontSize = 11.sp)
+            Slider(systemVolume.coerceIn(0f, 1f), onValueChange = onSystemVolumeChange)
         }
     }
 }
