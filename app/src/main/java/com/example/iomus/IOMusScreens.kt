@@ -1,6 +1,7 @@
 package com.example.iomus
 
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -300,21 +301,21 @@ private fun VolumeVerticalControl(
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { icon() }
-        Canvas(
+        val updateVolume: (Float, Float) -> Unit = { y, height ->
+        onValueChange((1f - (y / height.coerceAtLeast(1f))).coerceIn(0f, 1f))
+    }
+    Canvas(
             modifier = Modifier
                 .width(34.dp)
                 .height(116.dp)
                 .pointerInput(onValueChange) {
-                    fun update(y: Float) {
-                        onValueChange((1f - (y / size.height.toFloat())).coerceIn(0f, 1f))
-                    }
-                    detectTapGestures { update(it.y) }
+                    detectTapGestures { updateVolume(it.y, size.height.toFloat()) }
                 }
                 .pointerInput(onValueChange) {
                     detectDragGestures(
-                        onDragStart = { update(it.y) },
+                        onDragStart = { updateVolume(it.y, size.height.toFloat()) },
                         onDrag = { change, _ ->
-                            update(change.position.y)
+                            updateVolume(change.position.y, size.height.toFloat())
                             change.consume()
                         }
                     )
