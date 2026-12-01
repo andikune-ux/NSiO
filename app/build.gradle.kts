@@ -144,7 +144,12 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
   // GPL-3.0-or-later extractor used for public YouTube Music search and stream resolution.
-  implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+  implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1") {
+    // Firebase Firestore's protolite-well-known-types is built against this runtime.
+    // Keep one protobuf runtime version to avoid duplicate DescriptorProtos classes in D8.
+    exclude(group = "com.google.protobuf", module = "protobuf-javalite")
+  }
+  implementation("com.google.protobuf:protobuf-javalite:3.25.5")
 
   // CloudStream SDK compatibility runtime (GPL-3.0; see LICENSES/CLOUDSTREAM3.md).
   // NiceHttp is vendored in app/src/main/java/com/lagradost/nicehttp and uses this OkHttp client.
