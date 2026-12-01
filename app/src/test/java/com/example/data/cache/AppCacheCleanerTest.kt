@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.local.AppDatabase
 import com.example.data.model.MediaItem
+import com.example.data.model.SourcePlaylist
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
@@ -134,6 +135,53 @@ class AppCacheCleanerTest {
             .first { it.id == "cache-cleaner-unresolved-telegram-row" }
         assertEquals(Uri.fromFile(legacyVideo).toString(), preserved.url)
         assertTrue(legacyVideo.exists())
+    }
+
+
+    @Test
+    fun clearPreservesReferencedTelegramPlaylistAvatarAndMediaThumbnail() = runBlocking {
+        val profileAvatar = File(context.filesDir, "telegram/profiles/channel-keep.jpg").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3, 4))
+        }
+        val mediaThumbnail = File(context.filesDir, "telegram/thumbnails/video-keep.jpg").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(5, 6, 7, 8))
+        }
+        val database = AppDatabase.getInstance(context)
+        database.sourcePlaylistDao().insert(
+            SourcePlaylist(
+                id = "cache-cleaner-telegram-playlist",
+                profileId = "cache-cleaner-profile",
+                name = "Channel",
+                url = "telegram://chat/-100123",
+                sourceType = "TELEGRAM_CHANNEL",
+                thumbnailUrl = Uri.fromFile(profileAvatar).toString()
+            )
+        )
+        database.mediaDao().insertMedia(
+            MediaItem(
+                id = "cache-cleaner-telegram-thumbnail-row",
+                profileId = "cache-cleaner-profile",
+                title = "Telegram video",
+                url = "telegram://media/-100123/456/789.mp4",
+                thumbnailUrl = Uri.fromFile(mediaThumbnail).toString(),
+                sourceType = "TELEGRAM",
+                playlistId = "cache-cleaner-telegram-playlist"
+            )
+        )
+
+        assertTrue(AppCacheCleaner.clear(context))
+        assertTrue(profileAvatar.exists())
+        assertTrue(mediaThumbnail.exists())
+        assertEquals(
+            Uri.fromFile(profileAvatar).toString(),
+            database.sourcePlaylistDao().getForProfile("cache-cleaner-profile").first().thumbnailUrl
+        )
+        assertEquals(
+            Uri.fromFile(mediaThumbnail).toString(),
+            database.mediaDao().getPlaylistItems("cache-cleaner-telegram-playlist").first().thumbnailUrl
+        )
     }
 
     @Test
