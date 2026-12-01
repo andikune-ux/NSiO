@@ -8,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -33,6 +34,7 @@ data class IOMusState(
 )
 
 /** Separate audio engine; audio focus is not requested so Android mixes it with NSiO video. */
+@OptIn(UnstableApi::class)
 object IOMusRuntime {
     private const val TAG="NSiO.iOMus"
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
