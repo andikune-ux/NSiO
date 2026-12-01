@@ -140,6 +140,8 @@ import com.example.player.VideoSkipStamp
 import com.example.player.adjacentMedia
 import com.example.player.normalizePlaybackUrl
 import com.example.ui.MainViewModel
+import com.example.iomus.IOMusMiniPanel
+import com.example.iomus.IOMusVinylButton
 import com.example.ui.components.liquidGlassTvFocusable
 import com.example.ui.theme.CyanPrimary
 import kotlinx.coroutines.Dispatchers
@@ -165,7 +167,9 @@ fun PlayerScreen(
     media: MediaItem,
     viewModel: MainViewModel,
     onClose: () -> Unit,
-    isInPipMode: Boolean = false
+    isInPipMode: Boolean = false,
+    onOpenIOMusSearch: () -> Unit = {},
+    onShowDualVolumePanel: () -> Unit = {}
 ) {
     val playerState by viewModel.player.playerState.collectAsState()
     var telegramBufferingTimedOut by remember(media.id) { mutableStateOf(false) }
@@ -211,6 +215,7 @@ fun PlayerScreen(
         controlsInteraction++
     }
     var showQueue by remember { mutableStateOf(false) }
+    var showIOMusPanel by remember { mutableStateOf(false) }
     var showTrackMenu by remember { mutableStateOf(false) }
     var selectedPlayerSetting by remember { mutableStateOf<String?>(null) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
@@ -803,6 +808,7 @@ fun PlayerScreen(
                                     viewModel.player.setVolume(currentVolume)
                                     activeGesture = "volume"
                                     showControls = true
+                                    onShowDualVolumePanel()
                                 }
                             )
                         }
@@ -1172,6 +1178,20 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (!isInPipMode) {
+                    IOMusVinylButton(
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 74.dp),
+                        diameter = 36.dp
+                    ) { showIOMusPanel = !showIOMusPanel }
+                    if (showIOMusPanel) {
+                        IOMusMiniPanel(
+                            modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 118.dp),
+                            onClose = { showIOMusPanel = false },
+                            onOpenSearch = { showIOMusPanel = false; onOpenIOMusSearch() }
+                        )
                     }
                 }
 
