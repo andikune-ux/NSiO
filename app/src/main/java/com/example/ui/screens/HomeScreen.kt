@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.VideoLibrary
+import com.example.iomus.IOMusVinylIcon
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
@@ -147,6 +148,7 @@ fun HomeScreen(
     onNavigateToExtension: () -> Unit,
     onNavigateToMultiview: () -> Unit,
     onNavigateToTikTod: () -> Unit = {},
+    onNavigateToIOMus: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val mediaList by viewModel.mediaList.collectAsState()
@@ -1798,7 +1800,7 @@ fun HomeScreen(
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .widthIn(min = 220.dp, max = 250.dp)
+                                    .widthIn(min = 286.dp, max = 330.dp)
                                     .liquidGlass(
                                         shape = RoundedCornerShape(20.dp),
                                         alpha = if (isDark) 0.96f else 0.98f,
@@ -1807,7 +1809,7 @@ fun HomeScreen(
                                     )
                                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
                                     .padding(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 // Daftar Playlist is separate from the source-management tabs inside the screen.
                                 Box(
@@ -1825,10 +1827,7 @@ fun HomeScreen(
                                         .testTag("quick_action_extension"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Icon(Icons.Default.PlaylistPlay, contentDescription = "Daftar Playlist", tint = accentColor, modifier = Modifier.size(25.dp))
-                                        Text("Daftar Playlist", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                    }
+                                    Icon(Icons.Default.PlaylistPlay, contentDescription = "Daftar Playlist", tint = accentColor, modifier = Modifier.size(25.dp))
                                 }
                                 Box(
                                     modifier = Modifier
@@ -1850,10 +1849,7 @@ fun HomeScreen(
                                         .testTag("quick_action_ddtv"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Icon(Icons.Default.Tv, contentDescription = null, tint = accentColor, modifier = Modifier.size(25.dp))
-                                        Text("DDTV", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                    }
+                                    Icon(Icons.Default.Tv, contentDescription = "DDTV", tint = accentColor, modifier = Modifier.size(25.dp))
                                 }
                                 Box(
                                     modifier = Modifier
@@ -1869,10 +1865,7 @@ fun HomeScreen(
                                         .testTag("quick_action_multiview"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Icon(Icons.Default.GridView, contentDescription = null, tint = accentColor, modifier = Modifier.size(25.dp))
-                                        Text("Multiview", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                    }
+                                    Icon(Icons.Default.GridView, contentDescription = "Multiview", tint = accentColor, modifier = Modifier.size(25.dp))
                                 }
                                 Box(
                                     modifier = Modifier.weight(1f)
@@ -1884,10 +1877,19 @@ fun HomeScreen(
                                         .testTag("quick_action_tiktod"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = accentColor, modifier = Modifier.size(25.dp))
-                                        Text("TikTod", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                    }
+                                    Icon(Icons.Default.VideoLibrary, contentDescription = "TikTod", tint = accentColor, modifier = Modifier.size(25.dp))
+                                }
+                                Box(
+                                    modifier = Modifier.weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f))
+                                        .clickable { showQuickActions = false; onNavigateToIOMus() }
+                                        .liquidGlassTvFocusable(shape = RoundedCornerShape(14.dp))
+                                        .padding(vertical = 12.dp)
+                                        .testTag("quick_action_iomus"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    IOMusVinylIcon(Modifier.size(25.dp))
                                 }
                             }
                         }
