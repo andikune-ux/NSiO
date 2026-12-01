@@ -3247,7 +3247,7 @@ private fun AvatarGlowFrame(
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6.dp.toPx())
                 )
-                androidx.compose.ui.graphics.drawscope.rotate(rotation.value, center) {
+                rotate(rotation.value, center) {
                     drawRoundRect(
                         brush = trailBrush,
                         topLeft = topLeft,
