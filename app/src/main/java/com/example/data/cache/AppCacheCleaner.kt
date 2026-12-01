@@ -81,7 +81,7 @@ object AppCacheCleaner {
                 listOfNotNull(pathInside(item.url, directory), pathInside(item.thumbnailUrl, directory))
             } + savedPlaylists.mapNotNull { pathInside(it.thumbnailUrl, directory) })
                 .mapNotNull { runCatching { it.canonicalPath }.getOrNull() }.toSet()
-            deleteUnreferencedFiles(directory, protected)
+            deleteUnreferencedFiles(directory, protected, preservedFilesAreIncomplete = false)
         }
 
         // The old TDLib files path and this obsolete app cache are disposable.
@@ -148,7 +148,11 @@ object AppCacheCleaner {
         return directories.any { pathInside(rawUri, it) != null }
     }
 
-    private fun deleteUnreferencedFiles(directory: File, protectedPaths: Set<String>): Boolean {
+    private fun deleteUnreferencedFiles(
+        directory: File,
+        protectedPaths: Set<String>,
+        preservedFilesAreIncomplete: Boolean = true
+    ): Boolean {
         if (!directory.exists()) return true
         var success = true
         directory.walkBottomUp().forEach { file ->
@@ -161,9 +165,11 @@ object AppCacheCleaner {
         }
         if (directory.exists() && directory.list()?.isEmpty() == true && !directory.delete()) success = false
         val root = runCatching { directory.canonicalPath + File.separator }.getOrNull()
-        if (root != null && protectedPaths.any { it.startsWith(root) && File(it).exists() }) {
-            // Keep the unresolved source file rather than breaking its database row,
-            // but report that cache cleanup was partial.
+        if (preservedFilesAreIncomplete && root != null &&
+            protectedPaths.any { it.startsWith(root) && File(it).exists() }
+        ) {
+            // For legacy media, report partial cleanup when a source file must remain.
+            // Referenced avatars and thumbnails are intentionally retained, not a failure.
             success = false
         }
         return success
