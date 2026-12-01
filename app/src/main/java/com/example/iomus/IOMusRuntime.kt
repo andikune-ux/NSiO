@@ -34,7 +34,7 @@ data class IOMusState(
 )
 
 /** Separate audio engine; audio focus is not requested so Android mixes it with NSiO video. */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 object IOMusRuntime {
     private const val TAG="NSiO.iOMus"
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
