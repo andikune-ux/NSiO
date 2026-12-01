@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text as Material3Text
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -184,15 +185,17 @@ fun AppText(
     maxLines: Int = Int.MAX_VALUE,
     minLines: Int = 1,
     onTextLayout: (TextLayoutResult) -> Unit = {},
-    style: TextStyle = LocalTextStyle.current
+    style: TextStyle? = null
 ) {
     val readableFontSize = if (fontSize != TextUnit.Unspecified && fontSize.value < 10f) 10.sp else fontSize
-    // Resolve unspecified text to the active theme's primary text role while
-    // preserving explicit component/style colors for semantic labels.
+    // Only an explicitly supplied style may override the inherited content color.
+    // LocalTextStyle.current can carry a stale/default black color from a parent
+    // text provider, which must not override the active dark theme.
+    val effectiveStyle = style ?: LocalTextStyle.current
     val resolvedColor = when {
         color != Color.Unspecified -> color
-        style.color != Color.Unspecified -> style.color
-        else -> MaterialTheme.colorScheme.onSurface
+        style?.color != null && style.color != Color.Unspecified -> style.color
+        else -> LocalContentColor.current
     }
     val renderedText: @Composable () -> Unit = {
         Material3Text(
@@ -212,7 +215,7 @@ fun AppText(
             maxLines = maxLines,
             minLines = minLines,
             onTextLayout = onTextLayout,
-            style = style
+            style = effectiveStyle
         )
     }
 
