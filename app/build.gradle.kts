@@ -144,7 +144,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
   // GPL-3.0-or-later extractor used for public YouTube Music search and stream resolution.
-  implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.5")
+  implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
 
   // CloudStream SDK compatibility runtime (GPL-3.0; see LICENSES/CLOUDSTREAM3.md).
   // NiceHttp is vendored in app/src/main/java/com/lagradost/nicehttp and uses this OkHttp client.
