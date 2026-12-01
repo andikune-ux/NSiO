@@ -39,6 +39,7 @@ object IOMusRuntime {
     private lateinit var appContext:Context
     private lateinit var prefs:android.content.SharedPreferences
     private var player:ExoPlayer?=null
+    private var retryTrackId:String?=null
 
     fun initialize(context:Context){
         if(initialized)return
@@ -54,12 +55,22 @@ object IOMusRuntime {
                     override fun onIsPlayingChanged(isPlaying:Boolean){mutableState.value=mutableState.value.copy(isPlaying=isPlaying)}
                     override fun onPlaybackStateChanged(playbackState:Int){
                         mutableState.value=mutableState.value.copy(durationMs=duration.takeIf{it>0L}?:mutableState.value.durationMs)
+                        if(playbackState==Player.STATE_READY)retryTrackId=null
                         if(playbackState==Player.STATE_ENDED)scope.launch{advanceAfterEnd()}
                     }
                     override fun onPlayerError(error:androidx.media3.common.PlaybackException){
                         Log.w(TAG,"Playback iOMus gagal",error)
-                        mutableState.value=mutableState.value.copy(isPlaying=false,isResolving=false,error="Musik gagal diputar. Coba putar ulang.")
-                        IOMusPlaybackService.stop(appContext)
+                        val track=mutableState.value.currentTrack
+                        val index=mutableState.value.queueIndex
+                        if(track!=null&&retryTrackId!=track.id){
+                            retryTrackId=track.id
+                            NewPipeMusicExtractor.invalidate(track.url)
+                            mutableState.value=mutableState.value.copy(isPlaying=false,isResolving=true,error=null)
+                            scope.launch{delay(450L);resolveAndPlay(track,index)}
+                        }else{
+                            mutableState.value=mutableState.value.copy(isPlaying=false,isResolving=false,error="Musik gagal diputar setelah alamat stream diperbarui.")
+                            IOMusPlaybackService.stop(appContext)
+                        }
                     }
                 })
             }
@@ -74,8 +85,9 @@ object IOMusRuntime {
     fun updateQuery(q:String){mutableState.value=mutableState.value.copy(query=q)}
     fun search(query:String=mutableState.value.query,type:String=mutableState.value.searchType){
         val q=query.trim();if(q.isBlank())return
-        mutableState.value=mutableState.value.copy(query=q,searchType=type,isSearching=true,error=null)
-        scope.launch{runCatching{withContext(Dispatchers.IO){NewPipeMusicExtractor.search(q,type)}}.onSuccess{mutableState.value=mutableState.value.copy(results=it,isSearching=false)}.onFailure{e->Log.w(TAG,"Search gagal",e);mutableState.value=mutableState.value.copy(isSearching=false,error=e.message?.take(160)?:"Pencarian musik gagal.")}}
+        val cached=readSearchCache(q,type)
+        mutableState.value=mutableState.value.copy(query=q,searchType=type,results=cached?:mutableState.value.results,isSearching=true,error=null)
+        scope.launch{runCatching{withContext(Dispatchers.IO){NewPipeMusicExtractor.search(q,type)}}.onSuccess{persistSearchCache(q,type,it);mutableState.value=mutableState.value.copy(results=it,isSearching=false)}.onFailure{e->Log.w(TAG,"Search gagal",e);mutableState.value=mutableState.value.copy(isSearching=false,error=e.message?.take(160)?:"Pencarian musik gagal.")}}
     }
     fun selectSearchType(type:String){if(type==mutableState.value.searchType)return;mutableState.value=mutableState.value.copy(searchType=type);if(mutableState.value.query.isNotBlank())search(type=type)}
     fun openSearchResult(result:IOMusSearchResult){
@@ -108,6 +120,27 @@ object IOMusRuntime {
     fun toggleShuffle(){mutableState.value=mutableState.value.copy(shuffleEnabled=!mutableState.value.shuffleEnabled)}
     fun toggleRepeat(){val n=when(mutableState.value.repeatMode){Player.REPEAT_MODE_OFF->Player.REPEAT_MODE_ALL;Player.REPEAT_MODE_ALL->Player.REPEAT_MODE_ONE;else->Player.REPEAT_MODE_OFF};mutableState.value=mutableState.value.copy(repeatMode=n)}
     fun seekTo(ms:Long){player?.seekTo(ms.coerceAtLeast(0L))}
+    fun moveQueueItem(from:Int,to:Int){
+        val s=mutableState.value;if(from !in s.queue.indices||to !in s.queue.indices||from==to)return
+        val list=s.queue.toMutableList();val moved=list.removeAt(from);list.add(to,moved)
+        val currentId=s.currentTrack?.id;val newIndex=list.indexOfFirst{it.id==currentId}
+        mutableState.value=s.copy(queue=list,queueIndex=newIndex);persistQueue(list)
+    }
+    fun removeQueueItem(index:Int){
+        val s=mutableState.value;if(index !in s.queue.indices)return
+        val removedCurrent=index==s.queueIndex
+        val list=s.queue.toMutableList().apply{removeAt(index)}
+        if(list.isEmpty()){
+            stop();mutableState.value=mutableState.value.copy(queue=emptyList(),queueIndex=-1,currentTrack=null,durationMs=0L)
+        }else if(removedCurrent){
+            mutableState.value=mutableState.value.copy(queue=list,queueIndex=-1,currentTrack=null)
+            playQueueIndex(index.coerceAtMost(list.lastIndex))
+        }else{
+            val nextIndex=if(index<s.queueIndex)s.queueIndex-1 else s.queueIndex
+            mutableState.value=s.copy(queue=list,queueIndex=nextIndex)
+        }
+        persistQueue(list)
+    }
     fun setVolume(v:Float){val n=v.coerceIn(0f,1f);player?.volume=n;prefs.edit().putFloat("volume",n).apply();mutableState.value=mutableState.value.copy(volume=n)}
     fun createPlaylist(name:String):IOMusPlaylist?{val n=name.trim().take(60);if(n.isBlank())return null;val s=mutableState.value;if(s.playlists.any{it.name.equals(n,true)})return null;val p=IOMusPlaylist(UUID.randomUUID().toString(),n,emptyList());val list=s.playlists+p;mutableState.value=s.copy(playlists=list);persistPlaylists(list);return p}
     fun addTrackToPlaylist(track:IOMusTrack,id:String){val s=mutableState.value;val list=s.playlists.map{p->if(p.id==id&&p.tracks.none{it.id==track.id})p.copy(tracks=p.tracks+track)else p};mutableState.value=s.copy(playlists=list);persistPlaylists(list)}
@@ -120,6 +153,18 @@ object IOMusRuntime {
             val updated=track.copy(title=r.title.ifBlank{track.title},artist=r.artist.ifBlank{track.artist},thumbnailUrl=r.thumbnailUrl.ifBlank{track.thumbnailUrl},durationMs=r.durationMs.takeIf{it>0L}?:track.durationMs)
             mutableState.value=mutableState.value.copy(currentTrack=updated,isResolving=false,error=null,durationMs=updated.durationMs,currentPositionMs=0L);IOMusPlaybackService.start(appContext,updated)
         }.onFailure{e->Log.w(TAG,"Resolve stream gagal",e);mutableState.value=mutableState.value.copy(isResolving=false,isPlaying=false,error=e.message?.take(160)?:"Stream musik tidak dapat dimuat.");IOMusPlaybackService.stop(appContext)}
+    }
+    private fun readSearchCache(query:String,type:String):List<IOMusSearchResult>?=runCatching{
+        val key="search_${type}_${query.lowercase().hashCode()}"
+        val savedAt=prefs.getLong("${key}_at",0L)
+        if(System.currentTimeMillis()-savedAt>15*60_000L)return@runCatching null
+        val array=JSONArray(prefs.getString(key,null)?:return@runCatching null)
+        (0 until array.length()).mapNotNull{i->array.optJSONObject(i)?.let{o->IOMusSearchResult(o.optString("id"),o.optString("url"),o.optString("title"),o.optString("subtitle"),o.optString("thumbnail"),o.optString("kind"),o.optLong("duration"))}}
+    }.getOrNull()
+    private fun persistSearchCache(query:String,type:String,items:List<IOMusSearchResult>){
+        val key="search_${type}_${query.lowercase().hashCode()}"
+        val data=JSONArray().apply{items.forEach{put(JSONObject().put("id",it.id).put("url",it.url).put("title",it.title).put("subtitle",it.subtitle).put("thumbnail",it.thumbnailUrl).put("kind",it.kind).put("duration",it.durationMs))}}
+        prefs.edit().putString(key,data.toString()).putLong("${key}_at",System.currentTimeMillis()).apply()
     }
     private fun persistQueue(q:List<IOMusTrack>){prefs.edit().putString("queue",encodeTracks(q)).apply()}
     private fun persistPlaylists(p:List<IOMusPlaylist>){prefs.edit().putString("playlists",encodePlaylists(p)).apply()}
@@ -136,6 +181,8 @@ private object NewPipeMusicExtractor{
     private const val UA="Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36 NSiO"
     private val client=okhttp3.OkHttpClient.Builder().connectTimeout(20,java.util.concurrent.TimeUnit.SECONDS).readTimeout(35,java.util.concurrent.TimeUnit.SECONDS).retryOnConnectionFailure(true).build()
     @Volatile private var ready=false
+    private val streamCache=linkedMapOf<String,Pair<Long,IOMusResolvedStream>>()
+    @Synchronized fun invalidate(url:String){streamCache.remove(url)}
     @Synchronized private fun init(){
         if(ready)return
         val downloader=object:org.schabi.newpipe.extractor.downloader.Downloader(){
@@ -162,8 +209,12 @@ private object NewPipeMusicExtractor{
         return info.relatedItems.mapNotNull{item->if(item.url.isBlank())null else IOMusTrack(item.url,item.url,item.name,item.uploaderName,item.thumbnails.firstOrNull()?.url.orEmpty(),item.duration.coerceAtLeast(0L)*1000L)}
     }
     fun resolve(url:String):IOMusResolvedStream{
-        init();val info=org.schabi.newpipe.extractor.stream.StreamInfo.getInfo(url)
+        init()
+        synchronized(this){streamCache[url]?.takeIf{System.currentTimeMillis()-it.first<150_000L}?.let{return it.second}}
+        val info=org.schabi.newpipe.extractor.stream.StreamInfo.getInfo(url)
         val stream=info.audioStreams.filter{it.isUrl&&it.content.startsWith("http",true)}.maxByOrNull{it.averageBitrate}?:throw IllegalStateException("YouTube tidak menyediakan audio stream yang dapat diputar.")
-        return IOMusResolvedStream(stream.content,info.name,info.uploaderName,info.thumbnails.firstOrNull()?.url.orEmpty(),info.duration.coerceAtLeast(0L)*1000L)
+        val resolved=IOMusResolvedStream(stream.content,info.name,info.uploaderName,info.thumbnails.firstOrNull()?.url.orEmpty(),info.duration.coerceAtLeast(0L)*1000L)
+        synchronized(this){streamCache[url]=System.currentTimeMillis() to resolved;if(streamCache.size>24)streamCache.remove(streamCache.keys.first())}
+        return resolved
     }
 }
