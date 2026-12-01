@@ -88,6 +88,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.PlayerView
 import com.example.data.model.MediaSourceClassifier
 import com.example.ui.MainViewModel
+import com.example.iomus.IOMusMiniPanel
+import com.example.iomus.IOMusVinylButton
+import com.example.iomus.IOMusRuntime
 import com.example.ui.components.rememberAppIsResumed
 import com.example.tiktok.TikTodFeedPolicy
 import com.example.tiktok.TikTodLocalStore
@@ -233,7 +236,7 @@ private fun rememberTikTodDisplayFont(): FontFamily? {
 @androidx.media3.common.util.UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
+fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearch: () -> Unit = {}, onShowDualVolumePanel: () -> Unit = {}) {
     val context = LocalContext.current
     val hostActivity = remember(context) { context.findTikTodActivity() }
     val originalOrientation = remember(hostActivity) { hostActivity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
@@ -304,6 +307,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
     var showOptions by remember { mutableStateOf(false) }
     var isCleanMode by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
+    var showIOMusPanelForMediaId by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
     var comments by remember { mutableStateOf(emptyList<TikTodComment>()) }
     var likes by remember { mutableIntStateOf(0) }
@@ -1302,8 +1306,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             }
             }
 
-            // Photo items must always keep their action controls visible, even if Clean Mode changed during navigation.
-            if (!isCleanMode || isPhotoMedia) {
+            // The vinyl control belongs to this feed item and remains visible in Clean Mode.
             Column(
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = 9.dp, bottom = 90.dp)
@@ -1311,6 +1314,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                if (!isCleanMode || isPhotoMedia) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Surface(
                         modifier = Modifier.size(42.dp),
@@ -1359,8 +1364,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit) {
                         Icon(Icons.Default.MoreVert, "Opsi", tint = Color.White, modifier = Modifier.size(26.dp))
                     }
                 }
+                    }
+                }
+                IOMusVinylButton(diameter = 38.dp) { showIOMusPanelForMediaId = media.id }
             }
-
+            if (!isPhotoMedia && showIOMusPanelForMediaId == media.id) {
+                IOMusMiniPanel(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 62.dp, bottom = 92.dp),
+                    onClose = { showIOMusPanelForMediaId = null },
+                    onOpenSearch = { showIOMusPanelForMediaId = null; onOpenIOMusSearch() }
+                )
             }
 
         if (!isPhotoMedia) {
