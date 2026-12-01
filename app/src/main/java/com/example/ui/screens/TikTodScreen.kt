@@ -343,6 +343,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
     val telegramProfileGridState = key(activeProfile?.id, selectedTelegramPlaylistId) { rememberLazyGridState() }
+    val driveAvatarGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
     val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, jedagJedugPlaylistIds, effectiveAvatarSource) {
         when (selectedTikTodCategory) {
@@ -836,7 +837,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     var verticalDragStarted = false
                     var horizontalDragStarted = false
                     do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val event = awaitPointerEvent(PointerEventPass.Final)
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.size > 1) {
                             multiTouch = true
@@ -978,7 +979,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     ) {
                         Text(
                             text = category,
-                            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+                            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
                             fontSize = if (selected) 15.sp else 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1
@@ -988,7 +989,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                 .width(if (selected) 22.dp else 0.dp)
                                 .height(2.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) Color.White else Color.Transparent)
+                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
                         )
                     }
                 }
@@ -1531,7 +1532,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         ) {
                             Text(
                                 text = category,
-                                color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+                                color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
                                 fontSize = if (selected) 15.sp else 13.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
@@ -1541,7 +1542,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     .width(if (selected) 22.dp else 0.dp)
                                     .height(2.dp)
                                     .clip(CircleShape)
-                                    .background(if (selected) Color.White else Color.Transparent)
+                                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
                             )
                         }
                     }
@@ -1554,16 +1555,17 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
 
     if (selectedTikTodCategory == 3) {
         Box(
-            Modifier.fillMaxSize().background(Color.Black)
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .pointerInput(selectedTikTodCategory) {
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        // Child grids handle vertical scrolling; this parent only observes horizontal tab swipes.
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
                         val pointerId = down.id
                         var horizontal = 0f
                         var recognized = false
                         var multiTouch = false
                         do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val event = awaitPointerEvent(PointerEventPass.Final)
                             if (event.changes.count { it.pressed } > 1) multiTouch = true
                             val change = event.changes.firstOrNull { it.id == pointerId }
                             if (!multiTouch && change != null && change.pressed) {
@@ -1602,7 +1604,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     ) {
                         Text(
                             text = category,
-                            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+                            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
                             fontSize = if (selected) 15.sp else 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1
@@ -1610,7 +1612,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         Box(
                             Modifier.width(if (selected) 22.dp else 0.dp)
                                 .height(2.dp).clip(CircleShape)
-                                .background(if (selected) Color.White else Color.Transparent)
+                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
                         )
                     }
                 }
@@ -1657,19 +1659,20 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             } else if (selectedAvatarSource == "TELEGRAM") {
                 Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp)) {
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { selectedAvatarSource = null }) { Text("‹ Kembali", color = Color.White) }
-                        Text("Avatar Telegram", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        TextButton(onClick = { selectedAvatarSource = null }) { Text("‹ Kembali", color = MaterialTheme.colorScheme.primary) }
+                        Text("Avatar Telegram", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     if (telegramPlaylists.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Belum ada playlist Telegram yang dikonfigurasi.", color = Color.White.copy(alpha = .72f))
+                            Text("Belum ada playlist Telegram yang dikonfigurasi.", color = MaterialTheme.colorScheme.onBackground.copy(alpha = .72f))
                         }
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
+                            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
+                            state = telegramProfileGridState
                         ) {
                             items(telegramPlaylists, key = { it.id }) { playlist ->
                                 Column(Modifier.fillMaxWidth().clickable {
@@ -1688,7 +1691,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                         tint = telegramGlowColors[playlist.id] ?: Color(0xFF55B9E8),
                                         appResumed = appResumed
                                     ) {
-                                        Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color.White.copy(alpha = .10f)) {
+                                        Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .72f)) {
                                             AsyncImage(
                                                 model = playlist.thumbnailUrl.ifBlank { PRIMARY_PROFILE_AVATAR_URL },
                                                 contentDescription = playlist.name,
@@ -1700,20 +1703,29 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                             )
                                         }
                                     }
-                                    Text(playlist.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    Text(playlist.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 }
                             }
                         }
                     }
                 }
             } else {
-            LazyVerticalGrid(
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { selectedAvatarSource = null }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text("‹ Kembali", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("Avatar Drive", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                LazyVerticalGrid(
+                state = driveAvatarGridState,
                 columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 16.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top)
             ) {
                 items(9) { profileIndex ->
                     val isJjCard = isJjCategory || isCategoryFlipRunning
@@ -1802,7 +1814,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         Text(
                             cardName,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                            color = yangManaNameColors.getOrElse(profileIndex) { Color(0xFFC98B82) },
+                            color = if (MaterialTheme.colorScheme.background.red < 0.2f) yangManaNameColors.getOrElse(profileIndex) { Color(0xFFC98B82) } else MaterialTheme.colorScheme.onBackground,
                             fontFamily = yangManaNameFont,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -1821,13 +1833,14 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         Icon(
                             Icons.Default.Settings,
                             contentDescription = "Pengaturan",
-                            tint = Color.White,
+                            tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(Modifier.height(5.dp))
-                        Text("Pengaturan", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Pengaturan", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+            }
             }
             }
         }
