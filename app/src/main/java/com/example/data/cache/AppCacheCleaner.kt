@@ -47,18 +47,17 @@ object AppCacheCleaner {
                 )
                 val oldTelegramMedia = telegramMediaDirectories.any { pathInside(item.url, it) != null }
                 val streamUrl = if (oldTelegramMedia) telegramStreamUrl(item) else null
-                val thumbnail = if (isTelegramCacheUri(item.thumbnailUrl, app)) "" else item.thumbnailUrl
+                val thumbnail = item.thumbnailUrl
                 if ((streamUrl != null && streamUrl != item.url) || thumbnail != item.thumbnailUrl) {
                     database.mediaDao().updateMedia(
                         item.copy(url = streamUrl ?: item.url, thumbnailUrl = thumbnail)
                     )
                 }
             }
-            database.mediaDao().clearTelegramCachedThumbnails()
-            database.sourcePlaylistDao().clearTelegramCachedThumbnails()
         }
 
         val after = database.mediaDao().getAllMediaList()
+        val savedPlaylists = database.sourcePlaylistDao().getAll()
         val importedProtected = after.mapNotNull { fileInside(it.url, importedDir)?.canonicalPath }.toSet()
         val importedCleared = deleteUnreferencedFiles(importedDir, importedProtected)
         // Old TDLib file paths may still be referenced by media rows that lack
@@ -69,8 +68,8 @@ object AppCacheCleaner {
         }.toSet()
         val legacyTdlibFilesCleared = deleteUnreferencedFiles(legacyTdlibFilesDir, legacyTdlibProtected)
 
-        // Remove old copied thumbnails/profile photos only when no remaining media row
-        // points to them. Playlist thumbnail references were cleared transactionally above.
+        // Remove only unreferenced image files. Keep files referenced by either media rows
+        // or Telegram source playlists; never blank database thumbnail URLs during cleanup.
         val localImageCacheDirectories = listOf(
             File(app.filesDir, "telegram/thumbnails"),
             File(app.filesDir, "telegram/profiles"),
@@ -78,9 +77,10 @@ object AppCacheCleaner {
             File(app.cacheDir, "telegram/profiles")
         )
         val imageCachesCleared = localImageCacheDirectories.all { directory ->
-            val protected = after.flatMap { item ->
+            val protected = (after.flatMap { item ->
                 listOfNotNull(pathInside(item.url, directory), pathInside(item.thumbnailUrl, directory))
-            }.mapNotNull { runCatching { it.canonicalPath }.getOrNull() }.toSet()
+            } + savedPlaylists.mapNotNull { pathInside(it.thumbnailUrl, directory) })
+                .mapNotNull { runCatching { it.canonicalPath }.getOrNull() }.toSet()
             deleteUnreferencedFiles(directory, protected)
         }
 
