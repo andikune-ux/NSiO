@@ -1716,7 +1716,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     AvatarGlowFrame(
                                         Modifier.fillMaxWidth().aspectRatio(1f),
                                         tint = telegramGlowColors[playlist.id] ?: Color(0xFF55B9E8),
-                                        appResumed = appResumed
+                                        appResumed = appResumed,
+                                        isScrolling = telegramSourceGridState.isScrollInProgress
                                     ) {
                                         Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .72f)) {
                                             AsyncImage(
@@ -1771,7 +1772,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                             tint = avatarGlowColors.getOrElse(profileIndex) { Color.Transparent },
                             enabled = profileIndex < 8,
-                            appResumed = appResumed
+                            appResumed = appResumed,
+                            isScrolling = driveAvatarGridState.isScrollInProgress
                         ) {
                             Surface(
                                 modifier = Modifier.fillMaxSize()
@@ -3230,10 +3232,12 @@ private fun AvatarGlowFrame(
     tint: Color,
     enabled: Boolean = true,
     appResumed: Boolean,
+    isScrolling: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val rotation = remember { Animatable(0f) }
-    val shouldAnimate = enabled && appResumed
+    // Pause expensive per-card animation while either avatar grid is moving.
+    val shouldAnimate = enabled && appResumed && !isScrolling
     LaunchedEffect(shouldAnimate) {
         if (shouldAnimate) {
             // Keep the original 360-degree path and 2,500 ms linear cycle.
@@ -3261,7 +3265,7 @@ private fun AvatarGlowFrame(
     val corner = with(density) { 23.dp.toPx() }
 
     Box(modifier.graphicsLayer { clip = false }) {
-        if (enabled) {
+        if (enabled && !isScrolling) {
             Canvas(Modifier.matchParentSize()) {
                 drawIntoCanvas { canvas ->
                     val native = canvas.nativeCanvas
