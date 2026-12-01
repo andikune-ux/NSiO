@@ -1185,7 +1185,10 @@ fun PlayerScreen(
                     IOMusVinylButton(
                         modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 74.dp),
                         diameter = 36.dp
-                    ) { showIOMusPanel = !showIOMusPanel }
+                    ) {
+                        showIOMusPanel = !showIOMusPanel
+                        if (showIOMusPanel) { showQueue = false; showTrackMenu = false }
+                    }
                     if (showIOMusPanel) {
                         IOMusMiniPanel(
                             modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 118.dp),
