@@ -105,6 +105,7 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 
 dependencies {
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+  coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
   implementation(libs.androidx.activity.compose)
@@ -142,6 +143,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
+  // GPL-3.0-or-later extractor used for public YouTube Music search and stream resolution.
+  implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.5")
 
   // CloudStream SDK compatibility runtime (GPL-3.0; see LICENSES/CLOUDSTREAM3.md).
   // NiceHttp is vendored in app/src/main/java/com/lagradost/nicehttp and uses this OkHttp client.
