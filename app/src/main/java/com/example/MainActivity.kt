@@ -487,7 +487,7 @@ class MainActivity : ComponentActivity() {
                 showDualVolumePanel = true
                 val delta = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 0.05f else -0.05f
                 val videoState = viewModel.player.playerState.value
-                if (viewModel.currentlyPlaying.value != null && videoState.isPlaying) {
+                if (videoState.isPlaying) {
                     viewModel.player.setVolume((videoState.volume + delta).coerceIn(0f, 1f))
                 } else {
                     IOMusRuntime.initialize(this)
