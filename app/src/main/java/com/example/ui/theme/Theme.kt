@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -8,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 private val AppShapes = Shapes(
@@ -32,7 +34,9 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = DarkTextSecondary,
     outline = DarkBorder,
     outlineVariant = DarkBorderSubtle,
-    error = AccentRed
+    // AccentRed is too dark against graphite surfaces; use a soft red that keeps
+    // error labels readable on both DarkBackground and DarkSurface.
+    error = Color(0xFFE88A96)
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -64,11 +68,16 @@ fun MyApplicationTheme(
         "LIGHT" -> false
         else -> isSystemInDarkTheme()
     }
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
 
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+        colorScheme = colorScheme,
         typography = Typography,
-        shapes = AppShapes,
-        content = content
-    )
+        shapes = AppShapes
+    ) {
+        // MaterialTheme does not install a default content color. Without this,
+        // full-screen Composables rendered outside a Scaffold/Surface inherit
+        // Color.Black, which makes default-styled text unreadable in dark mode.
+        CompositionLocalProvider(LocalContentColor provides colorScheme.onBackground, content = content)
+    }
 }

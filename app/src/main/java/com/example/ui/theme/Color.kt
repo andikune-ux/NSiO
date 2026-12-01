@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
  */
 
 // Brand and semantic accents
-val BrandPrimary = Color(0xFF7167D9)
+val BrandPrimary = Color(0xFF5F55CC)
 val BrandPrimarySoft = Color(0xFF8A82E4)
 val BrandSecondary = Color(0xFF6F91B8)
 val BrandTertiary = Color(0xFF7B9FAD)
@@ -23,8 +23,8 @@ val LightSurfaceVariant = Color(0xFFE7EAF3)
 val LightSurfaceRaised = Color(0xFFF9FAFD)
 val LightSurfaceInset = Color(0xFFE6EAF3)
 val LightTextPrimary = Color(0xFF20243A)
-val LightTextSecondary = Color(0xFF69718A)
-val LightTextMuted = Color(0xFF9299AF)
+val LightTextSecondary = Color(0xFF5B6478)
+val LightTextMuted = Color(0xFF60697C)
 val LightBorder = Color(0xFFFFFFFF)
 val LightBorderSubtle = Color(0xFFD9DEEA)
 val NeumorphLightShadow = Color(0xFFFFFFFF)

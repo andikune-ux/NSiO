@@ -628,7 +628,7 @@ fun HomeScreen(
                             color = if (searchQuery.isNotEmpty()) {
                                 MaterialTheme.colorScheme.onBackground
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1260,7 +1260,7 @@ fun HomeScreen(
                                         Text(
                                             "Cari judul video, film, atau kategori...",
                                             fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
                                     leadingIcon = {
