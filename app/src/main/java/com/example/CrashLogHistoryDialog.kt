@@ -5,15 +5,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
@@ -33,7 +36,7 @@ fun CrashLogHistoryDialog(
                 Text("Belum ada log gangguan yang tersimpan.")
             } else {
                 Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     entries.forEach { entry ->
@@ -62,14 +65,25 @@ fun CrashLogDetailDialog(
     onDelete: () -> Unit,
     onBack: () -> Unit
 ) {
+    val reportLines = remember(entry.id, entry.report) {
+        entry.report.lineSequence().toList()
+    }
+
     AlertDialog(
         onDismissRequest = onBack,
         title = { Text(title) },
         text = {
-            Text(
-                text = entry.report,
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            )
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
+            ) {
+                itemsIndexed(reportLines, key = { index, _ -> index }) { _, line ->
+                    Text(
+                        text = line.ifEmpty { " " },
+                        modifier = Modifier.fillMaxWidth(),
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
