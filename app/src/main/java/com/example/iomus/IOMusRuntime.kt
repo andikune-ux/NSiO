@@ -197,7 +197,7 @@ private object NewPipeMusicExtractor{
     }
     fun search(query:String,type:String):List<IOMusSearchResult>{
         init();val service=org.schabi.newpipe.extractor.NewPipe.getService("YouTube")
-        val filter=when(type){"ARTISTS"->"channels";"ALBUMS"->org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS;"PLAYLISTS"->org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory.MUSIC_PLAYLISTS;else->org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory.MUSIC_SONGS}
+        val filter=when(type){"ARTISTS"->org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS;"ALBUMS"->org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS;"PLAYLISTS"->org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory.MUSIC_PLAYLISTS;else->org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory.MUSIC_SONGS}
         val handler=service.searchQHFactory.fromQuery(query,listOf(filter),"");val extractor=service.getSearchExtractor(handler);extractor.fetchPage()
         return extractor.initialPage.items.map{item->
             val stream=item as? org.schabi.newpipe.extractor.stream.StreamInfoItem
