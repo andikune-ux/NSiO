@@ -47,6 +47,11 @@
             android:label="Kelola Penyimpanan NSiO"
             android:theme="@style/Theme.MyApplication" />
 
+        <service
+            android:name="com.example.iomus.IOMusPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
