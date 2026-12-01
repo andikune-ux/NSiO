@@ -3205,7 +3205,7 @@ private fun AvatarGlowFrame(
     content: @Composable () -> Unit
 ) {
     val rotation = remember { Animatable(0f) }
-    // Keep the trail rotating continuously, including while the LazyVerticalGrid scrolls.
+    // Keep the glow rotating continuously, including while the avatar grid is scrolling.
     val shouldAnimate = enabled && appResumed
     LaunchedEffect(shouldAnimate) {
         if (shouldAnimate) {
@@ -3216,45 +3216,81 @@ private fun AvatarGlowFrame(
         }
     }
 
-    val trailBrush = remember(tint) {
-        Brush.sweepGradient(
-            listOf(
-                Color.Transparent,
-                tint.copy(alpha = 0.22f),
-                tint.copy(alpha = 0.95f),
-                Color.White.copy(alpha = 0.98f),
-                tint.copy(alpha = 0.85f),
-                Color.Transparent
-            )
-        )
-    }
+    val density = LocalDensity.current
+    val tintInt = tint.copy(alpha = 1f).toArgb()
+    // Preserve the original photo-tinted highlight and broad/near glow layers.
+    val tintHighlight = Color(
+        red = (tint.red + 0.22f).coerceAtMost(1f),
+        green = (tint.green + 0.22f).coerceAtMost(1f),
+        blue = (tint.blue + 0.22f).coerceAtMost(1f),
+        alpha = 1f
+    ).toArgb()
+    val haloRadius = with(density) { 15.dp.toPx() }
+    val trailRadius = with(density) { 8.dp.toPx() }
+    val corner = with(density) { 23.dp.toPx() }
+
     Box(modifier.graphicsLayer { clip = false }) {
         if (enabled) {
             Canvas(Modifier.matchParentSize()) {
-                val corner = 23.dp.toPx()
-                val inset = 2.dp.toPx()
-                val cardSize = androidx.compose.ui.geometry.Size(
-                    (size.width - inset * 2f).coerceAtLeast(0f),
-                    (size.height - inset * 2f).coerceAtLeast(0f)
-                )
-                val topLeft = Offset(inset, inset)
-                // Two inexpensive strokes replace per-frame PathMeasure, 30 RadialGradients,
-                // BlurMaskFilters and native Paint allocations on every visible avatar.
-                drawRoundRect(
-                    color = tint.copy(alpha = 0.24f),
-                    topLeft = topLeft,
-                    size = cardSize,
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6.dp.toPx())
-                )
-                rotate(rotation.value, center) {
-                    drawRoundRect(
-                        brush = trailBrush,
-                        topLeft = topLeft,
-                        size = cardSize,
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
-                    )
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    val outset = haloRadius * 0.48f
+                    val glowRect = RectF(-outset, -outset, size.width + outset, size.height + outset)
+                    val glowCorner = corner + outset
+
+                    // Broad, soft photo-tinted light outside the rounded border.
+                    val broadHalo = AndroidPaint().apply {
+                        isAntiAlias = true
+                        style = AndroidPaint.Style.STROKE
+                        strokeWidth = with(density) { 8.dp.toPx() }
+                        color = tintInt
+                        alpha = 118
+                        maskFilter = BlurMaskFilter(haloRadius, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    native.drawRoundRect(glowRect, glowCorner, glowCorner, broadHalo)
+
+                    val nearHalo = AndroidPaint().apply {
+                        isAntiAlias = true
+                        style = AndroidPaint.Style.STROKE
+                        strokeWidth = with(density) { 3.dp.toPx() }
+                        color = tintInt
+                        alpha = 155
+                        maskFilter = BlurMaskFilter(trailRadius, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    native.drawRoundRect(glowRect, glowCorner, glowCorner, nearHalo)
+
+                    // The moving light follows the measured rounded-rectangle border path.
+                    val path = Path().apply {
+                        addRoundRect(glowRect, glowCorner, glowCorner, Path.Direction.CW)
+                    }
+                    val pathMeasure = PathMeasure(path, false)
+                    val pathLength = pathMeasure.length
+                    val dotCount = 30
+                    val tailLength = 0.34f
+                    val headPosition = rotation.value / 360f
+                    val trailPaint = AndroidPaint().apply { isAntiAlias = true }
+                    for (i in 0 until dotCount) {
+                        val t = headPosition - (i.toFloat() / dotCount) * tailLength
+                        val wrapped = ((t % 1f) + 1f) % 1f
+                        val point = FloatArray(2)
+                        pathMeasure.getPosTan(wrapped * pathLength, point, null)
+                        val linear = 1f - i.toFloat() / dotCount
+                        val alpha = (linear * linear * 0.88f + linear * 0.12f).coerceIn(0f, 1f)
+                        val radius = trailRadius * (0.42f + 0.58f * linear)
+                        trailPaint.shader = RadialGradient(
+                            point[0], point[1], radius,
+                            intArrayOf(
+                                withAlpha(tintHighlight, alpha),
+                                withAlpha(tintInt, alpha * 0.82f),
+                                withAlpha(tintHighlight, alpha * 0.28f),
+                                withAlpha(tintInt, 0f)
+                            ),
+                            floatArrayOf(0f, 0.32f, 0.72f, 1f),
+                            Shader.TileMode.CLAMP
+                        )
+                        trailPaint.maskFilter = BlurMaskFilter(radius * 0.55f, BlurMaskFilter.Blur.NORMAL)
+                        native.drawCircle(point[0], point[1], radius, trailPaint)
+                    }
                 }
             }
         }
