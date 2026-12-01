@@ -980,7 +980,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     ) {
                         Text(
                             text = category,
-                            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
                             fontSize = if (selected) 15.sp else 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1
@@ -1605,7 +1605,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     ) {
                         Text(
                             text = category,
-                            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
                             fontSize = if (selected) 15.sp else 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1
