@@ -1031,6 +1031,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 telegramPlaylists.any { it.id == media.playlistId }
             val photoModel = if (isTelegramPhoto) {
                 media.thumbnailUrl.takeIf { it.isNotBlank() }
+                    ?: media.url.takeIf {
+                        it.startsWith("file://") || it.startsWith("content://") || it.startsWith("https://")
+                    }
             } else {
                 media.url.takeIf { it.isNotBlank() } ?: media.thumbnailUrl.takeIf { it.isNotBlank() }
             }
