@@ -15,6 +15,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.KeyEvent
+import android.media.AudioManager
+import kotlin.math.roundToInt
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
@@ -107,10 +109,12 @@ class MainActivity : ComponentActivity() {
     private var privacyCoverApplied = false
     @Volatile private var coreStarted = false
     private var showDualVolumePanel by mutableStateOf(false)
+    private var systemVolumePercent by mutableStateOf(0f)
 
     @androidx.media3.common.util.UnstableApi
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        refreshSystemVolume()
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemNotificationBar()
@@ -215,7 +219,7 @@ class MainActivity : ComponentActivity() {
                     })
                 }
             } else {
-                MainApplicationContent(viewModel, isPipMode, showDualVolumePanel, { showDualVolumePanel = false }, { showDualVolumePanel = true })
+                MainApplicationContent(viewModel, isPipMode, showDualVolumePanel, systemVolumePercent, { setSystemVolume(it) }, { showDualVolumePanel = false }, { showDualVolumePanel = true })
             }
 
             LaunchedEffect(showShortcutUpdatePopup) {
@@ -481,6 +485,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun refreshSystemVolume() {
+        val audioManager = getSystemService(AudioManager::class.java) ?: return
+        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        systemVolumePercent = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume.toFloat()
+    }
+
+    private fun setSystemVolume(percent: Float) {
+        val audioManager = getSystemService(AudioManager::class.java) ?: return
+        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val target = (percent.coerceIn(0f, 1f) * maxVolume).roundToInt().coerceIn(0, maxVolume)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        systemVolumePercent = target.toFloat() / maxVolume.toFloat()
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             showDualVolumePanel = true
@@ -631,7 +649,7 @@ class MainActivity : ComponentActivity() {
 
 @androidx.media3.common.util.UnstableApi
 @Composable
-private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean, showDualVolumePanel: Boolean, onDismissDualVolumePanel: () -> Unit, onShowDualVolumePanel: () -> Unit) {
+private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean, showDualVolumePanel: Boolean, systemVolumePercent: Float, onSystemVolumeChange: (Float) -> Unit, onDismissDualVolumePanel: () -> Unit, onShowDualVolumePanel: () -> Unit) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val devMode by viewModel.devMode.collectAsState()
@@ -714,8 +732,10 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean,
                         IOMusDualVolumePanel(
                             videoVolume = videoPlayerState.volume,
                             musicVolume = iOMusState.volume,
+                            systemVolume = systemVolumePercent,
                             onVideoVolumeChange = { viewModel.player.setVolume(it) },
                             onMusicVolumeChange = { IOMusRuntime.setVolume(it) },
+                            onSystemVolumeChange = onSystemVolumeChange,
                             onDismiss = onDismissDualVolumePanel
                         )
                     }
