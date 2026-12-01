@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +18,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
@@ -44,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -222,26 +227,128 @@ fun IOMusDualVolumePanel(
     onSystemVolumeChange: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var expanded by remember { mutableStateOf(false) }
+    val accent = Color(0xFF8ADCF2)
     Surface(
-        modifier = Modifier.widthIn(min = 270.dp, max = 330.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .97f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .6f)),
-        shadowElevation = 18.dp
+        modifier = Modifier.width(if (expanded) 190.dp else 76.dp)
+            .animateContentSize(),
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xE91A1D24),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .16f)),
+        shadowElevation = 20.dp
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Kontrol Audio", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, "Tutup kontrol audio", modifier = Modifier.size(17.dp))
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(22.dp)) {
+                    Icon(Icons.Default.Close, "Tutup panel volume", tint = Color.White.copy(alpha = .72f), modifier = Modifier.size(14.dp))
                 }
             }
-            Text("Video Volume  •  ${(videoVolume * 100).toInt()}%", fontSize = 11.sp)
-            Slider(videoVolume.coerceIn(0f, 1f), onValueChange = onVideoVolumeChange)
-            Text("iOMus Volume  •  ${(musicVolume * 100).toInt()}%", fontSize = 11.sp)
-            Slider(musicVolume.coerceIn(0f, 1f), onValueChange = onMusicVolumeChange)
-            Text("Volume Sistem Android  •  ${(systemVolume * 100).toInt()}%", fontSize = 11.sp)
-            Slider(systemVolume.coerceIn(0f, 1f), onValueChange = onSystemVolumeChange)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                VolumeVerticalControl(
+                    value = systemVolume,
+                    icon = { Icon(Icons.Default.VolumeUp, "Volume sistem", tint = Color.White.copy(alpha = .9f), modifier = Modifier.size(17.dp)) },
+                    accent = accent,
+                    onValueChange = onSystemVolumeChange
+                )
+                if (expanded) {
+                    VolumeVerticalControl(
+                        value = musicVolume,
+                        icon = { Icon(Icons.Default.MusicNote, "Volume iOMus", tint = Color.White.copy(alpha = .9f), modifier = Modifier.size(17.dp)) },
+                        accent = accent,
+                        onValueChange = onMusicVolumeChange
+                    )
+                    VolumeVerticalControl(
+                        value = videoVolume,
+                        icon = { Icon(Icons.Default.VideoLibrary, "Volume video", tint = Color.White.copy(alpha = .9f), modifier = Modifier.size(17.dp)) },
+                        accent = accent,
+                        onValueChange = onVideoVolumeChange
+                    )
+                }
+            }
+            IconButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    if (expanded) "Sembunyikan volume iOMus dan video" else "Tampilkan volume iOMus dan video",
+                    tint = Color.White.copy(alpha = .88f),
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VolumeVerticalControl(
+    value: Float,
+    icon: @Composable () -> Unit,
+    accent: Color,
+    onValueChange: (Float) -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { icon() }
+        Canvas(
+            modifier = Modifier
+                .width(34.dp)
+                .height(116.dp)
+                .pointerInput(onValueChange) {
+                    fun update(y: Float) {
+                        onValueChange((1f - (y / size.height.toFloat())).coerceIn(0f, 1f))
+                    }
+                    detectTapGestures { update(it.y) }
+                }
+                .pointerInput(onValueChange) {
+                    detectDragGestures(
+                        onDragStart = { update(it.y) },
+                        onDrag = { change, _ ->
+                            update(change.position.y)
+                            change.consume()
+                        }
+                    )
+                }
+        ) {
+            val x = size.width / 2f
+            val top = 5.dp.toPx()
+            val bottom = size.height - 5.dp.toPx()
+            val fraction = value.coerceIn(0f, 1f)
+            val knobY = bottom - ((bottom - top) * fraction)
+            drawLine(
+                color = Color.White.copy(alpha = .22f),
+                start = androidx.compose.ui.geometry.Offset(x, top),
+                end = androidx.compose.ui.geometry.Offset(x, bottom),
+                strokeWidth = 2.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+            drawLine(
+                color = accent,
+                start = androidx.compose.ui.geometry.Offset(x, knobY),
+                end = androidx.compose.ui.geometry.Offset(x, bottom),
+                strokeWidth = 2.5.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 4.dp.toPx(),
+                center = androidx.compose.ui.geometry.Offset(x, knobY)
+            )
+            drawCircle(
+                color = accent.copy(alpha = .22f),
+                radius = 7.dp.toPx(),
+                center = androidx.compose.ui.geometry.Offset(x, knobY)
+            )
         }
     }
 }
