@@ -55,8 +55,10 @@ jobs:
             echo "Unit test attempt $attempt/3"
             if gradle testDebugUnitTest --no-daemon --stacktrace; then
               exit 0
+            else
+              status=$?
             fi
-            status=$?
+            echo "Unit test attempt $attempt exited with status $status."
             if [[ "$attempt" -lt 3 ]]; then
               delay=$((attempt * 20))
               echo "Unit tests failed; retrying after ${delay}s. This also retries transient Robolectric SDK download failures."
