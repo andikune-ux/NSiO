@@ -137,15 +137,27 @@ object TelegramCatalogSync {
                 if (sourceChat != null) {
                     val sourcePhotoState = context.getSharedPreferences("telegram_source_photo_ids", Context.MODE_PRIVATE)
                     val previousPhotoId = sourcePhotoState.getInt(chatId.toString(), 0)
-                    val currentAvatarExists = runCatching {
+                    val currentAvatarFile = runCatching {
                         Uri.parse(playlist.thumbnailUrl).let { uri ->
-                            uri.scheme == "file" && uri.path?.let(::File)?.isFile == true
+                            if (uri.scheme == "file") uri.path?.let(::File) else null
                         }
-                    }.getOrDefault(false)
+                    }.getOrNull()
+                    val currentAvatarExists = currentAvatarFile?.isFile == true && currentAvatarFile.length() > 0L
                     var avatarUrl = playlist.thumbnailUrl
-                    if (sourceChat.photoFileId <= 0) {
-                        avatarUrl = ""
-                    } else if (sourceChat.photoFileId != previousPhotoId || !currentAvatarExists) {
+                    // Migrate legacy cacheDir avatars before Android or cache cleanup can evict them.
+                    if (currentAvatarExists && currentAvatarFile != null) {
+                        val legacyProfileDir = File(context.cacheDir, "telegram/profiles").canonicalFile
+                        if (runCatching { currentAvatarFile.canonicalFile.parentFile == legacyProfileDir }.getOrDefault(false)) {
+                            val permanentDir = File(context.filesDir, "telegram/profiles").apply { mkdirs() }
+                            val permanentFile = File(permanentDir, currentAvatarFile.name)
+                            runCatching {
+                                currentAvatarFile.copyTo(permanentFile, overwrite = true)
+                                avatarUrl = Uri.fromFile(permanentFile).toString()
+                            }
+                        }
+                    }
+                    // An empty Telegram photo id can be temporary; never erase a still-valid avatar.
+                    if (sourceChat.photoFileId > 0 && (sourceChat.photoFileId != previousPhotoId || !currentAvatarExists)) {
                         val downloadedAvatar = kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
                             TelegramClientManager.downloadChatPhoto(chatId) { path ->
                                 if (continuation.isActive) continuation.resumeWith(Result.success(path))
@@ -154,15 +166,13 @@ object TelegramCatalogSync {
                         val avatarFile = downloadedAvatar?.let(::File)
                         if (avatarFile?.isFile == true && avatarFile.length() > 0L) {
                             val extension = avatarFile.extension.takeIf { it.isNotBlank() } ?: "jpg"
-                            val avatarDirectory = File(context.cacheDir, "telegram/profiles").apply { mkdirs() }
+                            val avatarDirectory = File(context.filesDir, "telegram/profiles").apply { mkdirs() }
                             val durableAvatar = File(avatarDirectory, "$chatId.$extension")
                             avatarFile.copyTo(durableAvatar, overwrite = true)
                             TelegramClientManager.deleteDownloadedFile(sourceChat.photoFileId)
                             avatarUrl = Uri.fromFile(durableAvatar).toString()
                             sourcePhotoState.edit().putInt(chatId.toString(), sourceChat.photoFileId).apply()
-                        } else if (!currentAvatarExists) {
-                            avatarUrl = ""
-                        }
+                        } // Keep the last known avatar when Telegram temporarily cannot provide a replacement.
                     }
                     val canonicalName = sourceChat.title.trim().ifBlank { playlist.name }
                     val canonicalSourceType = when (sourceChat.kind) {
@@ -590,7 +600,7 @@ object TelegramCatalogSync {
         } ?: return null
         val source = File(downloaded)
         if (!source.isFile || source.length() <= 0L) return null
-        val directory = File(context.cacheDir, "telegram/thumbnails").apply { mkdirs() }
+        val directory = File(context.filesDir, "telegram/thumbnails").apply { mkdirs() }
         val target = File(directory, "$mediaId.jpg")
         return runCatching {
             if (!target.isFile || target.length() != source.length()) source.copyTo(target, overwrite = true)
