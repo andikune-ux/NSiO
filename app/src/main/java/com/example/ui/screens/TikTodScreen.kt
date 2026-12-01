@@ -1717,7 +1717,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                         Modifier.fillMaxWidth().aspectRatio(1f),
                                         tint = telegramGlowColors[playlist.id] ?: Color(0xFF55B9E8),
                                         appResumed = appResumed,
-                                        isScrolling = telegramSourceGridState.isScrollInProgress
                                     ) {
                                         Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .72f)) {
                                             AsyncImage(
@@ -1773,7 +1772,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             tint = avatarGlowColors.getOrElse(profileIndex) { Color.Transparent },
                             enabled = profileIndex < 8,
                             appResumed = appResumed,
-                            isScrolling = driveAvatarGridState.isScrollInProgress
                         ) {
                             Surface(
                                 modifier = Modifier.fillMaxSize()
@@ -3232,12 +3230,11 @@ private fun AvatarGlowFrame(
     tint: Color,
     enabled: Boolean = true,
     appResumed: Boolean,
-    isScrolling: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val rotation = remember { Animatable(0f) }
-    // Pause expensive per-card animation while either avatar grid is moving.
-    val shouldAnimate = enabled && appResumed && !isScrolling
+    // Keep the glow rotation running while the avatar grid is scrolling.
+    val shouldAnimate = enabled && appResumed
     LaunchedEffect(shouldAnimate) {
         if (shouldAnimate) {
             // Keep the original 360-degree path and 2,500 ms linear cycle.
@@ -3265,7 +3262,7 @@ private fun AvatarGlowFrame(
     val corner = with(density) { 23.dp.toPx() }
 
     Box(modifier.graphicsLayer { clip = false }) {
-        if (enabled && !isScrolling) {
+        if (enabled) {
             Canvas(Modifier.matchParentSize()) {
                 drawIntoCanvas { canvas ->
                     val native = canvas.nativeCanvas
