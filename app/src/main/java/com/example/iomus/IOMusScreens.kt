@@ -92,10 +92,12 @@ fun IOMusMiniPanel(
     onOpenSearch: () -> Unit
 ) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { IOMusRuntime.initialize(context) }
     val state by IOMusRuntime.state.collectAsState()
-    LaunchedEffect(state.playlists.size, state.currentTrack?.id) {
-        if (state.playlists.isEmpty() && state.currentTrack == null) Toast.makeText(context, "Playlist belum diatur", Toast.LENGTH_SHORT).show()
+    LaunchedEffect(Unit) {
+        IOMusRuntime.initialize(context)
+        if (IOMusRuntime.state.value.playlists.isEmpty()) {
+            Toast.makeText(context, "Playlist belum diatur", Toast.LENGTH_SHORT).show()
+        }
     }
     Surface(
         modifier = modifier.widthIn(min = 245.dp, max = 292.dp).heightIn(max = 390.dp),
