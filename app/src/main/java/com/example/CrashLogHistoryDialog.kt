@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,11 +36,11 @@ fun CrashLogHistoryDialog(
             if (entries.isEmpty()) {
                 Text("Belum ada log gangguan yang tersimpan.")
             } else {
-                Column(
+                LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    entries.forEach { entry ->
+                    items(entries, key = { it.id }) { entry ->
                         Column(
                             modifier = Modifier.fillMaxWidth()
                                 .clickable { onOpen(entry.id) }
