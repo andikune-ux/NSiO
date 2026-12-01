@@ -745,7 +745,7 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean,
                     }
                 }
                 if (showDualVolumePanel) {
-                    Box(Modifier.fillMaxSize().padding(top = 58.dp, end = 14.dp), contentAlignment = Alignment.TopEnd) {
+                    Box(Modifier.fillMaxSize().padding(top = 58.dp, start = 14.dp), contentAlignment = Alignment.TopStart) {
                         IOMusDualVolumePanel(
                             videoVolume = videoPlayerState.volume,
                             musicVolume = iOMusState.volume,
