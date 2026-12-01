@@ -8,7 +8,10 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,7 +51,14 @@ object IOMusRuntime {
             appContext=context.applicationContext
             prefs=appContext.getSharedPreferences("nsio_iomus",Context.MODE_PRIVATE)
             val volume=prefs.getFloat("volume",0.8f).coerceIn(0f,1f)
-            player=ExoPlayer.Builder(appContext).setWakeMode(C.WAKE_MODE_LOCAL).build().apply{
+            val streamHttpFactory=DefaultHttpDataSource.Factory()
+                .setUserAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36 NSiO")
+                .setAllowCrossProtocolRedirects(true)
+            val streamDataFactory=DefaultDataSource.Factory(appContext,streamHttpFactory)
+            player=ExoPlayer.Builder(appContext)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(streamDataFactory))
+                .setWakeMode(C.WAKE_MODE_LOCAL)
+                .build().apply{
                 setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),false)
                 this.volume=volume
                 addListener(object:Player.Listener{
