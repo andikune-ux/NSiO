@@ -16,6 +16,9 @@ import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.KeyEvent
 import android.media.AudioManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import kotlin.math.roundToInt
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -110,11 +113,19 @@ class MainActivity : ComponentActivity() {
     @Volatile private var coreStarted = false
     private var showDualVolumePanel by mutableStateOf(false)
     private var systemVolumePercent by mutableStateOf(0f)
+    private var systemVolumeObserver: ContentObserver? = null
 
     @androidx.media3.common.util.UnstableApi
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshSystemVolume()
+        systemVolumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                refreshSystemVolume()
+            }
+        }.also { observer ->
+            runCatching { contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer) }
+        }
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemNotificationBar()
@@ -495,7 +506,7 @@ class MainActivity : ComponentActivity() {
         val audioManager = getSystemService(AudioManager::class.java) ?: return
         val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val target = (percent.coerceIn(0f, 1f) * maxVolume).roundToInt().coerceIn(0, maxVolume)
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
         systemVolumePercent = target.toFloat() / maxVolume.toFloat()
     }
 
@@ -507,7 +518,7 @@ class MainActivity : ComponentActivity() {
                 AudioManager.ADJUST_LOWER
             }
             getSystemService(AudioManager::class.java)
-                ?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+                ?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
             refreshSystemVolume()
             showDualVolumePanel = true
             return true
@@ -554,6 +565,14 @@ class MainActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isPipMode = isInPictureInPictureMode
         if (isInPictureInPictureMode) clearRecentAppsPrivacyBlur()
+    }
+
+    override fun onDestroy() {
+        systemVolumeObserver?.let { observer ->
+            runCatching { contentResolver.unregisterContentObserver(observer) }
+        }
+        systemVolumeObserver = null
+        super.onDestroy()
     }
 
     override fun onPause() {
