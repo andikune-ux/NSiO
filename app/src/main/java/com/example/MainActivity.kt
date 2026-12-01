@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity() {
                     })
                 }
             } else {
-                MainApplicationContent(viewModel, isPipMode, showDualVolumePanel) { showDualVolumePanel = false }
+                MainApplicationContent(viewModel, isPipMode, showDualVolumePanel, { showDualVolumePanel = false }, { showDualVolumePanel = true })
             }
 
             LaunchedEffect(showShortcutUpdatePopup) {
@@ -612,7 +612,7 @@ class MainActivity : ComponentActivity() {
 
 @androidx.media3.common.util.UnstableApi
 @Composable
-private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean, showDualVolumePanel: Boolean, onDismissDualVolumePanel: () -> Unit) {
+private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean, showDualVolumePanel: Boolean, onDismissDualVolumePanel: () -> Unit, onShowDualVolumePanel: () -> Unit) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val devMode by viewModel.devMode.collectAsState()
@@ -660,11 +660,11 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean,
                 if (showIOMus) {
                     IOMusScreen(onClose = { showIOMus = false; iOMusAutoOpenSearch = false }, initialOpenSearch = iOMusAutoOpenSearch)
                 } else if (showTikTod) {
-                    TikTodScreen(viewModel = viewModel, onClose = { showTikTod = false }, onOpenIOMusSearch = { showIOMus = true; iOMusAutoOpenSearch = true }, onShowDualVolumePanel = { /* already visible at app root */ })
+                    TikTodScreen(viewModel = viewModel, onClose = { showTikTod = false }, onOpenIOMusSearch = { showIOMus = true; iOMusAutoOpenSearch = true }, onShowDualVolumePanel = onShowDualVolumePanel)
                 } else if (showMultiview) {
                     MultiviewScreen(viewModel = viewModel, onClose = { showMultiview = false })
                 } else if (currentlyPlaying != null) {
-                    PlayerScreen(media = currentlyPlaying!!, viewModel = viewModel, onClose = { viewModel.closePlayer() }, isInPipMode = isPipMode, onOpenIOMusSearch = { showIOMus = true; iOMusAutoOpenSearch = true }, onShowDualVolumePanel = { /* app-level volume panel is already wired */ })
+                    PlayerScreen(media = currentlyPlaying!!, viewModel = viewModel, onClose = { viewModel.closePlayer() }, isInPipMode = isPipMode, onOpenIOMusSearch = { showIOMus = true; iOMusAutoOpenSearch = true }, onShowDualVolumePanel = onShowDualVolumePanel)
                 } else {
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
@@ -681,7 +681,7 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean,
                             } else {
                                 Box(Modifier.fillMaxSize()) {
                                     Box(Modifier.fillMaxSize().padding(bottom = 48.05.dp)) {
-                                        AppNavContent(currentNav, viewModel, devMode, { currentNav = it }, { showMultiview = true }, { showTikTod = true })
+                                        AppNavContent(currentNav, viewModel, devMode, { currentNav = it }, { showMultiview = true }, { showTikTod = true }, { showIOMus = true; iOMusAutoOpenSearch = false })
                                     }
                                     BottomNavSafeAreaGlass(Modifier.align(Alignment.BottomCenter))
                                     BottomNavGlassBar(currentNav, { currentNav = it }, Modifier.align(Alignment.BottomCenter))
