@@ -86,7 +86,8 @@ object IOMusRuntime {
             }
             val playlists=decodePlaylists(prefs.getString("playlists",null))
             val queue=decodeTracks(prefs.getString("queue",null))
-            mutableState.value=mutableState.value.copy(playlists=playlists,queue=queue,volume=volume)
+            val savedIndex=prefs.getInt("queue_index",if(queue.isNotEmpty())0 else -1).coerceIn(-1,queue.lastIndex)
+            mutableState.value=mutableState.value.copy(playlists=playlists,queue=queue,queueIndex=savedIndex,currentTrack=queue.getOrNull(savedIndex),volume=volume)
             initialized=true
             scope.launch{while(true){player?.let{p->mutableState.value=mutableState.value.copy(currentPositionMs=p.currentPosition.coerceAtLeast(0L),durationMs=p.duration.takeIf{it>0L}?:mutableState.value.durationMs,isPlaying=p.isPlaying)};delay(500L)}}
         }
@@ -116,12 +117,21 @@ object IOMusRuntime {
     }
     fun playTrack(track:IOMusTrack){
         val s=mutableState.value;val old=s.queue.indexOfFirst{it.id==track.id};val q=if(old>=0)s.queue else s.queue+track;val index=if(old>=0)old else q.lastIndex
-        mutableState.value=s.copy(queue=q,queueIndex=index,currentTrack=track,isResolving=true,error=null);persistQueue(q);scope.launch{resolveAndPlay(track,index)}
+        mutableState.value=s.copy(queue=q,queueIndex=index,currentTrack=track,isResolving=true,error=null);persistQueue(q);persistQueueIndex(index);scope.launch{resolveAndPlay(track,index)}
     }
     fun enqueue(track:IOMusTrack){val s=mutableState.value;if(s.queue.any{it.id==track.id})return;val q=s.queue+track;mutableState.value=s.copy(queue=q);persistQueue(q);if(s.currentTrack==null)playTrack(track)}
-    fun playQueueIndex(index:Int){val t=mutableState.value.queue.getOrNull(index)?:return;mutableState.value=mutableState.value.copy(queueIndex=index,currentTrack=t,isResolving=true,error=null);scope.launch{resolveAndPlay(t,index)}}
-    fun playPlaylist(id:String){val p=mutableState.value.playlists.firstOrNull{it.id==id}?:return;if(p.tracks.isEmpty()){mutableState.value=mutableState.value.copy(error="Playlist belum berisi lagu.");return};mutableState.value=mutableState.value.copy(queue=p.tracks,queueIndex=0);persistQueue(p.tracks);playQueueIndex(0)}
-    fun togglePlayPause():Boolean{val p=player?:return false;val t=mutableState.value.currentTrack?:return false;if(p.isPlaying){p.pause();IOMusPlaybackService.stop(appContext)}else if(p.currentMediaItem==null)playTrack(t)else{p.play();IOMusPlaybackService.start(appContext,t)};return true}
+    fun playQueueIndex(index:Int){val t=mutableState.value.queue.getOrNull(index)?:return;mutableState.value=mutableState.value.copy(queueIndex=index,currentTrack=t,isResolving=true,error=null);persistQueueIndex(index);scope.launch{resolveAndPlay(t,index)}}
+    fun playPlaylist(id:String){val p=mutableState.value.playlists.firstOrNull{it.id==id}?:return;if(p.tracks.isEmpty()){mutableState.value=mutableState.value.copy(error="Playlist belum berisi lagu.");return};mutableState.value=mutableState.value.copy(queue=p.tracks,queueIndex=0);persistQueue(p.tracks);persistQueueIndex(0);playQueueIndex(0)}
+    fun togglePlayPause():Boolean{
+        val p=player?:return false
+        val s=mutableState.value
+        val t=s.currentTrack
+        if(t==null){val index=s.queueIndex.takeIf{it in s.queue.indices}?:0;if(s.queue.isEmpty())return false;playQueueIndex(index);return true}
+        if(p.isPlaying){p.pause();IOMusPlaybackService.stop(appContext)}
+        else if(p.currentMediaItem==null||p.playbackState==Player.STATE_ENDED||p.playbackState==Player.STATE_IDLE)playTrack(t)
+        else{p.play();IOMusPlaybackService.start(appContext,t)}
+        return true
+    }
     fun pause(){player?.pause();IOMusPlaybackService.stop(appContext)}
     fun stop(){player?.stop();mutableState.value=mutableState.value.copy(isPlaying=false,currentPositionMs=0L);IOMusPlaybackService.stop(appContext)}
     fun next(){val s=mutableState.value;if(s.queue.isEmpty())return;val n=if(s.shuffleEnabled&&s.queue.size>1)s.queue.indices.filter{it!=s.queueIndex}.random()else s.queueIndex+1;if(n in s.queue.indices)playQueueIndex(n)else if(s.repeatMode==Player.REPEAT_MODE_ALL)playQueueIndex(0)else stop()}
@@ -134,7 +144,7 @@ object IOMusRuntime {
         val s=mutableState.value;if(from !in s.queue.indices||to !in s.queue.indices||from==to)return
         val list=s.queue.toMutableList();val moved=list.removeAt(from);list.add(to,moved)
         val currentId=s.currentTrack?.id;val newIndex=list.indexOfFirst{it.id==currentId}
-        mutableState.value=s.copy(queue=list,queueIndex=newIndex);persistQueue(list)
+        mutableState.value=s.copy(queue=list,queueIndex=newIndex);persistQueue(list);persistQueueIndex(newIndex)
     }
     fun removeQueueItem(index:Int){
         val s=mutableState.value;if(index !in s.queue.indices)return
@@ -144,10 +154,12 @@ object IOMusRuntime {
             stop();mutableState.value=mutableState.value.copy(queue=emptyList(),queueIndex=-1,currentTrack=null,durationMs=0L)
         }else if(removedCurrent){
             mutableState.value=mutableState.value.copy(queue=list,queueIndex=-1,currentTrack=null)
+            persistQueueIndex(-1)
             playQueueIndex(index.coerceAtMost(list.lastIndex))
         }else{
             val nextIndex=if(index<s.queueIndex)s.queueIndex-1 else s.queueIndex
             mutableState.value=s.copy(queue=list,queueIndex=nextIndex)
+            persistQueueIndex(nextIndex)
         }
         persistQueue(list)
     }
@@ -177,6 +189,7 @@ object IOMusRuntime {
         prefs.edit().putString(key,data.toString()).putLong("${key}_at",System.currentTimeMillis()).apply()
     }
     private fun persistQueue(q:List<IOMusTrack>){prefs.edit().putString("queue",encodeTracks(q)).apply()}
+    private fun persistQueueIndex(index:Int){prefs.edit().putInt("queue_index",index).apply()}
     private fun persistPlaylists(p:List<IOMusPlaylist>){prefs.edit().putString("playlists",encodePlaylists(p)).apply()}
     private fun encodeTracks(q:List<IOMusTrack>)=JSONArray().apply{q.forEach{put(encodeTrack(it))}}.toString()
     private fun decodeTracks(raw:String?):List<IOMusTrack> = runCatching{val a=JSONArray(raw?:"[]");(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let(::decodeTrack)}}.getOrDefault(emptyList())
