@@ -93,8 +93,8 @@ fun IOMusMiniPanel(
     val context = LocalContext.current
     LaunchedEffect(Unit) { IOMusRuntime.initialize(context) }
     val state by IOMusRuntime.state.collectAsState()
-    LaunchedEffect(state.playlists.size) {
-        if (state.playlists.isEmpty()) Toast.makeText(context, "Playlist belum diatur", Toast.LENGTH_SHORT).show()
+    LaunchedEffect(state.playlists.size, state.currentTrack?.id) {
+        if (state.playlists.isEmpty() && state.currentTrack == null) Toast.makeText(context, "Playlist belum diatur", Toast.LENGTH_SHORT).show()
     }
     Surface(
         modifier = modifier.widthIn(min = 245.dp, max = 292.dp).heightIn(max = 390.dp),
@@ -128,6 +128,12 @@ fun IOMusMiniPanel(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (state.durationMs > 0L) {
+                Slider(
+                    value = (state.currentPositionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f),
+                    onValueChange = { IOMusRuntime.seekTo((it * state.durationMs).toLong()) }
+                )
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
@@ -150,6 +156,8 @@ fun IOMusMiniPanel(
                     )
                 }
                 IconButton(onClick = { IOMusRuntime.next() }) { Icon(Icons.Default.SkipNext, "Berikutnya") }
+                IconButton(onClick = { IOMusRuntime.toggleShuffle() }) { Icon(Icons.Default.Shuffle, "Acak") }
+                IconButton(onClick = { IOMusRuntime.toggleRepeat() }) { Icon(Icons.Default.Repeat, "Ulangi") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Antrean berikutnya", Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -367,7 +375,15 @@ fun IOMusScreen(
         }
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .65f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(state.currentTrack?.title ?: "Belum ada musik diputar", Modifier.weight(1f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f)) {
+                    Text(state.currentTrack?.title ?: "Belum ada musik diputar", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (state.durationMs > 0L) {
+                        Slider(
+                            value = (state.currentPositionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f),
+                            onValueChange = { IOMusRuntime.seekTo((it * state.durationMs).toLong()) }
+                        )
+                    }
+                }
                 IconButton(onClick = { IOMusRuntime.previous() }) { Icon(Icons.Default.SkipPrevious, "Sebelumnya") }
                 IconButton(onClick = {
                     if (!IOMusRuntime.togglePlayPause()) Toast.makeText(context, "Pilih lagu melalui pencarian terlebih dahulu.", Toast.LENGTH_SHORT).show()
