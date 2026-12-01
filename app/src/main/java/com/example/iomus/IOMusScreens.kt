@@ -95,9 +95,6 @@ fun IOMusMiniPanel(
     val state by IOMusRuntime.state.collectAsState()
     LaunchedEffect(Unit) {
         IOMusRuntime.initialize(context)
-        if (IOMusRuntime.state.value.playlists.isEmpty()) {
-            Toast.makeText(context, "Playlist belum diatur", Toast.LENGTH_SHORT).show()
-        }
     }
     Surface(
         modifier = modifier.widthIn(min = 245.dp, max = 292.dp).heightIn(max = 390.dp),
@@ -144,9 +141,13 @@ fun IOMusMiniPanel(
             ) {
                 IconButton(onClick = { IOMusRuntime.previous() }) { Icon(Icons.Default.SkipPrevious, "Sebelumnya") }
                 IconButton(onClick = {
-                    if (!IOMusRuntime.togglePlayPause()) {
-                        val readyPlaylist=state.playlists.firstOrNull{it.tracks.isNotEmpty()}
-                        if(readyPlaylist!=null) IOMusRuntime.playPlaylist(readyPlaylist.id) else {
+                    if (state.currentTrack != null) {
+                        IOMusRuntime.togglePlayPause()
+                    } else {
+                        val readyPlaylist = state.playlists.firstOrNull { it.tracks.isNotEmpty() }
+                        if (readyPlaylist != null) {
+                            IOMusRuntime.playPlaylist(readyPlaylist.id)
+                        } else {
                             Toast.makeText(context, "Playlist belum diatur", Toast.LENGTH_SHORT).show()
                             onOpenSearch()
                         }
