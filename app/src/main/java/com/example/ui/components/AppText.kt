@@ -194,7 +194,7 @@ fun AppText(
     val effectiveStyle = style ?: LocalTextStyle.current
     val resolvedColor = when {
         color != Color.Unspecified -> color
-        style?.color != null && style.color != Color.Unspecified -> style.color
+        style != null && style.color != Color.Unspecified -> style.color
         else -> LocalContentColor.current
     }
     val renderedText: @Composable () -> Unit = {
