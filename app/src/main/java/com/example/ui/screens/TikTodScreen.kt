@@ -1635,9 +1635,22 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                 store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, null)
                             }
                         }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            var driveIconLoaded by remember { mutableStateOf(false) }
                             AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF79B7E8), appResumed = appResumed) {
                                 Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF26384A)) {
-                                    Box(contentAlignment = Alignment.Center) { Text("DRIVE", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                                    Box(contentAlignment = Alignment.Center) {
+                                        AsyncImage(
+                                            model = "https://raw.githubusercontent.com/andikune-ux/icon/main/Drive.png",
+                                            contentDescription = "Ikon Avatar Drive",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                            onSuccess = { driveIconLoaded = true },
+                                            onError = { driveIconLoaded = false }
+                                        )
+                                        if (!driveIconLoaded) {
+                                            Text("DRIVE", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                             Text("Avatar Drive", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
@@ -1648,9 +1661,22 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             selectedAvatarSource = "TELEGRAM"
                             activeProfile?.id?.let { store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM") }
                         }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            var telegramIconLoaded by remember { mutableStateOf(false) }
                             AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF55B9E8), appResumed = appResumed) {
                                 Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(23.dp), color = Color(0xFF183D55)) {
-                                    Box(contentAlignment = Alignment.Center) { Text("TELEGRAM", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                                    Box(contentAlignment = Alignment.Center) {
+                                        AsyncImage(
+                                            model = "https://raw.githubusercontent.com/andikune-ux/icon/main/Telegram.png",
+                                            contentDescription = "Ikon Avatar Telegram",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                            onSuccess = { telegramIconLoaded = true },
+                                            onError = { telegramIconLoaded = false }
+                                        )
+                                        if (!telegramIconLoaded) {
+                                            Text("TELEGRAM", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                             Text("Avatar Telegram", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
