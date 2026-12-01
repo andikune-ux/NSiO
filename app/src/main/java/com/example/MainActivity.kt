@@ -482,8 +482,22 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            showDualVolumePanel = true
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                showDualVolumePanel = true
+                val delta = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 0.05f else -0.05f
+                val videoState = viewModel.player.playerState.value
+                if (viewModel.currentlyPlaying.value != null && videoState.isPlaying) {
+                    viewModel.player.setVolume((videoState.volume + delta).coerceIn(0f, 1f))
+                } else {
+                    IOMusRuntime.initialize(this)
+                    val musicVolume = IOMusRuntime.state.value.volume
+                    IOMusRuntime.setVolume((musicVolume + delta).coerceIn(0f, 1f))
+                }
+            }
+            // Keep the system master volume unchanged; the key adjusts only the active
+            // NSiO channel while the custom panel exposes both independent sliders.
+            return true
         }
         return super.dispatchKeyEvent(event)
     }
