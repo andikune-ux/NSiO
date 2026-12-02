@@ -260,15 +260,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         playlists.filter { it.profileId == activeProfile?.id && it.sourceType.startsWith("TELEGRAM", true) }
     }
     val telegramIds = remember(telegramPlaylists) { telegramPlaylists.mapTo(hashSetOf()) { it.id } }
-    val jedagJedugPlaylistIds = remember(playlists, activeProfile?.id) {
-        store.jedagJedugPlaylistIds(activeProfile?.id.orEmpty()).toMutableSet().apply {
-            playlists.filter {
-                it.profileId == activeProfile?.id &&
-                    (it.sourceType.equals("DRIVE", true) || MediaSourceClassifier.isGoogleDriveUrl(it.url)) &&
-                    it.name.trim().equals("JEDAG JEDUG", ignoreCase = true)
-            }.mapTo(this) { it.id }
-        }
-    }
     val eligible = remember(mediaList, activeProfile?.id, driveIds, telegramIds) {
         activeProfile?.id?.let { TikTodFeedPolicy.eligible(mediaList, it, driveIds, telegramIds) }.orEmpty()
     }
@@ -355,7 +346,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val telegramSourceGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     val driveAvatarGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
-    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, jedagJedugPlaylistIds, effectiveAvatarSource) {
+    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, effectiveAvatarSource, driveIds) {
         when (selectedTikTodCategory) {
             0 -> when (effectiveAvatarSource) {
                 "TELEGRAM" -> selectedTelegramPlaylistId?.let {
@@ -363,7 +354,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 }.orEmpty()
                 else -> TikTodFeedPolicy.forAvatar(eligible, effectiveAvatarAssignments, selectedAvatarId)
             }
-            1 -> TikTodFeedPolicy.jedagJedug(mediaList, jedagJedugPlaylistIds, activeProfile?.id.orEmpty())
+            1 -> TikTodFeedPolicy.jedagJedug(
+                items = mediaList,
+                assignments = effectiveAvatarAssignments,
+                avatarIds = TikTodFeedPolicy.pageTwoAvatarIds,
+                profileId = activeProfile?.id.orEmpty(),
+                drivePlaylistIds = driveIds
+            )
             2 -> eligible
             else -> emptyList()
         }
