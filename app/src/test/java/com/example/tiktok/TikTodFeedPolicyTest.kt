@@ -60,7 +60,15 @@ class TikTodFeedPolicyTest {
         val telegram = item("telegram", "TELEGRAM").copy(playlistId = "chat-a")
         val assignments = mapOf("drive" to "p2:balqyz", "telegram" to "p2:balqyz")
         assertEquals(listOf("drive"), TikTodFeedPolicy.forAvatar(listOf(drive, telegram), assignments, "p2:balqyz").map { it.id })
-        assertEquals(listOf("drive"), TikTodFeedPolicy.jedagJedug(listOf(drive, telegram), setOf("drive-list"), "profile-a").map { it.id })
+        assertEquals(
+            listOf("drive"),
+            TikTodFeedPolicy.jedagJedug(
+                listOf(drive, telegram),
+                assignments,
+                listOf("p2:balqyz"),
+                "profile-a"
+            ).map { it.id }
+        )
     }
 
     @Test
@@ -109,18 +117,35 @@ class TikTodFeedPolicyTest {
     }
 
     @Test
-    fun jedagJedugUsesExplicitPlaylistMembershipNotAvatarOwnership() {
+    fun jedagJedugAggregatesAllAssignedPageTwoDriveVideos() {
         val items = listOf(
-            item("page-one").copy(playlistId = "other"),
-            item("jj-one").copy(playlistId = "jedag"),
-            item("jj-two").copy(playlistId = "jedag"),
-            item("p2-but-not-jedag").copy(playlistId = "other"),
-            item("telegram-in-jedag").copy(sourceType = "TELEGRAM", playlistId = "jedag"),
-            item("other-profile-jedag").copy(profileId = "profile-b", playlistId = "jedag")
+            item("page-one"),
+            item("jj-balqyz"),
+            item("jj-ayu"),
+            item("unassigned"),
+            item("telegram", "TELEGRAM"),
+            item("photo", "DRIVE", "PHOTO"),
+            item("unavailable").copy(availabilityStatus = "UNAVAILABLE"),
+            item("other-profile").copy(profileId = "profile-b")
+        )
+        val assignments = mapOf(
+            "page-one" to "p1:balqyz",
+            "jj-balqyz" to "p2:balqyz",
+            "jj-ayu" to "p2:ayu",
+            "unassigned" to "p1:rawina",
+            "telegram" to "p2:balqyz",
+            "photo" to "p2:balqyz",
+            "unavailable" to "p2:balqyz",
+            "other-profile" to "p2:balqyz"
         )
         assertEquals(
-            listOf("jj-one", "jj-two"),
-            TikTodFeedPolicy.jedagJedug(items, setOf("jedag"), "profile-a").map { it.id }
+            listOf("jj-balqyz", "jj-ayu"),
+            TikTodFeedPolicy.jedagJedug(
+                items,
+                assignments,
+                TikTodFeedPolicy.pageTwoAvatarIds,
+                "profile-a"
+            ).map { it.id }
         )
     }
 
@@ -129,7 +154,14 @@ class TikTodFeedPolicyTest {
         val items = listOf(item("assigned"), item("unassigned"))
         val assignments = mapOf("assigned" to "p1:balqyz")
         assertEquals(listOf("assigned"), TikTodFeedPolicy.forAvatar(items, assignments, "p1:balqyz").map { it.id })
-        assertTrue(TikTodFeedPolicy.jedagJedug(items, emptySet(), "profile-a").isEmpty())
+        assertTrue(
+            TikTodFeedPolicy.jedagJedug(
+                items,
+                assignments,
+                TikTodFeedPolicy.pageTwoAvatarIds,
+                "profile-a"
+            ).isEmpty()
+        )
     }
 
     @Test
