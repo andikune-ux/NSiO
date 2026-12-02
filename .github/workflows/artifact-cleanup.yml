@@ -2,7 +2,7 @@ name: NSiO Artifact Cleanup
 
 on:
   schedule:
-    - cron: '0 */3 * * *'
+    - cron: '0 2,5,8,11,14,17,20,23 * * *'
   workflow_dispatch:
 
 permissions:
@@ -75,7 +75,7 @@ jobs:
 
             core.summary
               .addHeading("NSiO Artifact Cleanup")
-              .addBulletList([
+              .addList([
                 `Retained: ${keep.length} newest completed APK artifacts`,
                 `Protected active-run artifacts: ${protectedArtifacts.length}`,
                 `Deleted: ${deleteList.length} older artifacts (subject to API errors)`
