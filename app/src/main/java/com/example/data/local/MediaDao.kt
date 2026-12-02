@@ -13,8 +13,25 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MediaDao {
-    @Query("SELECT * FROM media_items WHERE profileId = :profileId ORDER BY createdAt DESC")
-    fun getMediaForProfile(profileId: String): Flow<List<MediaItem>>
+    // Read large profile catalogs in bounded CursorWindow-sized batches. The
+    // transaction keeps every page on the same database snapshot and preserves
+    // the existing createdAt DESC ordering without dropping older media.
+    @Query("SELECT * FROM media_items WHERE profileId = :profileId ORDER BY createdAt DESC LIMIT :limit OFFSET :offset")
+    suspend fun getMediaForProfilePage(profileId: String, limit: Int, offset: Int): List<MediaItem>
+
+    @Transaction
+    suspend fun getMediaForProfileBatched(profileId: String): List<MediaItem> {
+        val allItems = ArrayList<MediaItem>()
+        val batchSize = 128
+        var offset = 0
+        while (true) {
+            val page = getMediaForProfilePage(profileId, batchSize, offset)
+            allItems.addAll(page)
+            if (page.size < batchSize) break
+            offset += page.size
+        }
+        return allItems
+    }
 
     @Query("SELECT * FROM media_items WHERE profileId = :profileId AND sourceType = :sourceType ORDER BY createdAt DESC")
     fun getMediaBySource(profileId: String, sourceType: String): Flow<List<MediaItem>>
