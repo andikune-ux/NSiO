@@ -2428,56 +2428,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     }
                                 }
                             }
-                            if (managerRecentVideos.isNotEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Text(
-                                        "Baru saja ditonton",
-                                        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
-                                        color = Color.White,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                items(managerRecentVideos, key = { "recent:${it.id}" }) { recentItem ->
-                                    TikTodRecentWatchTile(recentItem) {
-                                        selectedAvatarId = managerTargetAvatarId
-                                        activeProfile?.id?.let { store.setSelectedAvatar(it, managerTargetAvatarId) }
-                                        pendingTelegramMediaId = recentItem.id
-                                        showVideoManager = false
-                                        switchTikTodCategory(0)
-                                    }
-                                }
-                            }
                         }
-                            val recentSectionVisible = avatarProfileGridState.layoutInfo.visibleItemsInfo
-                                .any { it.index >= managerVideos.size }
-                            if (managerRecentVideos.isNotEmpty() &&
-                                !avatarHistoryJumped &&
-                                !avatarProfileGridState.isScrollInProgress &&
-                                !recentSectionVisible
-                            ) {
-                                Surface(
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                                        .size(44.dp).clickable {
-                                            avatarHistoryJumped = true
-                                            profileScrollScope.launch {
-                                                avatarProfileGridState.animateScrollToItem(managerVideos.size)
-                                            }
-                                        },
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.22f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "Lihat baru saja ditonton",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                     Row(
