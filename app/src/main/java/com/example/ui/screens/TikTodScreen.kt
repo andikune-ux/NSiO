@@ -698,7 +698,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             val queuedNewItems = eligible.filter { it.id in pendingNewIds && it.id !in knownIds }
             if (queuedNewItems.isNotEmpty()) {
                 forYouFeed = forYouFeed + queuedNewItems
-                if (selectedTikTodCategory == 2) {
+                if (selectedTikTodCategory == 2 && !standaloneProfileActive) {
                     val currentItem = feed.getOrNull(index)
                     feed = if (currentItem != null) {
                         listOf(currentItem) + forYouFeed.filterNot { it.id == currentItem.id }
@@ -711,7 +711,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
 
     // Each playable category owns an independent queue, current item and playhead.
     // Category switches pause the shared player and restore only the target session.
-    LaunchedEffect(selectedTikTodCategory, selectedAvatarId, categorySource, forYouFeed, pendingTelegramMediaId) {
+    LaunchedEffect(selectedTikTodCategory, selectedAvatarId, categorySource, forYouFeed, pendingTelegramMediaId, standaloneProfileActive) {
+        if (standaloneProfileActive) return@LaunchedEffect
         if (selectedTikTodCategory == 3) {
             viewModel.player.pause()
             activeCategorySessionKey = null
