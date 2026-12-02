@@ -2242,7 +2242,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             store.recentlyWatchedIds(profileId, managerTargetAvatarId)
                 .firstOrNull()
                 ?.let { watchedId -> managerVideos.firstOrNull { it.id == watchedId } }
-                ?.let(::listOf)
+                ?.let { listOf(it) }
         }.orEmpty()
         val latestWatchedIndex = managerRecentVideos.firstOrNull()?.let { latest ->
             managerVideos.indexOfFirst { it.id == latest.id }
