@@ -2240,6 +2240,14 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             store.recentlyWatchedIds(profileId, managerTargetAvatarId)
                 .mapNotNull { watchedId -> managerVideos.firstOrNull { it.id == watchedId } }
         }.orEmpty()
+        val latestWatchedIndex = managerRecentVideos.firstOrNull()?.let { latest ->
+            managerVideos.indexOfFirst { it.id == latest.id }
+        } ?: -1
+        LaunchedEffect(showVideoManager, managerTargetAvatarId, latestWatchedIndex) {
+            if (showVideoManager && latestWatchedIndex >= 0) {
+                avatarProfileGridState.animateScrollToItem(latestWatchedIndex)
+            }
+        }
         val unassignedManagerVideos = eligible.filter {
             TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments).isNullOrBlank()
         }
@@ -2320,6 +2328,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Video Avatar", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        IconButton(
+                            enabled = latestWatchedIndex >= 0,
+                            onClick = {
+                                if (latestWatchedIndex >= 0) profileScrollScope.launch {
+                                    avatarProfileGridState.animateScrollToItem(latestWatchedIndex)
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Ke video terakhir ditonton", tint = Color.White)
+                        }
                         if (selectedAssignedVideoIds.isNotEmpty()) {
                             Text("${selectedAssignedVideoIds.size} dipilih", color = Color(0xFF9DDCCB),
                                 fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -2764,8 +2782,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 .filter { it.type.equals("VIDEO", true) }
         }
         val recentlyWatchedIds = activeProfile?.id?.let { profileId ->
-            store.recentlyWatchedIds(profileId, "telegram:${selectedTelegramPlaylist.id}").toSet()
+            store.recentlyWatchedIds(profileId, "telegram:${selectedTelegramPlaylist.id}")
         }.orEmpty()
+        val latestWatchedIndex = recentlyWatchedIds.firstOrNull()?.let { latestId ->
+            playlistItems.indexOfFirst { it.id == latestId }
+        } ?: -1
+        LaunchedEffect(showTelegramPlaylistProfile, selectedTelegramPlaylist.id, latestWatchedIndex) {
+            if (showTelegramPlaylistProfile && latestWatchedIndex >= 0) {
+                telegramProfileGridState.animateScrollToItem(latestWatchedIndex)
+            }
+        }
         Dialog(
             onDismissRequest = { closeProfileAndRestoreBackground() },
             properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2787,6 +2813,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(selectedTelegramPlaylist.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text("${playlistItems.size} video", color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
+                        }
+                        IconButton(
+                            enabled = latestWatchedIndex >= 0,
+                            onClick = {
+                                if (latestWatchedIndex >= 0) profileScrollScope.launch {
+                                    telegramProfileGridState.animateScrollToItem(latestWatchedIndex)
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Ke video terakhir ditonton", tint = Color.White)
                         }
                         IconButton(onClick = { closeProfileAndRestoreBackground() }) {
                             Icon(Icons.Default.Close, contentDescription = "Tutup", tint = Color.White)
