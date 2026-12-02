@@ -2236,9 +2236,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         val managerVideos = TikTodFeedPolicy.forAvatar(
             eligible, effectiveAvatarAssignments, managerTargetAvatarId
         )
+        // Only the newest watched item from the source associated with this profile
+        // receives the "recently watched" marker. The arrow uses this same target.
         val managerRecentVideos = activeProfile?.id?.let { profileId ->
             store.recentlyWatchedIds(profileId, managerTargetAvatarId)
-                .mapNotNull { watchedId -> managerVideos.firstOrNull { it.id == watchedId } }
+                .firstOrNull()
+                ?.let { watchedId -> managerVideos.firstOrNull { it.id == watchedId } }
+                ?.let(::listOf)
         }.orEmpty()
         val latestWatchedIndex = managerRecentVideos.firstOrNull()?.let { latest ->
             managerVideos.indexOfFirst { it.id == latest.id }
@@ -2781,8 +2785,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             TikTodFeedPolicy.forTelegramPlaylist(mediaList, profileTelegramPlaylist.id)
                 .filter { it.type.equals("VIDEO", true) }
         }
+        // Keep one marker only: the newest watched video from this Telegram source.
+        // The jump button below resolves to this same ID.
         val recentlyWatchedIds = activeProfile?.id?.let { profileId ->
             store.recentlyWatchedIds(profileId, "telegram:${profileTelegramPlaylist.id}")
+                .firstOrNull()
+                ?.let(::listOf)
         }.orEmpty()
         val latestWatchedIndex = recentlyWatchedIds.firstOrNull()?.let { latestId ->
             playlistItems.indexOfFirst { it.id == latestId }
