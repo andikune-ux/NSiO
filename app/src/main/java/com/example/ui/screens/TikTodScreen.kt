@@ -745,14 +745,19 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     // make a stale item appear to be skipped.
     LaunchedEffect(
         playerState.isPlaying, media?.id, activeProfile?.id,
-        selectedTikTodCategory, selectedAvatarId, effectiveAvatarSource, selectedTelegramPlaylistId
+        selectedTikTodCategory, selectedAvatarId, effectiveAvatarSource, selectedTelegramPlaylistId,
+        standaloneProfileActive, standaloneProfileKind, managerTargetAvatarId
     ) {
         val profileId = activeProfile?.id
         if (media != null && profileId != null) {
-            val historyCollectionKey = if (effectiveAvatarSource == "TELEGRAM") {
-                selectedTelegramPlaylistId?.let { "telegram:$it" }
-            } else selectedAvatarId
-            if (selectedTikTodCategory == 0 && !historyCollectionKey.isNullOrBlank()) {
+            val historyCollectionKey = when {
+                standaloneProfileActive && standaloneProfileKind == "TELEGRAM" ->
+                    selectedTelegramPlaylistId?.let { "telegram:$it" }
+                standaloneProfileActive && standaloneProfileKind == "DRIVE" -> managerTargetAvatarId
+                effectiveAvatarSource == "TELEGRAM" -> selectedTelegramPlaylistId?.let { "telegram:$it" }
+                else -> selectedAvatarId
+            }
+            if ((standaloneProfileActive || selectedTikTodCategory == 0) && !historyCollectionKey.isNullOrBlank()) {
                 if (media.type.equals("PHOTO", true)) {
                     store.markRecentlyWatched(profileId, historyCollectionKey, media.id)
                 } else if (playerState.isPlaying) {
