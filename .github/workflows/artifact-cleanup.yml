@@ -1,83 +1,198 @@
-name: NSiO Artifact Cleanup
+name: Cross-Repository Artifact Cleanup
 
 on:
   schedule:
+    # Every 3 hours, aligned to 00:00 WIB (17:00 UTC on the previous day).
     - cron: '0 2,5,8,11,14,17,20,23 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview deletions without deleting artifacts"
+        required: true
+        type: boolean
+        default: true
 
 permissions:
-  actions: write
+  contents: read
 
 concurrency:
-  group: nsio-artifact-cleanup
+  group: cross-repository-artifact-cleanup
   cancel-in-progress: false
 
 jobs:
   cleanup:
-    name: 🧹 Retain 3 Newest NSiO APK Artifacts
+    name: 🧹 Keep 3 newest artifacts per type and repository
     runs-on: ubuntu-latest
     steps:
-      - name: Prune old APK build artifacts
+      - name: Clean artifacts across andikune-ux repositories
         uses: actions/github-script@v7
+        env:
+          CROSS_REPO_ACTIONS_TOKEN: ${{ secrets.CROSS_REPO_ACTIONS_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
         with:
           script: |
-            const { owner, repo } = context.repo;
-            const runs = await github.paginate(
-              github.rest.actions.listWorkflowRunsForRepo,
-              { owner, repo, per_page: 100 }
-            );
-            const activeRunIds = new Set(
-              runs.filter(run => run.status !== "completed").map(run => run.id)
-            );
+            const token = process.env.CROSS_REPO_ACTIONS_TOKEN;
+            if (!token) {
+              core.setFailed(
+                "Missing CROSS_REPO_ACTIONS_TOKEN. Add a fine-grained PAT with Actions: Read and write access to all target repositories."
+              );
+              return;
+            }
 
-            const allArtifacts = await github.paginate(
-              github.rest.actions.listArtifactsForRepo,
-              { owner, repo, per_page: 100 }
-            );
+            const { getOctokit } = require("@actions/github");
+            const octokit = getOctokit(token);
+            const dryRun = process.env.DRY_RUN === "true";
 
-            const apkArtifacts = allArtifacts.filter(artifact =>
-              !artifact.expired && /^NSiO-v/.test(artifact.name)
-            );
+            // Repositories visible under andikune-ux when this workflow was configured.
+            // Add newly created repositories here so they are included in future cleanup runs.
+            const repositories = [
+              "Masjid.io",
+              "MemecioApp",
+              "iOControll-TV",
+              "NSiO",
+              "HOME.iO-TV",
+              "dev.andikune-apps",
+              "Robot-Asisten-iO",
+              "Keyboard-iO",
+              "masjid-by-Hercules",
+              "IO-Tools-Dev14",
+              "Rental-iO",
+              "ai-rulebook",
+              "IO-Invitation-Studio",
+              "icon",
+              "vaira-ai",
+              "H-P-i-O",
+              "KiOSK---iO",
+              "iO-KNX"
+            ];
 
-            const protectedArtifacts = apkArtifacts.filter(artifact =>
-              artifact.workflow_run?.id && activeRunIds.has(artifact.workflow_run.id)
-            );
-            const completedArtifacts = apkArtifacts.filter(artifact =>
-              !artifact.workflow_run?.id || !activeRunIds.has(artifact.workflow_run.id)
-            );
+            let totalDeleted = 0;
+            let totalWouldDelete = 0;
+            let totalProtected = 0;
+            let totalErrors = 0;
+            const summaryRows = [];
 
-            completedArtifacts.sort((a, b) =>
-              Date.parse(b.created_at) - Date.parse(a.created_at)
-            );
+            for (const repo of repositories) {
+              core.info(`Checking andikune-ux/${repo}`);
 
-            const keep = completedArtifacts.slice(0, 3);
-            const deleteList = completedArtifacts.slice(3);
-
-            core.info(`Completed APK artifacts: ${completedArtifacts.length}`);
-            core.info(`Protected artifacts from active runs: ${protectedArtifacts.length}`);
-            core.info(`Keeping newest 3 completed APK artifacts; deleting ${deleteList.length} older artifacts.`);
-
-            for (const artifact of deleteList) {
               try {
-                await github.rest.actions.deleteArtifact({
-                  owner, repo, artifact_id: artifact.id
-                });
-                core.info(`Deleted ${artifact.name} (created ${artifact.created_at}).`);
-              } catch (error) {
-                if (error.status === 404) continue;
-                if ([403, 429].includes(error.status) || error.status >= 500) {
-                  core.warning(`Deletion stopped due to API limits or server error: ${error.message}`);
-                  break;
+                const runs = await octokit.paginate(
+                  octokit.rest.actions.listWorkflowRunsForRepo,
+                  { owner: "andikune-ux", repo, per_page: 100 }
+                );
+                const activeRunIds = new Set(
+                  runs.filter(run => run.status !== "completed").map(run => run.id)
+                );
+
+                const artifacts = await octokit.paginate(
+                  octokit.rest.actions.listArtifactsForRepo,
+                  { owner: "andikune-ux", repo, per_page: 100 }
+                );
+
+                // Expired artifacts are already unavailable and are not counted.
+                // Artifacts belonging to active workflow runs are protected.
+                const available = artifacts.filter(artifact => !artifact.expired);
+                const protectedArtifacts = available.filter(artifact =>
+                  artifact.workflow_run?.id && activeRunIds.has(artifact.workflow_run.id)
+                );
+                const completedArtifacts = available.filter(artifact =>
+                  !artifact.workflow_run?.id || !activeRunIds.has(artifact.workflow_run.id)
+                );
+
+                const byType = new Map();
+                for (const artifact of completedArtifacts) {
+                  const type = artifact.name || "(unnamed)";
+                  if (!byType.has(type)) byType.set(type, []);
+                  byType.get(type).push(artifact);
                 }
-                throw error;
+
+                let repoDeleted = 0;
+                let repoWouldDelete = 0;
+                let repoKept = 0;
+                let repoError = false;
+
+                for (const [type, group] of byType) {
+                  group.sort((a, b) =>
+                    Date.parse(b.created_at) - Date.parse(a.created_at)
+                  );
+
+                  const keep = group.slice(0, 3);
+                  const deleteList = group.slice(3);
+                  repoKept += keep.length;
+
+                  core.info(
+                    `andikune-ux/${repo} | ${type}: keeping ${keep.length}, pruning ${deleteList.length}`
+                  );
+
+                  for (const artifact of deleteList) {
+                    if (dryRun) {
+                      repoWouldDelete++;
+                      core.info(`DRY RUN: would delete ${artifact.name} #${artifact.id}`);
+                      continue;
+                    }
+
+                    try {
+                      await octokit.rest.actions.deleteArtifact({
+                        owner: "andikune-ux",
+                        repo,
+                        artifact_id: artifact.id
+                      });
+                      repoDeleted++;
+                      core.info(`Deleted ${artifact.name} #${artifact.id}`);
+                    } catch (error) {
+                      if (error.status === 404) continue;
+                      totalErrors++;
+                      repoError = true;
+                      core.warning(
+                        `Stopping deletions for andikune-ux/${repo} after API error ${error.status}: ${error.message}`
+                      );
+                      break;
+                    }
+                  }
+
+                  if (repoError) break;
+                }
+
+                totalDeleted += repoDeleted;
+                totalWouldDelete += repoWouldDelete;
+                totalProtected += protectedArtifacts.length;
+
+                summaryRows.push([
+                  `andikune-ux/${repo}`,
+                  String(byType.size),
+                  String(repoKept),
+                  String(protectedArtifacts.length),
+                  String(dryRun ? repoWouldDelete : repoDeleted),
+                  repoError ? "API error; stopped this repo" : "OK"
+                ]);
+              } catch (error) {
+                totalErrors++;
+                core.warning(`Could not process andikune-ux/${repo}: ${error.message}`);
+                summaryRows.push([
+                  `andikune-ux/${repo}`, "-", "-", "-", "-", `ERROR: ${error.message}`
+                ]);
               }
             }
 
             core.summary
-              .addHeading("NSiO Artifact Cleanup")
-              .addList([
-                `Retained: ${keep.length} newest completed APK artifacts`,
-                `Protected active-run artifacts: ${protectedArtifacts.length}`,
-                `Deleted: ${deleteList.length} older artifacts (subject to API errors)`
+              .addHeading("Cross-Repository Artifact Cleanup")
+              .addRaw(dryRun
+                ? "Mode: DRY RUN — no artifacts were deleted.\n\n"
+                : "Mode: LIVE — old artifacts were deleted.\n\n")
+              .addTable([
+                [
+                  { data: "Repository", header: true },
+                  { data: "Artifact types", header: true },
+                  { data: "Kept", header: true },
+                  { data: "Protected active", header: true },
+                  { data: dryRun ? "Would delete" : "Deleted", header: true },
+                  { data: "Result", header: true }
+                ],
+                ...summaryRows
               ])
+              .addRaw(`\nTotal deleted: ${totalDeleted}\nTotal would delete: ${totalWouldDelete}\nProtected active-run artifacts: ${totalProtected}\nErrors: ${totalErrors}\n`)
               .write();
+
+            if (totalErrors > 0) {
+              core.setFailed(`Cleanup finished with ${totalErrors} repository/API error(s). Review the summary before rerunning.`);
+            }
