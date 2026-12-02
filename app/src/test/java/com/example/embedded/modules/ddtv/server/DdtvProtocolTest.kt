@@ -132,19 +132,123 @@ class DdtvProtocolTest {
     }
 
     @Test
-    fun streamResolverDoesNotInventAnIndexPlaylistWhenServerReturnsNoUrl() {
+    fun streamResolverBuildsSignedPlaylistFromDetailToken() {
+        val sig = fakeSig("YMDS-290")
+        val streams = DdtvStreamResolver.resolve(
+            JSONObject()
+                .put("code", "YMDS-290")
+                .put("domain", "v8.ddtvhd.com"),
+            JSONObject()
+                .put("code", "YMDS-290")
+                .put("sig", sig)
+        )
+
+        assertTrue(streams.isNotEmpty())
+        assertEquals("https://v8.ddtvhd.com/YMDS-290/index.m3u8", streams.first().url)
+        assertEquals("hls", streams.first().manifestType)
+        assertEquals("okhttp/4.12.0", streams.first().headers["User-Agent"])
+        assertEquals(sig, streams.first().headers["Authorization"])
+    }
+
+    @Test
+    fun streamResolverUsesVideoCodeAndMirrorsWhenHostIsStale() {
+        val streams = DdtvStreamResolver.resolve(
+            JSONObject()
+                .put("code", "FC2PPV-4899471")
+                .put("domain", "www.dead-domain.example"),
+            JSONObject().put("sig", "signature-token")
+        )
+
+        assertTrue(streams.any { it.url == "https://v8.ddtvhd.com/FC2PPV-4899471/index.m3u8" })
+        assertTrue(streams.all { it.manifestType == "hls" })
+    }
+
+    @Test
+    fun streamResolverRejectsUnsafePlaylistPath() {
         var rejected = false
         try {
             DdtvStreamResolver.resolve(
-                JSONObject()
-                    .put("code", "movie_123")
-                    .put("domains", JSONArray().put("media.example.test")),
-                JSONObject().put("sig", "signature-token")
+                JSONObject().put("code", "movie_123").put("domain", "media.example.test"),
+                JSONObject().put("sig", fakeSig("../etc/passwd"))
             )
         } catch (_: IOException) {
             rejected = true
         }
         assertTrue(rejected)
+    }
+
+    @Test
+    fun contentFieldsBuildsDdtvCoverUrlsFromFlags() {
+        val video = JSONObject()
+            .put("code", "STARS-822")
+            .put("domain", "v9.ddtvhd.com")
+            .put("cover_full", true)
+            .put("cover_thumb", true)
+            .put("highlights", true)
+
+        // Grids request one source and get the small thumb; detail/playback
+        // pass the detail payload as a second source and get the full cover.
+        assertEquals(
+            "https://v9.ddtvhd.com/STARS-822/cover_thumb.jpg",
+            DdtvContentFields.imageUrl(video)
+        )
+        assertEquals(
+            "https://v9.ddtvhd.com/STARS-822/cover_full.jpg",
+            DdtvContentFields.imageUrl(video, JSONObject())
+        )
+    }
+
+    @Test
+    fun contentFieldsUsesHighlightsCoverAndLocalizedTitle() {
+        val video = JSONObject()
+            .put("code", "YMDS-290")
+            .put("domain", "v8.ddtvhd.com")
+            .put("highlights", true)
+            .put(
+                "titles",
+                JSONArray().put(JSONObject().put("lang", "id").put("title", "Judul Indonesia"))
+            )
+
+        assertEquals("Judul Indonesia", DdtvContentFields.title(video))
+        assertEquals(
+            "https://v8.ddtvhd.com/YMDS-290/highlights_cover.jpg",
+            DdtvContentFields.imageUrl(video, JSONObject())
+        )
+    }
+
+    @Test
+    fun contentFieldsReadsActressNamesFromObjects() {
+        val detail = JSONObject().put(
+            "actresses",
+            JSONArray().put(
+                JSONObject()
+                    .put("name_romaji", "Mana Sakura")
+                    .put("name_kanji", "紗倉まな")
+            )
+        )
+
+        assertEquals(
+            "Mana Sakura",
+            DdtvContentFields.metadataValue(JSONObject(), detail, "actresses")
+        )
+    }
+
+    @Test
+    fun contentFieldsFormatsDurationAndViewCounts() {
+        assertEquals("2 j 33 mnt", DdtvContentFields.formatDuration("9214"))
+        assertEquals("2 mnt 5 dtk", DdtvContentFields.formatDuration("125"))
+        assertEquals("993.1 rb", DdtvContentFields.formatCount("993103"))
+        assertEquals("1 jt", DdtvContentFields.formatCount("1000000"))
+    }
+
+    private fun fakeSig(path: String): String {
+        fun encode(value: String): String = DdtvBase64.encode(value.toByteArray(Charsets.UTF_8))
+            .trimEnd('=')
+            .replace('+', '-')
+            .replace('/', '_')
+        val header = encode("""{"alg":"HS256","typ":"JWT"}""")
+        val payload = encode("""{"path":"$path","exp":${System.currentTimeMillis() / 1000 + 600}}""")
+        return "Bearer $header.$payload.signature"
     }
 
     @Test

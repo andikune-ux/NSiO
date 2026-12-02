@@ -37,6 +37,8 @@ import com.example.data.telegram.telegramPlaybackUrl
 import com.example.data.telegram.resolveTelegramPlaybackFormat
 import kotlin.coroutines.resume
 import com.example.data.plugin.PluginManager
+import com.example.data.plugin.CloudStreamStream
+import com.example.embedded.modules.ddtv.server.DdtvStream
 import com.example.player.PlayerRuntime
 import com.example.player.normalizePlaybackUrl
 import com.example.player.shouldUseNativePlayer
@@ -2797,16 +2799,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun playDdtvMedia(item: MediaItem, headers: Map<String, String>, streamType: String) {
+    fun playDdtvMedia(item: MediaItem, streams: List<DdtvStream>) {
+        val primary = streams.firstOrNull() ?: return
         // DDTV streams carry provider-specific authorization and may have no
         // recognizable file extension, so preserve headers and MIME explicitly.
+        // Mirrors are handed to the player so a stale CDN host fails over
+        // without another API round trip.
+        val pluginStreams = streams.mapIndexed { index, stream ->
+            CloudStreamStream(
+                pluginName = "DDTV",
+                providerName = "DDTV",
+                name = if (index == 0) "Utama" else "Mirror ${index + 1}",
+                source = "DDTV",
+                url = stream.url,
+                referer = "",
+                headers = stream.headers,
+                quality = streams.size - index,
+                streamType = stream.manifestType
+            )
+        }
         syncPlaybackQueue(item)
         _playbackPreparationMessage.value = null
         _currentlyPlaying.value = item
         val streamExtension = runCatching {
-            java.net.URI(item.url).path.orEmpty().substringAfterLast('.', "").lowercase()
+            java.net.URI(primary.url).path.orEmpty().substringAfterLast('.', "").lowercase()
         }.getOrDefault("")
-        val mimeType = when (streamType.lowercase()) {
+        val mimeType = when (primary.manifestType.lowercase()) {
             "hls", "m3u8" -> "application/x-mpegURL"
             "dash", "mpd" -> "application/dash+xml"
             "progressive", "mp4" -> when (streamExtension) {
@@ -2824,11 +2842,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             else -> null
         }
         player.playWithMimeType(
-            url = normalizePlaybackUrl(item.url),
+            url = normalizePlaybackUrl(primary.url),
             title = item.title,
             startPositionMs = item.progressMs,
-            requestHeaders = headers,
+            requestHeaders = primary.headers,
             mimeType = mimeType,
+            pluginStreams = pluginStreams,
             mediaCacheKey = item.sourceType + ":" + item.id
         )
         startPlaybackProgressPersistence(item)

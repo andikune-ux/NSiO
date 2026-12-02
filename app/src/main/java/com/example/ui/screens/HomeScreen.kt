@@ -2175,12 +2175,22 @@ fun HomeScreen(
                 ddtvScope.launch {
                     try {
                         val videoType = video.optInt("video_type", category.videoType)
-                        val detail = ddtvDetailPayload ?: embeddedModuleManager.fetchDdtvDetail(videoId, videoType)
+                        // `sig` expires after ~10 minutes, so always refresh the
+                        // detail payload when playback starts instead of reusing
+                        // the cached copy from the detail dialog.
+                        val detail = embeddedModuleManager.fetchDdtvDetail(videoId, videoType)
+                        ddtvDetailPayload = detail
                         val streams = embeddedModuleManager.resolveDdtvStreams(video, detail)
-                        val stream = streams.getOrNull(ddtvSelectedStreamIndex) ?: streams.firstOrNull()
-                            ?: throw IllegalStateException("Link streaming DDTV belum tersedia.")
+                        if (streams.isEmpty()) throw IllegalStateException("Link streaming DDTV belum tersedia.")
+                        val ordered = if (ddtvSelectedStreamIndex in streams.indices) {
+                            listOf(streams[ddtvSelectedStreamIndex]) +
+                                streams.filterIndexed { index, _ -> index != ddtvSelectedStreamIndex }
+                        } else {
+                            streams
+                        }
+                        val stream = ordered.first()
                         val title = DdtvContentFields.title(video, videoId)
-                        val thumbnail = DdtvContentFields.imageUrl(video, ddtvDetailPayload)
+                        val thumbnail = DdtvContentFields.imageUrl(video, detail)
                         viewModel.playDdtvMedia(
                             item = MediaItem(
                                 id = "ddtv:$videoId:${System.currentTimeMillis()}",
@@ -2192,8 +2202,7 @@ fun HomeScreen(
                                 sourceType = "DDTV",
                                 category = category.name
                             ),
-                            headers = stream.headers,
-                            streamType = stream.manifestType
+                            streams = ordered
                         )
                         showDdtvPrototypeDialog = false
                         embeddedModuleManager.stop("dev.andikune.nsio.ddtv")
@@ -2376,7 +2385,7 @@ fun HomeScreen(
                             selectedDetail?.let { detail ->
                                 val metadata = listOf(
                                     "Deskripsi" to arrayOf("description", "intro", "content", "desc", "vod_content", "vod_blurb"),
-                                    "Pemeran" to arrayOf("actor", "actors", "vod_actor", "cast"),
+                                    "Pemeran" to arrayOf("actresses", "actor", "actors", "vod_actor", "cast"),
                                     "Sutradara" to arrayOf("director", "vod_director"),
                                     "Studio" to arrayOf("studio", "publisher", "vod_publisher", "vod_studio"),
                                     "Tahun" to arrayOf("year", "release_date", "vod_year"),
@@ -2390,13 +2399,18 @@ fun HomeScreen(
                                 metadata.forEach { (label, keys) ->
                                     val display = DdtvContentFields.metadataValue(selectedVideo, detail, *keys)
                                     if (display.isNotBlank()) {
+                                        val shown = when (label) {
+                                            "Durasi" -> DdtvContentFields.formatDuration(display)
+                                            "Ditonton" -> DdtvContentFields.formatCount(display)
+                                            else -> display
+                                        }
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Material3Text(
                                                 label,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
-                                            Material3Text(display, style = MaterialTheme.typography.bodyMedium)
+                                            Material3Text(shown, style = MaterialTheme.typography.bodyMedium)
                                         }
                                     }
                                 }

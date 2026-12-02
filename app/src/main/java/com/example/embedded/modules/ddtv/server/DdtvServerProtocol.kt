@@ -357,6 +357,21 @@ internal object DdtvServerUrlPolicy {
     }
 }
 
+/**
+ * DDTV never returns a playback URL in `jav_detail`. It returns a signed token
+ * whose payload carries the playlist path, and the catalog item carries a CDN
+ * host. The player is expected to build `https://<host>/<path>/index.m3u8`.
+ * These hosts are interchangeable mirrors that serve the same bucket, used when
+ * the item host is stale or points at a dead domain.
+ */
+internal val ddtvMirrorHosts = listOf(
+    "v8.ddtvhd.com",
+    "v6.ddtvhd.com",
+    "v5.ddtvhd.com",
+    "v2.ddtvhd.com",
+    "v9.ddtvhd.com"
+)
+
 internal object DdtvStreamResolver {
     private val urlKeys = setOf(
         "url", "play_url", "playurl", "video_url", "videourl",
@@ -388,8 +403,9 @@ internal object DdtvStreamResolver {
         }
         addBase(video.optString("domain", ""), bases)
 
-        // Use playback URLs returned by the server first. Do not fabricate a
-        // /<code>/index.m3u8 path: the DDTV API does not guarantee that route.
+        // Use playback URLs returned by the server when present. Current DDTV
+        // revisions do not send one, so fall back to the signed playlist route
+        // that the official player builds from `sig` + the item domain.
         val candidates = linkedSetOf<String>()
         collectPlaybackUrls(detail, candidates, 0)
         collectPlaybackUrls(video, candidates, 0)
@@ -398,6 +414,9 @@ internal object DdtvStreamResolver {
         candidates.forEach { raw ->
             val absolute = resolveCandidate(raw, bases) ?: return@forEach
             resolved.add(absolute)
+        }
+        if (resolved.isEmpty()) {
+            resolved.addAll(buildServerPlaybackUrls(video, detail, signature, bases))
         }
         if (resolved.isEmpty()) {
             throw IOException("Respons detail DDTV tidak memuat URL streaming yang valid. Server tidak memberikan link pemutaran.")
@@ -410,6 +429,68 @@ internal object DdtvStreamResolver {
             if (it.isEmpty()) throw IOException("URL dari server DDTV bukan format media yang didukung.")
         }
     }
+
+    private fun buildServerPlaybackUrls(
+        video: JSONObject,
+        detail: JSONObject,
+        signature: String,
+        bases: Set<String>
+    ): List<String> {
+        val path = playbackPath(video, detail, signature) ?: return emptyList()
+        val hosts = linkedSetOf<String>()
+        // Keep a working CDN host first, then mirrors, then any other host the
+        // catalog reported (some revisions ship an ad domain that does not
+        // resolve).
+        bases.filter { it.isDdtvHost() }.forEach(hosts::add)
+        ddtvMirrorHosts.forEach { addBase(it, hosts) }
+        bases.filterNot { it.isDdtvHost() }.forEach(hosts::add)
+
+        return hosts.mapNotNull { base ->
+            val url = "$base/$path/index.m3u8"
+            url.takeIf(DdtvServerUrlPolicy::isPublicHttps)
+        }
+    }
+
+    private fun playbackPath(
+        video: JSONObject,
+        detail: JSONObject,
+        signature: String
+    ): String? {
+        // When the token carries a path, it is authoritative; never fall back
+        // to a catalog code that the token did not authorize.
+        signaturePath(signature)?.let { signed ->
+            return runCatching { DdtvServerUrlPolicy.validateVideoCode(signed) }.getOrNull()
+        }
+        val candidates = sequenceOf(
+            detail.optString("code", ""),
+            video.optString("code", "")
+        )
+        for (raw in candidates) {
+            val value = raw.orEmpty().trim()
+            if (value.isEmpty()) continue
+            runCatching { return DdtvServerUrlPolicy.validateVideoCode(value) }
+        }
+        return null
+    }
+
+    /**
+     * `sig` is `Bearer <jwt>`; the JWT payload is URL-safe Base64 without
+     * padding and contains `{"path":"<playlist slug>","exp":<epoch>}`.
+     */
+    private fun signaturePath(signature: String): String? {
+        val token = signature.substringAfter(' ', signature).trim()
+        val payload = token.split('.').getOrNull(1) ?: return null
+        if (payload.isBlank() || payload.length > 8_192) return null
+        val normalized = payload.replace('-', '+').replace('_', '/')
+        return runCatching {
+            val bytes = DdtvBase64.decode(normalized)
+            JSONObject(String(bytes, StandardCharsets.UTF_8)).optString("path", "").trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun String.isDdtvHost(): Boolean =
+        URI(this).host.orEmpty().lowercase(Locale.ROOT)
+            .let { it == "ddtvhd.com" || it.endsWith(".ddtvhd.com") }
 
     private fun addBase(raw: String, output: MutableSet<String>) {
         val value = raw.trim()

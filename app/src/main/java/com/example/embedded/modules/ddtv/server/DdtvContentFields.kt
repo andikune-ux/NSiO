@@ -36,18 +36,104 @@ object DdtvContentFields {
     }
 
     fun title(video: JSONObject, fallbackId: Long = id(video)): String {
-        return sequenceOf("title", "name", "video_name", "vod_name", "vod_title", "movie_name", "resource_name")
+        localizedTitle(video)?.let { return it }
+        return sequenceOf(
+            "title", "name", "video_name", "vod_name", "vod_title", "movie_name",
+            "resource_name", "title_en", "title_ja", "code"
+        )
             .map { video.optString(it, "").trim() }
             .firstOrNull { it.isNotBlank() && it != "null" }
             ?: "DDTV • Video $fallbackId"
     }
 
+    private fun localizedTitle(video: JSONObject): String? {
+        val titles = video.optJSONArray("titles") ?: return null
+        val entries = (0 until minOf(titles.length(), 16))
+            .mapNotNull { titles.optJSONObject(it) }
+            .mapNotNull { entry ->
+                val title = entry.optString("title", "").trim()
+                if (title.isBlank() || title == "null") null
+                else entry.optString("lang", "").trim().lowercase(Locale.ROOT) to title
+            }
+        for (lang in listOf("id", "en", "ja", "zh", "vi")) {
+            entries.firstOrNull { it.first == lang }?.let { return it.second }
+        }
+        return entries.firstOrNull()?.second
+    }
+
     fun imageUrl(vararg sources: JSONObject?): String {
-        for (source in sources.filterNotNull()) {
+        val present = sources.filterNotNull()
+        // DDTV returns cover flags instead of URLs. The official player builds
+        // `https://<cdn>/<code>/cover_full.jpg` (or `cover_thumb.jpg` /
+        // `highlights_cover.jpg`), so derive it before falling back to generic
+        // field scraping used by other module revisions.
+        builtCoverUrl(present, preferFull = present.size > 1)?.let { return it }
+        for (source in present) {
             val raw = findImage(source, 0) ?: continue
             normalizeImageUrl(raw, source)?.let { return it }
         }
         return ""
+    }
+
+    private fun builtCoverUrl(sources: List<JSONObject>, preferFull: Boolean): String? {
+        val flags = sources.firstOrNull {
+            it.has("cover_full") || it.has("cover_thumb") || it.has("highlights")
+        } ?: sources.firstOrNull() ?: return null
+        val rawCode = sequenceOf(flags, *sources.toTypedArray())
+            .map { it.optString("code", "").trim() }
+            .firstOrNull { it.isNotEmpty() } ?: return null
+        val code = runCatching { DdtvServerUrlPolicy.validateVideoCode(rawCode) }.getOrNull()
+            ?: return null
+        val file = when {
+            preferFull && flags.optBoolean("cover_full") -> "cover_full.jpg"
+            flags.optBoolean("cover_thumb") -> "cover_thumb.jpg"
+            flags.optBoolean("cover_full") -> "cover_full.jpg"
+            flags.optBoolean("highlights") -> "highlights_cover.jpg"
+            else -> return null
+        }
+        val hosts = sources.flatMap(::coverDomains)
+        val host = hosts.firstOrNull { it.isDdtvHost() } ?: ddtvMirrorHosts.first()
+        return "https://$host/$code/$file"
+    }
+
+    private fun coverDomains(source: JSONObject): List<String> {
+        val hosts = mutableListOf<String>()
+        source.optJSONArray("domains")?.let { domains ->
+            for (index in 0 until minOf(domains.length(), 8)) {
+                domains.optString(index, "").trim().takeIf { it.isNotEmpty() }?.let(hosts::add)
+            }
+        }
+        source.optString("domain", "").trim().takeIf { it.isNotEmpty() }?.let(hosts::add)
+        return hosts.mapNotNull { raw ->
+            val candidate = if (raw.startsWith("https://", true)) raw else "https://$raw"
+            runCatching { URI(candidate).host?.lowercase(Locale.ROOT) }.getOrNull()
+                ?.takeIf { it.contains('.') }
+        }
+    }
+
+    private fun String.isDdtvHost(): Boolean =
+        this == "ddtvhd.com" || endsWith(".ddtvhd.com")
+
+    fun formatDuration(raw: String): String {
+        val seconds = raw.trim().toLongOrNull() ?: return raw
+        if (seconds <= 0L) return raw
+        val hours = seconds / 3600
+        val minutes = (seconds % 3600) / 60
+        val remaining = seconds % 60
+        return when {
+            hours > 0 -> "$hours j $minutes mnt"
+            minutes > 0 -> "$minutes mnt $remaining dtk"
+            else -> "$remaining dtk"
+        }
+    }
+
+    fun formatCount(raw: String): String {
+        val value = raw.trim().replace(".", "").replace(",", "").toLongOrNull() ?: return raw
+        if (value < 1_000L) return value.toString()
+        return when {
+            value >= 1_000_000L -> String.format(Locale.US, "%.1f jt", value / 1_000_000.0)
+            else -> String.format(Locale.US, "%.1f rb", value / 1_000.0)
+        }.replace(".0 ", " ")
     }
 
     fun metadataValue(video: JSONObject, detail: JSONObject?, vararg keys: String): String {
@@ -56,10 +142,20 @@ object DdtvContentFields {
                 val value = source.opt(key) ?: continue
                 if (value == JSONObject.NULL) continue
                 val text = when (value) {
-                    is JSONArray -> (0 until value.length()).mapNotNull { value.opt(it)?.toString() }
-                        .filter { it.isNotBlank() && it != "null" }.joinToString(" • ")
-                    is JSONObject -> sequenceOf("name", "title", "value", "label")
-                        .map { value.optString(it, "").trim() }
+                    is JSONArray -> (0 until value.length()).mapNotNull { index ->
+                        when (val entry = value.opt(index)) {
+                            is JSONObject -> sequenceOf(
+                                "name_romaji", "name", "name_kanji", "name_kana",
+                                "title", "value", "label"
+                            ).map { entry.optString(it, "").trim() }
+                                .firstOrNull { it.isNotBlank() && it != "null" }
+                            else -> entry?.toString()?.trim()
+                        }
+                    }.filter { it.isNotBlank() && it != "null" }.joinToString(" • ")
+                    is JSONObject -> sequenceOf(
+                        "name_romaji", "name", "name_kanji", "name_kana",
+                        "title", "value", "label"
+                    ).map { value.optString(it, "").trim() }
                         .firstOrNull { it.isNotBlank() }.orEmpty()
                     else -> value.toString().trim()
                 }
