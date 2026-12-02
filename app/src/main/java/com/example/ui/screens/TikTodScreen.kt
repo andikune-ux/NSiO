@@ -351,7 +351,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val profileTelegramPlaylist = remember(telegramPlaylists, profileTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == profileTelegramPlaylistId }
     }
-    val telegramProfileGridState = key(activeProfile?.id, selectedTelegramPlaylistId) { rememberLazyGridState() }
+    val telegramProfileGridState = key(activeProfile?.id, profileTelegramPlaylistId) { rememberLazyGridState() }
     val telegramSourceGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     val driveAvatarGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
