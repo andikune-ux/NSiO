@@ -8,11 +8,11 @@ on:
 permissions:
   contents: write
   actions: write
-# Keep CI focused on the newest main commit. A newer push supersedes queued or
-# running validation for older commits, while jobs within the latest run remain parallel.
+# Keep every pushed main commit's validation intact; do not cancel earlier runs.
+# GitHub queues the next run while jobs in the current run continue in parallel.
 concurrency:
   group: nsio-main-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   lint:
