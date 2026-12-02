@@ -101,7 +101,13 @@ jobs:
 
                 const byType = new Map();
                 for (const artifact of completedArtifacts) {
-                  const type = artifact.name || "(unnamed)";
+                  const name = artifact.name || "(unnamed)";
+                  // Normalize common per-run suffixes so versioned/build-numbered
+                  // outputs remain one artifact type (e.g. NSiO-v.3.2.2319 -> NSiO,
+                  // NSiO-dependencies-2286 -> NSiO-dependencies).
+                  const type = name
+                    .replace(/-v[._-]?\\d+(?:[._-]\\d+)*$/i, "")
+                    .replace(/-\\d{3,}$/, "") || name;
                   if (!byType.has(type)) byType.set(type, []);
                   byType.get(type).push(artifact);
                 }
