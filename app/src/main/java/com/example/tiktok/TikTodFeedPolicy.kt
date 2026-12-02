@@ -84,15 +84,33 @@ internal object TikTodFeedPolicy {
     fun forAvatar(items: List<MediaItem>, assignments: Map<String, String>, avatarId: String): List<MediaItem> =
         if (avatarId.isBlank()) emptyList() else items.filter { isDriveMedia(it) && assignmentOwner(it, assignments) == avatarId }
 
-    /** Jedag Jedug is explicit playlist membership, independent from Avatar ownership. */
-    fun jedagJedug(items: List<MediaItem>, playlistIds: Set<String>, profileId: String): List<MediaItem> =
-        if (playlistIds.isEmpty() || profileId.isBlank()) emptyList() else items.asSequence()
+    /** Stable IDs for every Avatar shown on page two (the Jedag Jedug Avatar page). */
+    val pageTwoAvatarIds: List<String> = listOf(
+        "p2:balqyz",
+        "p2:bhochilsd",
+        "p2:lhojte-khristain",
+        "p2:rawina",
+        "p2:manda-amoy",
+        "p2:via-puten",
+        "p2:mom-sky",
+        "p2:ayu"
+    )
+
+    /** Jedag Jedug aggregates assigned Drive videos from every page-two Avatar. */
+    fun jedagJedug(
+        items: List<MediaItem>,
+        assignments: Map<String, String>,
+        avatarIds: Collection<String>,
+        profileId: String,
+        drivePlaylistIds: Set<String> = emptySet()
+    ): List<MediaItem> =
+        if (avatarIds.isEmpty() || profileId.isBlank()) emptyList() else items.asSequence()
             .filter { it.profileId == profileId }
-            .filterNot { isTelegramMedia(it) }
-            .filter { isDriveMedia(it, playlistIds) && it.playlistId in playlistIds }
+            .filter { isDriveMedia(it, drivePlaylistIds) }
             .filter { it.type.equals("VIDEO", true) }
             .filter { it.availabilityStatus.equals("AVAILABLE", true) }
-            .distinctBy { it.id }
+            .filter { assignmentOwner(it, assignments) in avatarIds }
+            .distinctBy(::assignmentKey)
             .toList()
 
     fun newCycle(items: List<MediaItem>, previousFirstId: String? = null, random: kotlin.random.Random = kotlin.random.Random.Default): List<MediaItem> {
