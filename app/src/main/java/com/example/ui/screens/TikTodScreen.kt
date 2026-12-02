@@ -340,6 +340,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     }
     var pendingTelegramMediaId by remember { mutableStateOf<String?>(null) }
     var showTelegramPlaylistProfile by remember { mutableStateOf(false) }
+    var standaloneProfileActive by remember { mutableStateOf(false) }
+    var standaloneProfileKind by remember { mutableStateOf<String?>(null) }
+    var standaloneProfileReturnSession by remember { mutableStateOf<TikTodPlaybackSession?>(null) }
     val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
@@ -611,6 +614,36 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     fun next() {
         if (index + 1 < feed.size) startAt(index + 1)
     }
+
+    fun openStandaloneProfile(queue: List<com.example.data.model.MediaItem>, mediaId: String, kind: String) {
+        if (queue.isEmpty()) return
+        val current = feed.getOrNull(index)
+        standaloneProfileReturnSession = current?.let {
+            TikTodPlaybackSession(feed, it.id, viewModel.player.playerState.value.currentPositionMs.coerceAtLeast(0L))
+        }
+        standaloneProfileKind = kind
+        standaloneProfileActive = true
+        showVideoManager = false
+        showTelegramPlaylistProfile = false
+        feed = queue
+        startAt(queue.indexOfFirst { it.id == mediaId }.coerceAtLeast(0), queue, preloadNext = false)
+    }
+
+    fun returnToStandaloneProfile() {
+        val saved = standaloneProfileReturnSession
+        standaloneProfileActive = false
+        standaloneProfileReturnSession = null
+        if (saved != null) {
+            feed = saved.queue
+            startAt(saved.queue.indexOfFirst { it.id == saved.mediaId }.coerceAtLeast(0),
+                saved.queue, saved.positionMs, preloadNext = false)
+        } else viewModel.player.pause()
+        when (standaloneProfileKind) {
+            "DRIVE" -> showVideoManager = true
+            "TELEGRAM" -> showTelegramPlaylistProfile = true
+        }
+        standaloneProfileKind = null
+    }
     // The For You order is a session-level queue. Switching tabs must never
     // rebuild it or restart its current item; only newly discovered videos are appended.
     LaunchedEffect(eligible, activeProfile?.id) {
@@ -801,13 +834,20 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     BackHandler {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (backAt != 0L && now - backAt < 1_500L) {
-            viewModel.closePlayer()
-            onClose()
+        if (standaloneProfileActive) {
+            returnToStandaloneProfile()
+        } else if (showVideoManager || showTelegramPlaylistProfile) {
+            showVideoManager = false
+            showTelegramPlaylistProfile = false
         } else {
-            backAt = now
-            Toast.makeText(context, "Tekan Back sekali lagi untuk keluar", Toast.LENGTH_SHORT).show()
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (backAt != 0L && now - backAt < 1_500L) {
+                viewModel.closePlayer()
+                onClose()
+            } else {
+                backAt = now
+                Toast.makeText(context, "Tekan Back sekali lagi untuk keluar", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -2282,6 +2322,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                         Box(
                                             Modifier.fillMaxWidth().aspectRatio(4f / 5f)
                                                 .clip(RoundedCornerShape(10.dp)).background(Color.Black)
+                                                .clickable { openStandaloneProfile(managerVideos, item.id, "DRIVE") }
                                         ) {
                                             if (item.thumbnailUrl.isNotBlank()) {
                                                 AsyncImage(model = item.thumbnailUrl,
@@ -2730,10 +2771,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     if (showTelegramPlaylistProfile && selectedTelegramPlaylist != null) {
         val playlistItems = remember(mediaList, selectedTelegramPlaylist.id) {
             TikTodFeedPolicy.forTelegramPlaylist(mediaList, selectedTelegramPlaylist.id)
+                .filter { it.type.equals("VIDEO", true) }
         }
-        val recentPlaylistItems = activeProfile?.id?.let { profileId ->
-            store.recentlyWatchedIds(profileId, "telegram:${selectedTelegramPlaylist.id}")
-                .mapNotNull { watchedId -> playlistItems.firstOrNull { it.id == watchedId } }
+        val recentlyWatchedIds = activeProfile?.id?.let { profileId ->
+            store.recentlyWatchedIds(profileId, "telegram:${selectedTelegramPlaylist.id}").toSet()
         }.orEmpty()
         Dialog(
             onDismissRequest = { showTelegramPlaylistProfile = false },
@@ -2755,7 +2796,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         )
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(selectedTelegramPlaylist.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text("${playlistItems.size} foto dan video", color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
+                            Text("${playlistItems.size} video", color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
                         }
                         IconButton(onClick = { showTelegramPlaylistProfile = false }) {
                             Icon(Icons.Default.Close, contentDescription = "Tutup", tint = Color.White)
@@ -2778,16 +2819,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             items(playlistItems, key = { it.id }) { item ->
                                 Column(
                                     Modifier.fillMaxWidth().clickable {
-                                        selectedTelegramPlaylistId = selectedTelegramPlaylist.id
-                                        activeProfile?.id?.let {
-                                            store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM")
-                                            store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, selectedTelegramPlaylist.id)
-                                            store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, selectedTelegramPlaylist.url)
-                                        }
-                                        selectedAvatarSource = "TELEGRAM"
-                                        pendingTelegramMediaId = item.id
-                                        showTelegramPlaylistProfile = false
-                                        switchTikTodCategory(0)
+                                        openStandaloneProfile(playlistItems, item.id, "TELEGRAM")
                                     },
                                     verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
@@ -2810,7 +2842,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                                 modifier = Modifier.align(Alignment.Center).size(34.dp)
                                             )
                                         }
-                                        if (recentPlaylistItems.any { it.id == item.id }) {
+                                        if (item.id in recentlyWatchedIds) {
                                             Surface(Modifier.align(Alignment.TopStart).padding(6.dp),
                                                 shape = RoundedCornerShape(5.dp), color = Color.Black.copy(alpha = 0.76f)) {
                                                 Text("BARU SAJA DITONTON", Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
@@ -2821,61 +2853,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     Text(item.title, color = Color.White, fontSize = 11.sp, maxLines = 2)
                                 }
                             }
-                            if (recentPlaylistItems.isNotEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Text(
-                                        "Baru saja ditonton",
-                                        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
-                                        color = Color.White,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                items(recentPlaylistItems, key = { "recent:${it.id}" }) { recentItem ->
-                                    TikTodRecentWatchTile(recentItem) {
-                                        selectedTelegramPlaylistId = selectedTelegramPlaylist.id
-                                        activeProfile?.id?.let {
-                                            store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM")
-                                            store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, selectedTelegramPlaylist.id)
-                                            store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, selectedTelegramPlaylist.url)
-                                        }
-                                        selectedAvatarSource = "TELEGRAM"
-                                        pendingTelegramMediaId = recentItem.id
-                                        showTelegramPlaylistProfile = false
-                                        switchTikTodCategory(0)
-                                    }
-                                }
-                            }
                         }
-                            val recentSectionVisible = telegramProfileGridState.layoutInfo.visibleItemsInfo
-                                .any { it.index >= playlistItems.size }
-                            if (recentPlaylistItems.isNotEmpty() &&
-                                !telegramHistoryJumped &&
-                                !telegramProfileGridState.isScrollInProgress &&
-                                !recentSectionVisible
-                            ) {
-                                Surface(
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                                        .size(44.dp).clickable {
-                                            telegramHistoryJumped = true
-                                            profileScrollScope.launch {
-                                                telegramProfileGridState.animateScrollToItem(playlistItems.size)
-                                            }
-                                        },
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.22f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "Lihat baru saja ditonton",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
