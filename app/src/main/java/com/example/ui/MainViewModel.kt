@@ -79,7 +79,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val profileDao = database.profileDao()
     private val sourcePlaylistDao = database.sourcePlaylistDao()
 
-    val pluginManager = PluginManager(application)
+    val pluginManager = PluginManager.getInstance(application)
     val downloadManager = VideoDownloadManager.getInstance(application)
     val downloads = downloadManager.downloads
     val player = PlayerRuntime.get(application)
@@ -371,6 +371,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isRefreshingAllTelegramSources: StateFlow<Boolean> = _isRefreshingAllTelegramSources.asStateFlow()
     private var cloudStreamHomeRefreshJob: Job? = null
     private var cloudStreamHomeLoadMoreJob: Job? = null
+    private var pluginCatalogRefreshJob: Job? = null
     private val cloudStreamHomePages = mutableMapOf<String, Int>()
     private val cloudStreamHomeHasNext = mutableMapOf<String, Boolean>()
     // Pagination state is tracked per plugin, provider, and declared main-page request.
@@ -2049,6 +2050,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { error ->
                     showStatus("Gagal memperbarui katalog: ${error.localizedMessage ?: "periksa URL dan koneksi"}")
+                }
+        }
+    }
+
+    /**
+     * Manual refresh from the plugin screen: updates the curated repository list, every
+     * saved repository, then only the plugins the user already installed.
+     */
+    fun refreshAllRepositoriesAndPlugins() {
+        if (pluginCatalogRefreshJob?.isActive == true) return
+        if (pluginManager.isRefreshingRepositoryCatalog.value) return
+        pluginCatalogRefreshJob = viewModelScope.launch {
+            runCatching { pluginManager.refreshAllRepositoriesAndPlugins() }
+                .onSuccess { summary -> showStatus(summary.message) }
+                .onFailure { error ->
+                    showStatus("Gagal memperbarui repo dan plugin: ${error.localizedMessage ?: "periksa koneksi"}")
+                }
+        }
+    }
+
+    /** Refresh on tab entry only when the last successful sync is older than an hour. */
+    fun refreshRepositoriesIfStale() {
+        if (pluginCatalogRefreshJob?.isActive == true) return
+        pluginCatalogRefreshJob = viewModelScope.launch {
+            runCatching { pluginManager.refreshRepositoriesIfStale() }
+                .onFailure { error ->
+                    Log.w("NSiO.PluginCatalog", "Auto refresh gagal: ${error.localizedMessage}")
                 }
         }
     }

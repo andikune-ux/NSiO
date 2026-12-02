@@ -229,7 +229,7 @@ object BackupUtils {
                         runCatching { put("cloudStreamPluginOrder", JSONArray(order)) }
                     }
                 })
-                put("cloudStreamBackup", PluginManager(context).exportBackupData())
+                put("cloudStreamBackup", PluginManager.getInstance(context).exportBackupData())
                 // Telegram credentials and TDLib session are application-global.
                 // Profile backups must never copy or rebind the device-wide Telegram login.
             }
@@ -709,7 +709,7 @@ object BackupUtils {
             val finalResult = if (backupType == "PROFILE_BACKUP" && telegramResult.isSuccess) {
                 val pluginBackup = root.optJSONObject("cloudStreamBackup")
                 if (pluginBackup != null) {
-                    runCatching { PluginManager(context).restoreBackupData(pluginBackup) }
+                    runCatching { PluginManager.getInstance(context).restoreBackupData(pluginBackup) }
                         .fold(
                             onSuccess = { (restored, failed) ->
                                 telegramResult.copy(message = telegramResult.message + " Plugin CloudStream dipulihkan: $restored; gagal dipasang ulang: $failed.")

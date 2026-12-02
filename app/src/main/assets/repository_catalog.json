@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-02",
+  "repositories": [
+    {
+      "name": "CloudStream Official",
+      "description": "Provider resmi CloudStream (YouTube, Twitch, dan lainnya).",
+      "url": "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json"
+    },
+    {
+      "name": "iCH Indonesia",
+      "description": "Koleksi provider film dan serial Indonesia.",
+      "url": "https://raw.githubusercontent.com/ic-wan/cloudstream_repo/main/repo.json"
+    },
+    {
+      "name": "TheAlyss",
+      "description": "Repositori provider CloudStream dari TheAlyss.",
+      "url": "https://raw.githubusercontent.com/TheAlyss/cloudstream-AlyssRepo/builds/repo.json"
+    },
+    {
+      "name": "Adam Knight Mega",
+      "description": "Katalog komunitas multi-provider yang diperbarui aktif.",
+      "url": "https://raw.githubusercontent.com/admknight/CloudstreamExtensions/master/repo.json"
+    },
+    {
+      "name": "Phisher",
+      "description": "Koleksi provider film, anime, dan serial yang diperbarui aktif.",
+      "url": "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/repo.json"
+    },
+    {
+      "name": "doGior's Had Enough",
+      "description": "Provider film dan serial dari doGior.",
+      "url": "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/builds/repo.json"
+    },
+    {
+      "name": "Cs-Karma",
+      "description": "Repositori provider CloudStream komunitas.",
+      "url": "https://raw.githubusercontent.com/Kraptor123/Cs-Karma/master/repo.json"
+    },
+    {
+      "name": "CakesTwix UK",
+      "description": "Provider khusus konten Inggris dan internasional.",
+      "url": "https://raw.githubusercontent.com/CakesTwix/cloudstream-extensions-uk/master/repo.json"
+    },
+    {
+      "name": "Luna712",
+      "description": "Repositori provider tambahan dari Luna712.",
+      "url": "https://raw.githubusercontent.com/Luna712/Luna712-CloudStream-Extensions/master/repo.json"
+    }
+  ]
+}

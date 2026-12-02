@@ -93,13 +93,12 @@ class CatalogRefreshWorker(
         // Refresh CloudStream main catalogs for every local profile as part of the same
         // six-hour connected-network job. Plugin failures never erase their cached rows.
         try {
-            val pluginManager = PluginManager(applicationContext)
-            // Keep repository metadata fresh before importing provider catalogs.
-            // Individual failures preserve the last-known-good repository snapshot.
-            val (repositoriesRefreshed, repositoryFailures) = pluginManager.refreshAllRepositoryCatalogs()
-            val (pluginsUpdated, pluginUpdateFailures) = pluginManager.autoUpdateInstalledCloudStreamPlugins()
-            refreshed += pluginsUpdated
-            failures += repositoryFailures + pluginUpdateFailures
+            val pluginManager = PluginManager.getInstance(applicationContext)
+            // Keep repository metadata and installed plugins fresh before importing
+            // provider catalogs. A failed upstream preserves the last-known-good snapshot.
+            val summary = pluginManager.refreshAllRepositoriesAndPlugins()
+            refreshed += summary.pluginsUpdated
+            failures += summary.repositoryFailures + summary.pluginUpdateFailures
             val entries = pluginManager.repositories.value
                 .flatMap { it.plugins }
                 .filter { it.status != 0 && pluginManager.isCloudStreamPluginInstalled(it) }

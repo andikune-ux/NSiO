@@ -697,6 +697,17 @@ private fun isCloudStreamPluginNsfw(entry: com.example.data.plugin.CloudStreamPl
     return Regex("""(^|[^a-z0-9])(nsfw|adult|18\+|xxx|hentai)([^a-z0-9]|$)""").containsMatchIn(metadata)
 }
 
+private fun formatRelativeRefreshTime(timestamp: Long): String {
+    val delta = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+    val minutes = delta / 60_000L
+    return when {
+        minutes < 1L -> "baru saja"
+        minutes < 60L -> "$minutes menit lalu"
+        minutes < 1_440L -> "${minutes / 60L} jam lalu"
+        else -> "${minutes / 1_440L} hari lalu"
+    }
+}
+
 @Composable
 private fun PluginRepoTab(
     viewModel: MainViewModel,
@@ -709,6 +720,7 @@ private fun PluginRepoTab(
     var editingPlaylist by remember { mutableStateOf<SourcePlaylist?>(null) }
     var editedName by remember { mutableStateOf("") }
     var repoFeedback by remember { mutableStateOf<String?>(null) }
+    var pluginFeedback by remember { mutableStateOf<String?>(null) }
     var isAddingRepository by remember { mutableStateOf(false) }
     var showPlaylistDialog by remember { mutableStateOf(false) }
     var showRepositoryDialog by remember { mutableStateOf(false) }
@@ -718,14 +730,19 @@ private fun PluginRepoTab(
     var expandedPluginDialog by rememberSaveable { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
-    val enabledPlugins = remember(repos) {
-        repos.flatMap { repo ->
-            repo.plugins.filter { entry ->
-                entry.status != 0 && viewModel.pluginManager.isCloudStreamPluginInstalled(entry)
-            }.map { entry ->
-                viewModel.pluginManager.cloudStreamPluginId(entry) to entry.name
-            }
-        }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+    val isRefreshingCatalog by viewModel.pluginManager.isRefreshingRepositoryCatalog.collectAsState()
+    val lastRefreshAt by viewModel.pluginManager.lastRepositoryRefreshAt.collectAsState()
+    val refreshMessage by viewModel.pluginManager.repositoryRefreshMessage.collectAsState()
+    val installedVersions by viewModel.pluginManager.installedCloudStreamVersions.collectAsState()
+    val installedPlugins = remember(repos, installedVersions) {
+        viewModel.pluginManager.installedCloudStreamEntries()
+    }
+    val totalCatalogPlugins = remember(repos) {
+        repos.flatMap { it.plugins }.distinctBy { it.internalName.trim().lowercase() }.size
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshRepositoriesIfStale()
     }
 
     LaunchedEffect(nsfwEnabled) {
@@ -776,6 +793,135 @@ private fun PluginRepoTab(
             }
         }
         item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlass(shape = RoundedCornerShape(22.dp), alpha = 0.12f, borderAlpha = 0.35f, elevation = 8.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Status Katalog", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${repos.size} repository • $totalCatalogPlugins plugin • ${installedPlugins.size} terpasang",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    if (lastRefreshAt > 0L) "Terakhir diperbarui ${formatRelativeRefreshTime(lastRefreshAt)}" else "Belum pernah diperbarui di perangkat ini",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                refreshMessage?.takeIf { it.isNotBlank() }?.let { message ->
+                    Text(message, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                }
+                Button(
+                    onClick = { viewModel.refreshAllRepositoriesAndPlugins() },
+                    enabled = !isRefreshingCatalog,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    if (isRefreshingCatalog) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        if (isRefreshingCatalog) "Memperbarui repo & plugin..." else "Refresh Semua",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    "Hanya plugin yang sudah dipilih yang diperbarui otomatis. Plugin baru tidak dipasang tanpa persetujuan.",
+                    fontSize = 9.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlass(shape = RoundedCornerShape(22.dp), alpha = 0.10f, borderAlpha = 0.25f, elevation = 4.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Plugin Terpilih", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("${installedPlugins.size} plugin terpasang di perangkat ini", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (installedPlugins.isNotEmpty()) {
+                        TextButton(onClick = { pluginFeedback = null; showPluginDialog = true }) { Text("Kelola", fontSize = 11.sp) }
+                    }
+                }
+                if (installedPlugins.isEmpty()) {
+                    Text(
+                        "Belum ada plugin terpasang. Buka daftar plugin untuk memilih provider.",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        installedPlugins.forEach { installed ->
+                            val pluginId = installed.pluginId
+                            val selected = selectedFilter == "CLOUDSTREAM_PLUGIN:$pluginId"
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable {
+                                        viewModel.selectFilter("CLOUDSTREAM_PLUGIN:$pluginId")
+                                        onNavigateToHome()
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 8.dp)
+                            ) {
+                                Text(installed.entry.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    if (installed.updateAvailable) "Update tersedia" else "v${installed.installedVersion} • ${installed.repositoryName}",
+                                    fontSize = 8.sp,
+                                    color = if (installed.updateAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
             Row(
                 modifier = Modifier.fillMaxWidth().liquidGlass(shape = RoundedCornerShape(16.dp), alpha = 0.10f, borderAlpha = 0.25f, elevation = 2.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -789,9 +935,21 @@ private fun PluginRepoTab(
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = { showPlaylistDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Buka daftar playlist (" + sourcePlaylists.size + ")", fontSize = 11.sp) }
-                Button(onClick = { showRepositoryDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Buka daftar repository (" + repos.size + ")", fontSize = 11.sp) }
-                Button(onClick = { showPluginDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Buka daftar plugin (" + (repos.sumOf { it.plugins.size } + plugins.size) + ")", fontSize = 11.sp) }
+                OutlinedButton(onClick = { showPlaylistDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text("Playlist (${sourcePlaylists.size})", fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { showRepositoryDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Icons.Default.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text("Repository (${repos.size})", fontSize = 11.sp)
+                }
+                Button(onClick = { pluginFeedback = null; showPluginDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Icons.Default.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text("Daftar Plugin (${totalCatalogPlugins + plugins.size})", fontSize = 11.sp)
+                }
             }
         }
         item {
@@ -965,6 +1123,13 @@ private fun PluginRepoTab(
                         }
                         TextButton(onClick = { showPluginDialog = false; expandedPluginDialog = false }) { Text("Tutup") }
                     }
+                    pluginFeedback?.takeIf { it.isNotBlank() }?.let { message ->
+                        Text(
+                            text = message,
+                            fontSize = 10.sp,
+                            color = if (message.contains("berhasil") || message.contains("aktif")) MaterialTheme.colorScheme.primary else AccentRed
+                        )
+                    }
                     if (selectedPluginCategory == "NSFW" && !nsfwEnabled) {
                         Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("🔞 Kategori NSFW nonaktif", fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -976,12 +1141,20 @@ private fun PluginRepoTab(
                     } else {
                         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(entries, key = { it.internalName + "-" + it.version }) { entry ->
-                                var installed by remember(entry.internalName, entry.version) { mutableStateOf(viewModel.pluginManager.isCloudStreamPluginInstalled(entry)) }
+                                val installedVersion = viewModel.pluginManager.installedCloudStreamVersion(entry)
+                                var installed by remember(entry.internalName, entry.version, installedVersions) {
+                                    mutableStateOf(viewModel.pluginManager.isCloudStreamPluginVersionInstalled(entry))
+                                }
                                 var busy by remember(entry.internalName, entry.version) { mutableStateOf(false) }
                                 var confirmUninstall by remember(entry.internalName, entry.version) { mutableStateOf(false) }
                                 Column(modifier = Modifier.fillMaxWidth().padding(6.dp)) {
                                     Text(entry.name, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    Text(entry.internalName + " • v" + entry.version + " • API " + entry.apiVersion + " • " + viewModel.pluginManager.cloudStreamRepositoryName(entry) + " • " + if (installed) "terpasang" else "belum dipasang", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val versionLabel = when {
+                                        installed -> "terpasang v${installedVersion ?: entry.version}"
+                                        installedVersion != null -> "v$installedVersion terpasang • update v${entry.version} tersedia"
+                                        else -> "belum dipasang"
+                                    }
+                                    Text(entry.internalName + " • v" + entry.version + " • API " + entry.apiVersion + " • " + viewModel.pluginManager.cloudStreamRepositoryName(entry) + " • " + versionLabel, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Button(
                                             onClick = {
@@ -994,8 +1167,8 @@ private fun PluginRepoTab(
                                                         }.onSuccess {
                                                             installed = true
                                                             viewModel.selectFilter("CLOUDSTREAM_PLUGIN:" + viewModel.pluginManager.cloudStreamPluginId(entry))
-                                                            repoFeedback = "Plugin ${entry.name} aktif dan dipilih untuk Extension Home."
-                                                        }.onFailure { repoFeedback = it.message ?: "Gagal memasang plugin." }
+                                                            pluginFeedback = "Plugin ${entry.name} aktif dan dipilih untuk Extension Home."
+                                                        }.onFailure { pluginFeedback = it.message ?: "Gagal memasang plugin." }
                                                         busy = false
                                                     }
                                                 }
@@ -1004,7 +1177,14 @@ private fun PluginRepoTab(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             if (busy) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                            else Text(if (installed) "Aktifkan & pilih" else "Pasang & aktifkan", fontSize = 10.sp)
+                                            else Text(
+                                                when {
+                                                    installed -> "Aktifkan & pilih"
+                                                    installedVersion != null -> "Perbarui & aktifkan"
+                                                    else -> "Pasang & aktifkan"
+                                                },
+                                                fontSize = 10.sp
+                                            )
                                         }
                                         if (installed) IconButton(onClick = { confirmUninstall = true }, enabled = !busy) {
                                             Icon(Icons.Default.Delete, contentDescription = "Copot plugin", tint = AccentRed)
@@ -1021,8 +1201,8 @@ private fun PluginRepoTab(
                                                     busy = true
                                                     scope.launch {
                                                         runCatching { viewModel.pluginManager.uninstallCloudStreamPlugin(entry) }
-                                                            .onSuccess { installed = false; repoFeedback = "Plugin ${entry.name} berhasil dicopot." }
-                                                            .onFailure { repoFeedback = it.message ?: "Gagal mencopot plugin." }
+                                                            .onSuccess { installed = false; pluginFeedback = "Plugin ${entry.name} berhasil dicopot." }
+                                                            .onFailure { pluginFeedback = it.message ?: "Gagal mencopot plugin." }
                                                         busy = false
                                                     }
                                                 }) { Text("Copot") }

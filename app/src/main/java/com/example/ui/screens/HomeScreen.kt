@@ -184,11 +184,12 @@ fun HomeScreen(
     val isSyncing by viewModel.isCloudSyncing.collectAsState()
     val sourcePlaylists by viewModel.sourcePlaylists.collectAsState()
     val cloudStreamRepositories by viewModel.pluginManager.repositories.collectAsState()
+    val installedCloudStreamVersions by viewModel.pluginManager.installedCloudStreamVersions.collectAsState()
     val isLoadingMoreCloudStreamHome by viewModel.isLoadingMoreCloudStreamHome.collectAsState()
     val cloudStreamSourceHealth by viewModel.cloudStreamSourceHealth.collectAsState()
     val cloudStreamPluginOrder by viewModel.cloudStreamPluginOrder.collectAsState()
     val refreshingCloudStreamPluginId by viewModel.refreshingCloudStreamPluginId.collectAsState()
-    val cloudStreamPluginFilters = remember(cloudStreamRepositories) {
+    val cloudStreamPluginFilters = remember(cloudStreamRepositories, installedCloudStreamVersions) {
         cloudStreamRepositories.flatMap { repo ->
             repo.plugins.filter { entry ->
                 entry.status != 0 && viewModel.pluginManager.isCloudStreamPluginInstalled(entry)

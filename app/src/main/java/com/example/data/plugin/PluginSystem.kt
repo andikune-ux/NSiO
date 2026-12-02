@@ -3,13 +3,22 @@ package com.example.data.plugin
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.MediaItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
 import java.net.HttpURLConnection
@@ -52,6 +61,42 @@ data class RepoManifest(
     val isBuiltIn: Boolean = false
 )
 
+data class InstalledCloudStreamPlugin(
+    val entry: CloudStreamPluginEntry,
+    val repositoryName: String,
+    val pluginId: String,
+    val installedVersion: Int,
+    val repositorySource: String = ""
+) {
+    val updateAvailable: Boolean get() = entry.version > installedVersion
+}
+
+data class RepositoryRefreshOutcome(
+    val repositoryName: String,
+    val sourceUrl: String,
+    val success: Boolean,
+    val pluginCount: Int,
+    val error: String? = null
+)
+
+data class RepositoryRefreshSummary(
+    val repositoriesRefreshed: Int,
+    val repositoryFailures: Int,
+    val pluginsUpdated: Int,
+    val pluginUpdateFailures: Int,
+    val outcomes: List<RepositoryRefreshOutcome>,
+    val completedAt: Long
+) {
+    val message: String
+        get() = buildString {
+            append(repositoriesRefreshed)
+            append(" repo diperbarui")
+            if (repositoryFailures > 0) append(" • $repositoryFailures gagal")
+            if (pluginsUpdated > 0) append(" • $pluginsUpdated plugin diperbarui")
+            if (pluginUpdateFailures > 0) append(" • $pluginUpdateFailures plugin gagal")
+        }
+}
+
 abstract class BasePlugin {
     open var filename: String = ""
     open var manifest: PluginManifest? = null
@@ -69,22 +114,35 @@ open class Plugin : BasePlugin() {
     open suspend fun searchMedia(query: String): List<MediaItem> = emptyList()
 }
 
-class PluginManager(private val context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("nsio_plugins_prefs", Context.MODE_PRIVATE)
+class PluginManager private constructor(appContext: Context) {
+    private val context: Context = appContext.applicationContext
+    private val prefs: SharedPreferences = this.context.getSharedPreferences("nsio_plugins_prefs", Context.MODE_PRIVATE)
 
-    private val cloudStreamRuntime = CloudStreamPluginRuntime(context)
+    private val cloudStreamRuntime = CloudStreamPluginRuntime(this.context)
     companion object {
         private const val NSFW_CATALOG_ENABLED_KEY = "nsfw_catalog_enabled"
         private const val MAX_CLOUDSTREAM_ARTIFACT_BYTES = 128L * 1024L * 1024L
+        private const val KEY_LAST_REPOSITORY_REFRESH_AT = "last_repository_refresh_at"
+        private const val KEY_LAST_REPOSITORY_REFRESH_MESSAGE = "last_repository_refresh_message"
+        private const val KEY_REPOSITORY_SOURCE_PREFIX = "cloudstream_repo_source_"
+        private const val KEY_INSTALLED_VERSION_PREFIX = "cloudstream_installed_version_"
+        private const val REMOTE_REPOSITORY_CATALOG_URL =
+            "https://raw.githubusercontent.com/andikune-ux/NSiO/main/config/repository_catalog.json"
+        private const val BUNDLED_REPOSITORY_CATALOG_ASSET = "repository_catalog.json"
+        private const val DEFAULT_REFRESH_MAX_AGE_MILLIS = 60L * 60L * 1000L
+        private const val MAX_JSON_BYTES = 8L * 1024L * 1024L
+        private const val MAX_CATALOG_BYTES = 512L * 1024L
         const val PLUGINS_KEY = "installed_online_plugins"
         const val PLUGINS_KEY_LOCAL = "installed_local_plugins"
         const val REPOSITORIES_KEY = "extension_repositories"
-        private val BUILT_IN_REPOSITORY_URLS = listOf(
-            "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
-            "https://raw.githubusercontent.com/ic-wan/cloudstream_repo/main/repo.json",
-            "https://raw.githubusercontent.com/TheAlyss/cloudstream-AlyssRepo/builds/repo.json",
-            "https://raw.githubusercontent.com/admknight/CloudstreamExtensions/master/repo.json"
-        )
+
+        @Volatile
+        private var instance: PluginManager? = null
+
+        fun getInstance(context: Context): PluginManager =
+            instance ?: synchronized(this) {
+                instance ?: PluginManager(context.applicationContext).also { instance = it }
+            }
     }
     fun isNsfwCatalogEnabled(): Boolean = prefs.getBoolean(NSFW_CATALOG_ENABLED_KEY, false)
 
@@ -96,8 +154,35 @@ class PluginManager(private val context: Context) {
     val installedPlugins: StateFlow<List<Plugin>> = _installedPlugins.asStateFlow()
     private val _repositories = MutableStateFlow<List<RepoManifest>>(emptyList())
     val repositories: StateFlow<List<RepoManifest>> = _repositories.asStateFlow()
+    private val _installedCloudStreamVersions = MutableStateFlow<Map<String, Set<Int>>>(emptyMap())
+    val installedCloudStreamVersions: StateFlow<Map<String, Set<Int>>> = _installedCloudStreamVersions.asStateFlow()
+    private val _isRefreshingRepositoryCatalog = MutableStateFlow(false)
+    val isRefreshingRepositoryCatalog: StateFlow<Boolean> = _isRefreshingRepositoryCatalog.asStateFlow()
+    private val _lastRepositoryRefreshAt = MutableStateFlow(prefs.getLong(KEY_LAST_REPOSITORY_REFRESH_AT, 0L))
+    val lastRepositoryRefreshAt: StateFlow<Long> = _lastRepositoryRefreshAt.asStateFlow()
+    private val _repositoryRefreshMessage = MutableStateFlow(
+        prefs.getString(KEY_LAST_REPOSITORY_REFRESH_MESSAGE, null)
+    )
+    val repositoryRefreshMessage: StateFlow<String?> = _repositoryRefreshMessage.asStateFlow()
+    private val _repositoryRefreshOutcomes = MutableStateFlow<List<RepositoryRefreshOutcome>>(emptyList())
+    val repositoryRefreshOutcomes: StateFlow<List<RepositoryRefreshOutcome>> = _repositoryRefreshOutcomes.asStateFlow()
+    private val refreshMutex = Mutex()
+    private val repositoryWriteLock = Any()
+
+    private data class DetailedRepositoryRefresh(
+        val refreshed: Int,
+        val failures: Int,
+        val outcomes: List<RepositoryRefreshOutcome>
+    )
+
+    private data class RepositoryFetchResult(
+        val repository: RepoManifest,
+        val updated: RepoManifest?,
+        val error: String?
+    )
 
     init {
+        refreshInstalledCloudStreamIndex()
         loadRepositories()
         loadInstalledPlugins()
     }
@@ -159,15 +244,76 @@ class PluginManager(private val context: Context) {
         return _repositories.value.asSequence()
             .flatMap { it.plugins.asSequence() }
             .firstOrNull { entry ->
-                entry.status != 0 && isCloudStreamPluginInstalled(entry) &&
+                entry.status != 0 && hasInstalledCloudStreamPlugin(entry) &&
                     cloudStreamPluginId(entry) == pluginId
             }
+    }
+
+    private fun safePluginName(entry: CloudStreamPluginEntry): String =
+        entry.internalName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+
+    private fun repositorySourceKey(safeName: String): String = "$KEY_REPOSITORY_SOURCE_PREFIX$safeName"
+
+    private fun installedVersionKey(safeName: String): String = "$KEY_INSTALLED_VERSION_PREFIX$safeName"
+
+    private fun refreshInstalledCloudStreamIndex() {
+        val root = File(context.filesDir, "cloudstream_plugins")
+        val versions = mutableMapOf<String, MutableSet<Int>>()
+        root.listFiles()?.forEach { file ->
+            if (!file.isFile || !file.name.endsWith(".cs3", ignoreCase = true) || file.length() <= 0L) {
+                return@forEach
+            }
+            val stem = file.nameWithoutExtension
+            val version = stem.substringAfterLast('-', "").toIntOrNull() ?: return@forEach
+            val safeName = stem.substringBeforeLast('-')
+            if (safeName.isNotBlank()) versions.getOrPut(safeName) { mutableSetOf() }.add(version)
+        }
+        _installedCloudStreamVersions.value = versions.mapValues { it.value.toSet() }
+    }
+
+    fun installedCloudStreamVersion(entry: CloudStreamPluginEntry): Int? =
+        _installedCloudStreamVersions.value[safePluginName(entry)]?.maxOrNull()
+
+    fun hasInstalledCloudStreamPlugin(entry: CloudStreamPluginEntry): Boolean =
+        !_installedCloudStreamVersions.value[safePluginName(entry)].isNullOrEmpty()
+
+    /**
+     * Installed plugins shown in the management screen. When the same plugin exists in
+     * several repositories, the repository that originally supplied the artifact wins.
+     */
+    fun installedCloudStreamEntries(): List<InstalledCloudStreamPlugin> {
+        val versions = _installedCloudStreamVersions.value
+        if (versions.isEmpty()) return emptyList()
+        return _repositories.value
+            .flatMap { repository ->
+                val source = repository.sourceUrl.ifBlank { repository.pluginLists.firstOrNull().orEmpty() }
+                repository.plugins.map { entry -> Triple(repository, entry, source) }
+            }
+            .mapNotNull { (repository, entry, source) ->
+                if (entry.status == 0) return@mapNotNull null
+                val safeName = safePluginName(entry)
+                val installedVersion = versions[safeName]?.maxOrNull() ?: return@mapNotNull null
+                InstalledCloudStreamPlugin(
+                    entry = entry,
+                    repositoryName = repository.name,
+                    pluginId = cloudStreamPluginId(entry),
+                    installedVersion = installedVersion,
+                    repositorySource = source
+                )
+            }
+            .groupBy { safePluginName(it.entry) }
+            .mapNotNull { (safeName, candidates) ->
+                val remembered = prefs.getString(repositorySourceKey(safeName), null)
+                candidates.firstOrNull { remembered != null && it.repositorySource == remembered }
+                    ?: candidates.firstOrNull()
+            }
+            .sortedBy { it.entry.name.lowercase() }
     }
 
     fun getLocalPluginsDirectory(): File = File(context.filesDir, "Cloudstream3/plugins").also { it.mkdirs() }
     fun getOnlinePluginsDirectory(repoHash: String): File = File(context.filesDir, "Extensions/$repoHash").also { it.mkdirs() }
 
-    private fun fetchJson(url: String): String {
+    private fun fetchJson(url: String, maxBytes: Long = MAX_JSON_BYTES): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
@@ -178,7 +324,20 @@ class PluginManager(private val context: Context) {
         try {
             val code = connection.responseCode
             require(code in 200..299) { "HTTP $code saat membaca $url" }
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.removePrefix("\uFEFF")
+            require(connection.contentLengthLong <= maxBytes) { "Respons dari $url terlalu besar." }
+            val output = ByteArrayOutputStream()
+            connection.inputStream.buffered().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= maxBytes) { "Respons dari $url terlalu besar." }
+                    output.write(buffer, 0, count)
+                }
+            }
+            return String(output.toByteArray(), Charsets.UTF_8).removePrefix("\uFEFF")
         } finally {
             connection.disconnect()
         }
@@ -248,33 +407,38 @@ class PluginManager(private val context: Context) {
     }
 
     suspend fun addRepository(name: String, url: String) = withContext(Dispatchers.IO) {
-        val normalized = url.trim()
-        val uri = try { URI(normalized) } catch (_: Exception) { null }
-        require(uri?.scheme in listOf("http", "https") && !uri?.host.isNullOrBlank()) { "URL repository tidak valid" }
-        val canonicalUrl = uri!!.normalize().let {
-            URI(it.scheme.lowercase(), it.userInfo, it.host.lowercase(), it.port, it.path, it.query, it.fragment).toASCIIString()
-        }
+        val normalized = RepositoryCatalogPolicy.normalizeUrl(url)
+            ?: throw IllegalArgumentException("URL repository tidak valid")
         require(_repositories.value.none { repo ->
-            val existing = repo.sourceUrl.ifBlank { repo.pluginLists.firstOrNull().orEmpty() }
-            runCatching {
-                val saved = URI(existing).normalize()
-                URI(saved.scheme?.lowercase(), saved.userInfo, saved.host?.lowercase(), saved.port, saved.path, saved.query, saved.fragment).toASCIIString() == canonicalUrl
-            }.getOrDefault(existing == normalized)
+            RepositoryCatalogPolicy.normalizeUrl(repositorySource(repo)) == normalized
         }) { "Repository ini sudah tersimpan." }
         val catalog = loadCloudStreamCatalog(normalized)
-        val repo = catalog.copy(name = catalog.name.ifBlank { name.trim().ifBlank { "Repositori Eksternal" } })
-        _repositories.value = _repositories.value + repo
-        saveRepositories()
+        val repo = catalog.copy(
+            name = if (catalog.name == "CloudStream Plugin List") {
+                name.trim().ifBlank { "Repositori Eksternal" }
+            } else {
+                catalog.name.ifBlank { name.trim().ifBlank { "Repositori Eksternal" } }
+            },
+            sourceUrl = normalized
+        )
+        updateRepositories { current -> current + repo }
     }
 
     suspend fun refreshRepositoryCatalog(repo: RepoManifest): RepoManifest = withContext(Dispatchers.IO) {
-        val source = repo.sourceUrl.ifBlank { repo.pluginLists.firstOrNull().orEmpty() }
+        val source = repositorySource(repo)
         require(source.isNotBlank()) { "URL repository tidak ditemukan." }
-        val updated = loadCloudStreamCatalog(source).copy(isBuiltIn = repo.isBuiltIn)
-        _repositories.value = _repositories.value.map { current ->
-            if (current.sourceUrl == source || current == repo) updated else current
+        val loaded = loadCloudStreamCatalog(source)
+        val updated = loaded.copy(
+            name = if (repo.isBuiltIn) repo.name else loaded.name,
+            description = if (repo.isBuiltIn) repo.description else loaded.description,
+            sourceUrl = source,
+            isBuiltIn = repo.isBuiltIn
+        )
+        updateRepositories { current ->
+            current.map { existing ->
+                if (sameRepository(existing, repo)) updated else existing
+            }
         }
-        saveRepositories()
         updated
     }
 
@@ -283,28 +447,194 @@ class PluginManager(private val context: Context) {
      * its last-known-good manifest, and manually-added repositories remain untouched.
      */
     suspend fun refreshAllRepositoryCatalogs(): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        var refreshed = 0
-        var failures = 0
-        _repositories.value.toList().forEach { repo ->
-            val source = repo.sourceUrl.ifBlank { repo.pluginLists.firstOrNull().orEmpty() }
-            if (source.isBlank()) {
-                failures++
-                return@forEach
-            }
+        val detailed = refreshAllRepositoryCatalogsDetailed()
+        detailed.refreshed to detailed.failures
+    }
+
+    /**
+     * Refresh the curated catalog, every repository manifest, then update only the
+     * plugins that the user already installed. The four steps share one mutex so a
+     * background worker and a manual button press cannot run over each other.
+     */
+    suspend fun refreshAllRepositoriesAndPlugins(): RepositoryRefreshSummary = withContext(Dispatchers.IO) {
+        refreshMutex.withLock {
+            _isRefreshingRepositoryCatalog.value = true
             try {
-                val updated = loadCloudStreamCatalog(source).copy(isBuiltIn = repo.isBuiltIn)
-                _repositories.value = _repositories.value.map { current ->
-                    if (current.sourceUrl == source) updated else current
+                try {
+                    syncRecommendedRepositories()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A remote catalog outage must not block refreshing saved repositories.
                 }
-                refreshed++
-            } catch (_: Exception) {
-                // Keep the previous catalog so an upstream outage cannot erase plugins.
-                failures++
+                val detailed = refreshAllRepositoryCatalogsDetailed()
+                val (pluginsUpdated, pluginUpdateFailures) = try {
+                    autoUpdateInstalledCloudStreamPlugins()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    0 to 1
+                }
+                val summary = RepositoryRefreshSummary(
+                    repositoriesRefreshed = detailed.refreshed,
+                    repositoryFailures = detailed.failures,
+                    pluginsUpdated = pluginsUpdated,
+                    pluginUpdateFailures = pluginUpdateFailures,
+                    outcomes = detailed.outcomes,
+                    completedAt = System.currentTimeMillis()
+                )
+                _lastRepositoryRefreshAt.value = summary.completedAt
+                _repositoryRefreshMessage.value = summary.message
+                _repositoryRefreshOutcomes.value = summary.outcomes
+                prefs.edit()
+                    .putLong(KEY_LAST_REPOSITORY_REFRESH_AT, summary.completedAt)
+                    .putString(KEY_LAST_REPOSITORY_REFRESH_MESSAGE, summary.message)
+                    .apply()
+                summary
+            } finally {
+                _isRefreshingRepositoryCatalog.value = false
             }
         }
-        saveRepositories()
-        refreshed to failures
     }
+
+    suspend fun refreshRepositoriesIfStale(
+        maxAgeMillis: Long = DEFAULT_REFRESH_MAX_AGE_MILLIS
+    ): RepositoryRefreshSummary? {
+        if (_isRefreshingRepositoryCatalog.value) return null
+        val now = System.currentTimeMillis()
+        if (!RepositoryCatalogPolicy.isStale(_lastRepositoryRefreshAt.value, now, maxAgeMillis)) return null
+        return refreshAllRepositoriesAndPlugins()
+    }
+
+    private suspend fun syncRecommendedRepositories() {
+        val bundled = readBundledRepositoryCatalog()?.let(RepositoryCatalogPolicy::parseCatalog)
+        val remote = try {
+            fetchJson(REMOTE_REPOSITORY_CATALOG_URL, MAX_CATALOG_BYTES)
+                .let(RepositoryCatalogPolicy::parseCatalog)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        val recommended = (remote ?: bundled)?.repositories
+            ?: RepositoryCatalogPolicy.DEFAULT_REPOSITORIES
+        updateRepositories { current ->
+            RepositoryCatalogPolicy.merge(
+                existing = current.map { it.toCatalogItem() },
+                recommended = recommended,
+                keepBuiltIn = { item -> item.plugins.any { isCloudStreamPluginInstalled(it) } }
+            ).map { it.toRepoManifest() }
+        }
+    }
+
+    private suspend fun refreshAllRepositoryCatalogsDetailed(): DetailedRepositoryRefresh = coroutineScope {
+        val repositories = _repositories.value.toList()
+        val semaphore = Semaphore(3)
+        val results = repositories.map { repository ->
+            async {
+                semaphore.withPermit {
+                    val source = repositorySource(repository)
+                    if (source.isBlank()) {
+                        return@withPermit RepositoryFetchResult(repository, null, "URL repository kosong")
+                    }
+                    try {
+                        val loaded = loadCloudStreamCatalog(source)
+                        val updated = loaded.copy(
+                            name = if (repository.isBuiltIn) repository.name else loaded.name,
+                            description = if (repository.isBuiltIn) repository.description else loaded.description,
+                            sourceUrl = source,
+                            isBuiltIn = repository.isBuiltIn
+                        )
+                        RepositoryFetchResult(repository, updated, null)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        RepositoryFetchResult(
+                            repository = repository,
+                            updated = null,
+                            error = error.localizedMessage ?: "Gagal memuat repository"
+                        )
+                    }
+                }
+            }
+        }.awaitAll()
+
+        val successful = results.filter { it.updated != null }
+        if (successful.isNotEmpty()) {
+            updateRepositories { current ->
+                var next = current
+                successful.forEach { result ->
+                    val updated = result.updated ?: return@forEach
+                    next = next.map { existing ->
+                        if (sameRepository(existing, result.repository)) updated else existing
+                    }
+                }
+                next
+            }
+        }
+
+        val outcomes = results.map { result ->
+            RepositoryRefreshOutcome(
+                repositoryName = result.repository.name,
+                sourceUrl = repositorySource(result.repository),
+                success = result.updated != null,
+                pluginCount = result.updated?.plugins?.size ?: result.repository.plugins.size,
+                error = result.error
+            )
+        }
+        DetailedRepositoryRefresh(
+            refreshed = successful.size,
+            failures = results.size - successful.size,
+            outcomes = outcomes
+        )
+    }
+
+    private fun readBundledRepositoryCatalog(): String? = runCatching {
+        context.assets.open(BUNDLED_REPOSITORY_CATALOG_ASSET)
+            .bufferedReader(Charsets.UTF_8)
+            .use { it.readText() }
+    }.getOrNull()
+
+    private fun repositorySource(repo: RepoManifest): String =
+        repo.sourceUrl.ifBlank { repo.pluginLists.firstOrNull().orEmpty() }
+
+    private fun sameRepository(first: RepoManifest, second: RepoManifest): Boolean {
+        val firstSource = repositorySource(first)
+        val secondSource = repositorySource(second)
+        if (firstSource == secondSource) return true
+        val normalizedFirst = RepositoryCatalogPolicy.normalizeUrl(firstSource)
+        val normalizedSecond = RepositoryCatalogPolicy.normalizeUrl(secondSource)
+        return normalizedFirst != null && normalizedFirst == normalizedSecond
+    }
+
+    private fun updateRepositories(transform: (List<RepoManifest>) -> List<RepoManifest>) {
+        synchronized(repositoryWriteLock) {
+            _repositories.value = transform(_repositories.value)
+            saveRepositories()
+        }
+    }
+
+    private fun RepoManifest.toCatalogItem(): RepositoryCatalogItem<CloudStreamPluginEntry> =
+        RepositoryCatalogItem(
+            name = name,
+            description = description,
+            manifestVersion = manifestVersion,
+            pluginLists = pluginLists,
+            sourceUrl = repositorySource(this),
+            plugins = plugins,
+            isBuiltIn = isBuiltIn
+        )
+
+    private fun RepositoryCatalogItem<CloudStreamPluginEntry>.toRepoManifest(): RepoManifest =
+        RepoManifest(
+            name = name,
+            description = description,
+            manifestVersion = manifestVersion,
+            pluginLists = pluginLists,
+            sourceUrl = sourceUrl,
+            plugins = plugins,
+            isBuiltIn = isBuiltIn
+        )
 
     /**
      * Download newer .cs3 artifacts only for plugin identities that already have an
@@ -324,7 +654,7 @@ class PluginManager(private val context: Context) {
             val installedVersion = installedCloudStreamVersion(sample) ?: return@forEach
             if (sample.version <= installedVersion) return@forEach
             val safeName = sample.internalName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
-            val rememberedSource = prefs.getString("cloudstream_repo_source_$safeName", null)
+            val rememberedSource = prefs.getString(repositorySourceKey(safeName), null)
             val distinctSources = rows.map { it.first.sourceUrl }.distinct()
             val selected = when {
                 !rememberedSource.isNullOrBlank() -> rows
@@ -344,19 +674,6 @@ class PluginManager(private val context: Context) {
         }
         updated to failures
     }
-
-    private fun installedCloudStreamVersion(entry: CloudStreamPluginEntry): Int? {
-        val safeName = entry.internalName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
-        val root = File(context.filesDir, "cloudstream_plugins").canonicalFile
-        if (!root.isDirectory) return null
-        val prefix = "$safeName-"
-        return root.listFiles()
-            ?.asSequence()
-            ?.filter { it.isFile && it.name.startsWith(prefix) && it.name.endsWith(".cs3") && it.length() > 0L }
-            ?.mapNotNull { it.name.removePrefix(prefix).removeSuffix(".cs3").toIntOrNull() }
-            ?.maxOrNull()
-    }
-
 
     /**
      * Downloads and validates a CloudStream .cs3 archive into app-private storage.
@@ -498,10 +815,11 @@ class PluginManager(private val context: Context) {
             val repositorySource = cloudStreamRepositorySource(entry)
             if (repositorySource.isNotBlank()) {
                 prefs.edit()
-                    .putString("cloudstream_repo_source_$safeName", repositorySource)
-                    .putInt("cloudstream_installed_version_$safeName", entry.version)
+                    .putString(repositorySourceKey(safeName), repositorySource)
+                    .putInt(installedVersionKey(safeName), entry.version)
                     .apply()
             }
+            refreshInstalledCloudStreamIndex()
             destination
         } catch (error: Throwable) {
             temporary.delete()
@@ -511,18 +829,24 @@ class PluginManager(private val context: Context) {
         }
     }
 
-    fun isCloudStreamPluginInstalled(entry: CloudStreamPluginEntry): Boolean {
-        val safeName = entry.internalName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
-        val root = File(context.filesDir, "cloudstream_plugins").canonicalFile
-        val artifact = File(root, "${safeName}-${entry.version}.cs3").canonicalFile
-        return artifact.parentFile == root && artifact.isFile && artifact.length() > 0L
-    }
+    fun isCloudStreamPluginInstalled(entry: CloudStreamPluginEntry): Boolean =
+        hasInstalledCloudStreamPlugin(entry)
+
+    fun isCloudStreamPluginVersionInstalled(entry: CloudStreamPluginEntry): Boolean =
+        _installedCloudStreamVersions.value[safePluginName(entry)]?.contains(entry.version) == true
 
     private fun getCloudStreamArtifact(entry: CloudStreamPluginEntry): File? {
-        val safeName = entry.internalName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+        val safeName = safePluginName(entry)
         val root = File(context.filesDir, "cloudstream_plugins").canonicalFile
-        val artifact = File(root, "${safeName}-${entry.version}.cs3").canonicalFile
-        return artifact.takeIf { it.parentFile == root && it.isFile && it.length() > 0L }
+        fun versionFile(version: Int): File? {
+            val artifact = File(root, "$safeName-$version.cs3").canonicalFile
+            return artifact.takeIf { it.parentFile == root && it.isFile && it.length() > 0L }
+        }
+        versionFile(entry.version)?.let { return it }
+        // A newer catalog can arrive before its artifact finishes downloading. Fall back to
+        // the newest installed artifact so an interrupted update does not break playback.
+        val fallbackVersion = _installedCloudStreamVersions.value[safeName]?.maxOrNull() ?: return null
+        return versionFile(fallbackVersion)
     }
 
     suspend fun uninstallCloudStreamPlugin(entry: CloudStreamPluginEntry) = withContext(Dispatchers.IO) {
@@ -534,6 +858,7 @@ class PluginManager(private val context: Context) {
         val optimizedCode = File(context.codeCacheDir, "cloudstream_plugins/${artifact.nameWithoutExtension}")
         optimizedCode.deleteRecursively()
         require(removed) { "File plugin tidak dapat dihapus dari penyimpanan aplikasi." }
+        refreshInstalledCloudStreamIndex()
     }
 
     suspend fun loadCloudStreamPlugin(entry: CloudStreamPluginEntry): List<CloudStreamProviderInfo> {
@@ -666,25 +991,15 @@ class PluginManager(private val context: Context) {
                 }
             }.getOrDefault(emptyList())
         }
-        val builtIns = BUILT_IN_REPOSITORY_URLS.mapIndexed { index, url ->
-            RepoManifest(
-                name = when (index) {
-                    0 -> "CloudStream Official"
-                    1 -> "iCH Indonesia"
-                    2 -> "TheAlyss"
-                    else -> "CloudStream Mega Catalog"
-                },
-                description = if (index == 3) {
-                    "Katalog komunitas multi-provider • sumber pihak ketiga • sinkronisasi otomatis"
-                } else {
-                    "Repositori bawaan NSiO • sinkronisasi otomatis"
-                },
-                sourceUrl = url,
-                isBuiltIn = true
-            )
-        }
-        val savedUrls = saved.map { it.sourceUrl.ifBlank { it.pluginLists.firstOrNull().orEmpty() } }.toSet()
-        _repositories.value = saved + builtIns.filter { it.sourceUrl !in savedUrls }
+        // Built-in repositories now come from a curated catalog that is updated remotely.
+        // Merging (instead of appending) prevents duplicate entries when a URL changes and
+        // keeps user-added repositories untouched.
+        val merged = RepositoryCatalogPolicy.merge(
+            existing = saved.map { it.toCatalogItem() },
+            recommended = RepositoryCatalogPolicy.DEFAULT_REPOSITORIES,
+            keepBuiltIn = { item -> item.plugins.any { isCloudStreamPluginInstalled(it) } }
+        ).map { it.toRepoManifest() }
+        _repositories.value = merged
         saveRepositories()
     }
 
