@@ -343,6 +343,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var standaloneProfileActive by remember { mutableStateOf(false) }
     var standaloneProfileKind by remember { mutableStateOf<String?>(null) }
     var standaloneProfileReturnSession by remember { mutableStateOf<TikTodPlaybackSession?>(null) }
+    var profileBackgroundSession by remember { mutableStateOf<TikTodPlaybackSession?>(null) }
     val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
@@ -617,8 +618,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
 
     fun openStandaloneProfile(queue: List<com.example.data.model.MediaItem>, mediaId: String, kind: String) {
         if (queue.isEmpty()) return
-        val current = feed.getOrNull(index)
-        standaloneProfileReturnSession = current?.let {
+        standaloneProfileReturnSession = profileBackgroundSession ?: feed.getOrNull(index)?.let {
             TikTodPlaybackSession(feed, it.id, viewModel.player.playerState.value.currentPositionMs.coerceAtLeast(0L))
         }
         standaloneProfileKind = kind
@@ -630,19 +630,49 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     }
 
     fun returnToStandaloneProfile() {
-        val saved = standaloneProfileReturnSession
+        // Back from the profile player returns to its grid and must not resume the
+        // unrelated video that was playing underneath the profile.
+        viewModel.player.pause()
+        viewModel.player.cancelDrivePreload()
+        preloadAllowedMediaId = null
         standaloneProfileActive = false
         standaloneProfileReturnSession = null
-        if (saved != null) {
-            feed = saved.queue
-            startAt(saved.queue.indexOfFirst { it.id == saved.mediaId }.coerceAtLeast(0),
-                saved.queue, saved.positionMs, preloadNext = false)
-        } else viewModel.player.pause()
         when (standaloneProfileKind) {
             "DRIVE" -> showVideoManager = true
             "TELEGRAM" -> showTelegramPlaylistProfile = true
         }
         standaloneProfileKind = null
+    }
+
+    fun closeProfileAndRestoreBackground() {
+        showVideoManager = false
+        showTelegramPlaylistProfile = false
+        showManagerAddVideos = false
+        val saved = profileBackgroundSession
+        profileBackgroundSession = null
+        standaloneProfileReturnSession = null
+        standaloneProfileActive = false
+        standaloneProfileKind = null
+        viewModel.player.pause()
+        viewModel.player.cancelDrivePreload()
+        preloadAllowedMediaId = null
+        if (saved != null) {
+            feed = saved.queue
+            val restoredIndex = saved.queue.indexOfFirst { it.id == saved.mediaId }.takeIf { it >= 0 } ?: 0
+            index = restoredIndex
+            val item = saved.queue.getOrNull(restoredIndex)
+            if (item != null) {
+                if (item.type.equals("PHOTO", true)) {
+                    viewModel.player.pause()
+                } else if (viewModel.currentlyPlaying.value?.id == item.id) {
+                    viewModel.player.seekTo(saved.positionMs.coerceAtLeast(0L))
+                    viewModel.player.pause()
+                } else {
+                    viewModel.playMedia(item.copy(progressMs = saved.positionMs.coerceAtLeast(0L)))
+                    viewModel.player.pause()
+                }
+            }
+        }
     }
     // The For You order is a session-level queue. Switching tabs must never
     // rebuild it or restart its current item; only newly discovered videos are appended.
@@ -842,8 +872,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         if (standaloneProfileActive) {
             returnToStandaloneProfile()
         } else if (showVideoManager || showTelegramPlaylistProfile) {
-            showVideoManager = false
-            showTelegramPlaylistProfile = false
+            closeProfileAndRestoreBackground()
         } else {
             val now = android.os.SystemClock.elapsedRealtime()
             if (backAt != 0L && now - backAt < 1_500L) {
@@ -1009,7 +1038,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 translationY = swipeOffset
             }
         ) {
-        if (!isCleanMode) {
+        if (!isCleanMode && !standaloneProfileActive) {
             Row(
                 modifier = Modifier.align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -1294,6 +1323,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 Row(
                     modifier = Modifier.clip(RoundedCornerShape(10.dp))
                         .clickable {
+                            val backgroundItem = feed.getOrNull(index)
+                            profileBackgroundSession = backgroundItem?.let {
+                                TikTodPlaybackSession(feed, it.id, viewModel.player.playerState.value.currentPositionMs.coerceAtLeast(0L))
+                            }
+                            viewModel.player.pause()
+                            viewModel.player.cancelDrivePreload()
+                            preloadAllowedMediaId = null
                             if (isTelegramIdentity) {
                                 selectedTelegramPlaylistId = telegramOwner!!.id
                                 activeProfile?.id?.let {
@@ -2218,8 +2254,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
 
         Dialog(
             onDismissRequest = {
-                showVideoManager = false
-                showManagerAddVideos = false
+                closeProfileAndRestoreBackground()
                 confirmManagerRemoval = false
                 selectedAssignedVideoIds = emptySet()
                 selectedUnassignedVideoIds = emptySet()
@@ -2245,8 +2280,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         Text("Profil Avatar", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold)
                         IconButton(onClick = {
-                            showVideoManager = false
-                            showManagerAddVideos = false
+                            closeProfileAndRestoreBackground()
                             selectedAssignedVideoIds = emptySet()
                             selectedUnassignedVideoIds = emptySet()
                             activeAssignmentPreviewId = null
@@ -2733,7 +2767,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             store.recentlyWatchedIds(profileId, "telegram:${selectedTelegramPlaylist.id}").toSet()
         }.orEmpty()
         Dialog(
-            onDismissRequest = { showTelegramPlaylistProfile = false },
+            onDismissRequest = { closeProfileAndRestoreBackground() },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Surface(
@@ -2754,7 +2788,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             Text(selectedTelegramPlaylist.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text("${playlistItems.size} video", color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
                         }
-                        IconButton(onClick = { showTelegramPlaylistProfile = false }) {
+                        IconButton(onClick = { closeProfileAndRestoreBackground() }) {
                             Icon(Icons.Default.Close, contentDescription = "Tutup", tint = Color.White)
                         }
                     }
