@@ -72,6 +72,14 @@ data class CloudStreamSourceHealth(
     val history: List<CloudStreamHealthEvent> = emptyList()
 )
 
+data class CloudStreamDetailState(
+    val requestId: Long = 0L,
+    val loading: Boolean = false,
+    val entry: com.example.data.plugin.CloudStreamPluginEntry? = null,
+    val content: com.example.data.plugin.CloudStreamContent? = null,
+    val error: String? = null
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = AppDatabase.getInstance(application)
@@ -322,12 +330,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentlyPlaying = MutableStateFlow<MediaItem?>(null)
     val currentlyPlaying: StateFlow<MediaItem?> = _currentlyPlaying.asStateFlow()
 
-    // A CloudStream catalogue card opens its provider detail page before playback.
-    private val _pendingCloudStreamDetail = MutableStateFlow<MediaItem?>(null)
-    val pendingCloudStreamDetail: StateFlow<MediaItem?> = _pendingCloudStreamDetail.asStateFlow()
-    // A monotonically increasing token makes repeated taps on the same card observable.
+    // CloudStream detail loading is owned by the ViewModel so navigating between
+    // screens never cancels it or reports "The coroutine scope left the composition".
+    private val _cloudStreamDetailState = MutableStateFlow(CloudStreamDetailState())
+    val cloudStreamDetailState: StateFlow<CloudStreamDetailState> = _cloudStreamDetailState.asStateFlow()
     private val _cloudStreamDetailRequestId = MutableStateFlow(0L)
     val cloudStreamDetailRequestId: StateFlow<Long> = _cloudStreamDetailRequestId.asStateFlow()
+    private var cloudStreamDetailJob: Job? = null
+    private var cloudStreamDetailRetryAction: (() -> Unit)? = null
+
+    /** Runs work that must survive a composable leaving the composition. */
+    fun launchPersistent(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job =
+        viewModelScope.launch(block = block)
+
+    private fun cloudStreamProviderName(item: MediaItem): String {
+        val metadata = runCatching { org.json.JSONObject(item.extraInfo) }.getOrNull()
+        return metadata?.optString("providerName")?.takeIf { it.isNotBlank() }
+            ?: item.extraInfo
+    }
+
+    private fun startCloudStreamDetailLoad(
+        retry: () -> Unit,
+        loader: suspend () -> Pair<
+            com.example.data.plugin.CloudStreamPluginEntry,
+            com.example.data.plugin.CloudStreamContent
+            >
+    ) {
+        val requestId = _cloudStreamDetailRequestId.value + 1L
+        _cloudStreamDetailRequestId.value = requestId
+        cloudStreamDetailJob?.cancel()
+        cloudStreamDetailRetryAction = retry
+        _cloudStreamDetailState.value = CloudStreamDetailState(requestId = requestId, loading = true)
+        cloudStreamDetailJob = viewModelScope.launch {
+            val result = runCatching { loader() }
+            val failure = result.exceptionOrNull()
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            if (requestId != _cloudStreamDetailRequestId.value) return@launch
+            result.onSuccess { (entry, content) ->
+                _cloudStreamDetailState.value = CloudStreamDetailState(
+                    requestId = requestId,
+                    loading = false,
+                    entry = entry,
+                    content = content
+                )
+            }.onFailure { error ->
+                _cloudStreamDetailState.value = CloudStreamDetailState(
+                    requestId = requestId,
+                    loading = false,
+                    error = "Gagal membuka detail CloudStream: " +
+                        (error.localizedMessage ?: "provider tidak merespons")
+                )
+            }
+        }
+    }
 
     fun requestCloudStreamDetail(item: MediaItem) {
         if (!item.sourceType.equals("CLOUDSTREAM", ignoreCase = true)) {
@@ -336,14 +391,84 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         Log.i("NSiO.CloudStreamDetail", "Poster tapped: item=" + item.id + ", plugin=" + item.pluginId + ", provider=" + item.extraInfo + ", url=" + item.url)
-        _pendingCloudStreamDetail.value = item
-        _cloudStreamDetailRequestId.value = _cloudStreamDetailRequestId.value + 1L
+        startCloudStreamDetailLoad(
+            retry = { requestCloudStreamDetail(item) },
+            loader = {
+                val entry = pluginManager.findCloudStreamPlugin(item.pluginId)
+                    ?: throw IllegalStateException(
+                        "Plugin asal konten tidak ditemukan/terpasang. ID tersimpan: '" +
+                            item.pluginId + "'."
+                    )
+                val content = pluginManager.loadCloudStreamContent(
+                    entry,
+                    cloudStreamProviderName(item),
+                    item.url
+                )
+                entry to content.copy(
+                    posterUrl = content.posterUrl?.takeIf { it.isNotBlank() } ?: item.thumbnailUrl,
+                    title = content.title.ifBlank { item.title }
+                )
+            }
+        )
     }
 
-    fun clearPendingCloudStreamDetail(itemId: String) {
-        if (_pendingCloudStreamDetail.value?.id == itemId) {
-            _pendingCloudStreamDetail.value = null
-        }
+    fun openCloudStreamDetail(
+        entry: com.example.data.plugin.CloudStreamPluginEntry,
+        providerName: String,
+        contentUrl: String,
+        fallbackPoster: String? = null,
+        fallbackYear: Int? = null,
+        fallbackTitle: String? = null
+    ) {
+        startCloudStreamDetailLoad(
+            retry = {
+                openCloudStreamDetail(
+                    entry, providerName, contentUrl, fallbackPoster, fallbackYear, fallbackTitle
+                )
+            },
+            loader = {
+                val loaded = pluginManager.loadCloudStreamContent(entry, providerName, contentUrl)
+                entry to loaded.copy(
+                    posterUrl = loaded.posterUrl?.takeIf { it.isNotBlank() } ?: fallbackPoster,
+                    year = loaded.year ?: fallbackYear,
+                    title = loaded.title.ifBlank { fallbackTitle.orEmpty() }
+                )
+            }
+        )
+    }
+
+    fun openCloudStreamDetailByExternalId(
+        entry: com.example.data.plugin.CloudStreamPluginEntry,
+        syncIdName: String,
+        id: String
+    ) {
+        startCloudStreamDetailLoad(
+            retry = { openCloudStreamDetailByExternalId(entry, syncIdName, id) },
+            loader = {
+                val matches = pluginManager.resolveCloudStreamExternalId(entry, syncIdName, id)
+                val match = matches.firstOrNull()
+                    ?: throw IllegalStateException(
+                        "Tidak ada provider plugin yang mendukung ID $syncIdName."
+                    )
+                entry to pluginManager.loadCloudStreamContent(
+                    entry, match.providerName, match.contentUrl
+                )
+            }
+        )
+    }
+
+    fun retryCloudStreamDetail() {
+        cloudStreamDetailRetryAction?.invoke()
+    }
+
+    fun dismissCloudStreamDetail() {
+        _cloudStreamDetailRequestId.value = _cloudStreamDetailRequestId.value + 1L
+        cloudStreamDetailJob?.cancel()
+        cloudStreamDetailJob = null
+        cloudStreamDetailRetryAction = null
+        _cloudStreamDetailState.value = CloudStreamDetailState(
+            requestId = _cloudStreamDetailRequestId.value
+        )
     }
 
     // Toast / Feedback message
@@ -2086,7 +2211,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Each plugin is isolated; failed or empty responses leave its last saved catalog untouched.
      */
     fun refreshCloudStreamCatalogOnHome(selectedPluginId: String? = null) {
-        if (selectedPluginId.isNullOrBlank()) return
         val profileId = _activeProfile.value?.id ?: return
         if (cloudStreamHomeRefreshJob?.isActive == true) {
             if (selectedPluginId.isNullOrBlank()) return
@@ -2106,6 +2230,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 pluginManager.cloudStreamPluginId(entry) == selectedPluginId)
                     }
                     .distinctBy { pluginManager.cloudStreamPluginId(it) }
+                    .filter { entry ->
+                        // With no explicit selection, fill only plugins that have no
+                        // cached catalogue yet. Selecting a plugin always refreshes it.
+                        selectedPluginId != null || mediaDao.getCloudStreamCatalog(
+                            profileId, pluginManager.cloudStreamPluginId(entry)
+                        ).isEmpty()
+                    }
                 entries.forEach { entry ->
                     if (_activeProfile.value?.id != profileId) return@forEach
                     val pluginId = pluginManager.cloudStreamPluginId(entry)

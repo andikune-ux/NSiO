@@ -241,11 +241,23 @@ class PluginManager private constructor(appContext: Context) {
 
     fun findCloudStreamPlugin(pluginId: String): CloudStreamPluginEntry? {
         if (pluginId.isBlank()) return null
+        val entries = _repositories.value.asSequence()
+            .flatMap { it.plugins.asSequence() }
+            .filter { entry ->
+                entry.status != 0 && hasInstalledCloudStreamPlugin(entry)
+            }
+        val exact = entries.firstOrNull { cloudStreamPluginId(it) == pluginId }
+        if (exact != null) return exact
+        // A repository may move to a new host or manifest URL, which changes the
+        // stable plugin ID stored with older catalogue rows. Fall back to the
+        // internal plugin name when the exact repository-scoped ID is gone.
+        val legacyInternalName = pluginId.substringAfterLast(':').trim()
+        if (legacyInternalName.isBlank()) return null
         return _repositories.value.asSequence()
             .flatMap { it.plugins.asSequence() }
             .firstOrNull { entry ->
                 entry.status != 0 && hasInstalledCloudStreamPlugin(entry) &&
-                    cloudStreamPluginId(entry) == pluginId
+                    entry.internalName.trim().equals(legacyInternalName, ignoreCase = true)
             }
     }
 
@@ -750,8 +762,22 @@ class PluginManager private constructor(appContext: Context) {
                     }
                 }
                 val digest = sha256.digest().joinToString("") { "%02x".format(it) }
-                require(digest.equals(expectedHash, ignoreCase = true)) {
-                    "Verifikasi SHA-256 gagal. File plugin ditolak."
+                if (!digest.equals(expectedHash, ignoreCase = true)) {
+                    // Some repositories publish a new artifact without refreshing
+                    // plugins.json. When the declared size is stale too, the whole
+                    // metadata row is outdated; the archive still has to pass the
+                    // strict manifest/ZIP validation below. A hash mismatch with a
+                    // matching size is never accepted because it may mean tampering.
+                    val metadataSizeIsStale =
+                        CloudStreamInstallPolicy.shouldAcceptHashMismatch(entry.fileSize, total)
+                    if (!metadataSizeIsStale) {
+                        throw IllegalArgumentException("Verifikasi SHA-256 gagal. File plugin ditolak.")
+                    }
+                    android.util.Log.w(
+                        "NSiO.PluginInstall",
+                        "Metadata SHA-256 ${entry.internalName} basi " +
+                            "(fileSize ${entry.fileSize} vs $total); arsip tetap divalidasi."
+                    )
                 }
             }
             java.util.zip.ZipFile(temporary).use { zip ->

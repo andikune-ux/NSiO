@@ -118,7 +118,6 @@ fun SourceManagementScreen(
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     val isTelegramUnlocked by viewModel.isTelegramUnlocked.collectAsState()
-    val pendingCloudStreamDetail by viewModel.pendingCloudStreamDetail.collectAsState()
     var showTelegramPinDialog by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose { if (TelegramPinStore.isEnabled(context)) viewModel.lockTelegramAccess() }
@@ -130,10 +129,6 @@ fun SourceManagementScreen(
             selectedTabIndex = 0
             showTelegramPinDialog = true
         }
-    }
-
-    LaunchedEffect(pendingCloudStreamDetail?.id) {
-        if (pendingCloudStreamDetail != null) selectedTabIndex = 3
     }
 
     val tabs = listOf("Sumber Link", "Sumber File", "Integrasi Telegram", "Plugin & Repo")
@@ -728,15 +723,19 @@ private fun PluginRepoTab(
     var selectedPluginCategory by rememberSaveable { mutableStateOf("Semua") }
     var nsfwEnabled by remember { mutableStateOf(viewModel.pluginManager.isNsfwCatalogEnabled()) }
     var expandedPluginDialog by rememberSaveable { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
     val isRefreshingCatalog by viewModel.pluginManager.isRefreshingRepositoryCatalog.collectAsState()
     val lastRefreshAt by viewModel.pluginManager.lastRepositoryRefreshAt.collectAsState()
     val refreshMessage by viewModel.pluginManager.repositoryRefreshMessage.collectAsState()
     val installedVersions by viewModel.pluginManager.installedCloudStreamVersions.collectAsState()
+    val mediaList by viewModel.mediaList.collectAsState()
     val installedPlugins = remember(repos, installedVersions) {
         viewModel.pluginManager.installedCloudStreamEntries()
     }
+    var removePluginTarget by remember {
+        mutableStateOf<com.example.data.plugin.InstalledCloudStreamPlugin?>(null)
+    }
+    var removingPlugin by remember { mutableStateOf(false) }
     val totalCatalogPlugins = remember(repos) {
         repos.flatMap { it.plugins }.distinctBy { it.internalName.trim().lowercase() }.size
     }
@@ -747,6 +746,15 @@ private fun PluginRepoTab(
 
     LaunchedEffect(nsfwEnabled) {
         viewModel.pluginManager.setNsfwCatalogEnabled(nsfwEnabled)
+    }
+
+    // Populate media counts for selected plugins that do not have a cached
+    // catalogue yet. The ViewModel only refreshes empty caches here, so merely
+    // opening this tab never installs new plugins or re-downloads existing media.
+    LaunchedEffect(installedPlugins.size, installedVersions) {
+        if (installedPlugins.isNotEmpty()) {
+            viewModel.refreshCloudStreamCatalogOnHome()
+        }
     }
 
     fun matchesPluginCategory(entry: com.example.data.plugin.CloudStreamPluginEntry): Boolean {
@@ -869,28 +877,41 @@ private fun PluginRepoTab(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Plugin Terpilih", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Text("${installedPlugins.size} plugin terpasang di perangkat ini", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${installedPlugins.size} plugin dipilih • " +
+                                "${mediaList.count { it.sourceType == "CLOUDSTREAM" }} media tersimpan",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     if (installedPlugins.isNotEmpty()) {
-                        TextButton(onClick = { pluginFeedback = null; showPluginDialog = true }) { Text("Kelola", fontSize = 11.sp) }
+                        TextButton(onClick = { pluginFeedback = null; showPluginDialog = true }) {
+                            Text("Tambah", fontSize = 11.sp)
+                        }
                     }
                 }
                 if (installedPlugins.isEmpty()) {
                     Text(
-                        "Belum ada plugin terpasang. Buka daftar plugin untuk memilih provider.",
+                        "Belum ada plugin dipilih. Buka daftar plugin untuk memasang provider.",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    // Only installed/selected plugins are listed here. Each row has
+                    // an explicit View and Remove action so the list stays manageable.
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        installedPlugins.forEach { installed ->
+                        installedPlugins.distinctBy { it.pluginId }.forEach { installed ->
                             val pluginId = installed.pluginId
                             val selected = selectedFilter == "CLOUDSTREAM_PLUGIN:$pluginId"
-                            Column(
+                            val mediaCount = mediaList.count {
+                                it.sourceType == "CLOUDSTREAM" && it.pluginId == pluginId
+                            }
+                            Row(
                                 modifier = Modifier
+                                    .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
@@ -898,23 +919,59 @@ private fun PluginRepoTab(
                                     )
                                     .border(
                                         1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                        if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
                                         RoundedCornerShape(14.dp)
                                     )
                                     .clickable {
                                         viewModel.selectFilter("CLOUDSTREAM_PLUGIN:$pluginId")
                                         onNavigateToHome()
                                     }
-                                    .padding(horizontal = 11.dp, vertical = 8.dp)
+                                    .padding(start = 11.dp, end = 3.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(installed.entry.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    if (installed.updateAvailable) "Update tersedia" else "v${installed.installedVersion} • ${installed.repositoryName}",
-                                    fontSize = 8.sp,
-                                    color = if (installed.updateAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        installed.entry.name,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "$mediaCount media • v${installed.installedVersion} • ${installed.repositoryName}" +
+                                            if (installed.updateAvailable) " • update tersedia" else "",
+                                        fontSize = 8.sp,
+                                        color = if (installed.updateAvailable) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (mediaCount == 0) {
+                                        Text(
+                                            "Katalog belum termuat. Ketuk Lihat untuk menyegarkan.",
+                                            fontSize = 8.sp,
+                                            color = AccentRed
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        viewModel.selectFilter("CLOUDSTREAM_PLUGIN:$pluginId")
+                                        viewModel.refreshCloudStreamCatalogOnHome(pluginId)
+                                        onNavigateToHome()
+                                    }
+                                ) { Text("Lihat", fontSize = 10.sp) }
+                                IconButton(
+                                    onClick = { removePluginTarget = installed },
+                                    enabled = !removingPlugin
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Hapus plugin ${installed.entry.name}",
+                                        tint = AccentRed
+                                    )
+                                }
                             }
                         }
                     }
@@ -1011,7 +1068,7 @@ private fun PluginRepoTab(
                                 repoFeedback = "Masukkan URL repository terlebih dahulu."
                             } else if (!isAddingRepository) {
                                 isAddingRepository = true
-                                scope.launch {
+                                viewModel.launchPersistent {
                                     runCatching {
                                         viewModel.pluginManager.addRepository(name = "Koleksi Eksternal", url = url)
                                     }.onSuccess {
@@ -1160,7 +1217,7 @@ private fun PluginRepoTab(
                                             onClick = {
                                                 if (!busy && entry.status != 0) {
                                                     busy = true
-                                                    scope.launch {
+                                                    viewModel.launchPersistent {
                                                         runCatching {
                                                             if (!installed) viewModel.pluginManager.installCloudStreamPlugin(entry)
                                                             viewModel.pluginManager.loadCloudStreamPlugin(entry)
@@ -1199,7 +1256,7 @@ private fun PluginRepoTab(
                                                 TextButton(onClick = {
                                                     confirmUninstall = false
                                                     busy = true
-                                                    scope.launch {
+                                                    viewModel.launchPersistent {
                                                         runCatching { viewModel.pluginManager.uninstallCloudStreamPlugin(entry) }
                                                             .onSuccess { installed = false; pluginFeedback = "Plugin ${entry.name} berhasil dicopot." }
                                                             .onFailure { pluginFeedback = it.message ?: "Gagal mencopot plugin." }
@@ -1226,6 +1283,47 @@ private fun PluginRepoTab(
                 }
             }
         }
+    }
+    removePluginTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!removingPlugin) removePluginTarget = null },
+            title = { Text("Hapus plugin dari daftar?") },
+            text = {
+                Text(
+                    "Plugin ${target.entry.name} v${target.installedVersion} akan dicopot dari " +
+                        "perangkat dan hilang dari daftar Plugin Terpilih."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !removingPlugin,
+                    onClick = {
+                        removingPlugin = true
+                        viewModel.launchPersistent {
+                            runCatching {
+                                viewModel.pluginManager.uninstallCloudStreamPlugin(target.entry)
+                            }.onSuccess {
+                                pluginFeedback = "Plugin ${target.entry.name} dihapus dari daftar."
+                                if (selectedFilter == "CLOUDSTREAM_PLUGIN:${target.pluginId}") {
+                                    viewModel.selectFilter("ALL")
+                                }
+                                removePluginTarget = null
+                            }.onFailure { error ->
+                                if (error is kotlinx.coroutines.CancellationException) throw error
+                                pluginFeedback = error.message ?: "Gagal menghapus plugin."
+                            }
+                            removingPlugin = false
+                        }
+                    }
+                ) { Text("Hapus") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !removingPlugin,
+                    onClick = { removePluginTarget = null }
+                ) { Text("Batal") }
+            }
+        )
     }
     editingPlaylist?.let { playlist ->
         AlertDialog(
@@ -1304,7 +1402,7 @@ fun CloudStreamSearchPanel(
     selectedPluginFilter: String = "ALL",
     selectedVideoFilters: Set<String> = emptySet(),
     renderContent: Boolean = true,
-    handlePendingDetail: Boolean = true,
+    renderDetail: Boolean = true,
     enableSearch: Boolean = true
 ) {
     val trailerContext = LocalContext.current
@@ -1317,12 +1415,12 @@ fun CloudStreamSearchPanel(
     var results by remember {
         mutableStateOf<List<Pair<com.example.data.plugin.CloudStreamPluginEntry, com.example.data.plugin.CloudStreamSearchItem>>>(emptyList())
     }
-    var selectedContent by remember {
-        mutableStateOf<Pair<com.example.data.plugin.CloudStreamPluginEntry, com.example.data.plugin.CloudStreamContent>?>(null)
+    val cloudStreamDetailState by viewModel.cloudStreamDetailState.collectAsState()
+    val selectedContent = cloudStreamDetailState.content?.let { content ->
+        cloudStreamDetailState.entry?.let { entry -> entry to content }
     }
-    var loadingDetail by remember { mutableStateOf(false) }
-    var detailLoadError by remember { mutableStateOf<String?>(null) }
-    var detailRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val loadingDetail = cloudStreamDetailState.loading
+    val detailLoadError = cloudStreamDetailState.error
     var resolvingLinks by remember { mutableStateOf(false) }
     var linkMessage by remember { mutableStateOf("") }
     var linkTarget by remember { mutableStateOf("") }
@@ -1337,7 +1435,6 @@ fun CloudStreamSearchPanel(
     var streams by remember {
         mutableStateOf<List<Pair<com.example.data.plugin.CloudStreamPluginEntry, com.example.data.plugin.CloudStreamStream>>>(emptyList())
     }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selectedPluginId = selectedPluginFilter
         .takeIf { it.startsWith("CLOUDSTREAM_PLUGIN:") }
         ?.removePrefix("CLOUDSTREAM_PLUGIN:")
@@ -1345,46 +1442,6 @@ fun CloudStreamSearchPanel(
         .filter { it.status != 0 && viewModel.pluginManager.isCloudStreamPluginInstalled(it) }
         .filter { selectedPluginId != null && viewModel.pluginManager.cloudStreamPluginId(it) == selectedPluginId }
         .distinctBy { it.internalName to it.version }
-    val pendingCloudStreamDetail by viewModel.pendingCloudStreamDetail.collectAsState()
-    val cloudStreamDetailRequestId by viewModel.cloudStreamDetailRequestId.collectAsState()
-    LaunchedEffect(cloudStreamDetailRequestId, handlePendingDetail) {
-        if (!handlePendingDetail) return@LaunchedEffect
-        val pendingItem = pendingCloudStreamDetail ?: return@LaunchedEffect
-        loadingDetail = true
-        selectedContent = null
-        detailLoadError = null
-        streams = emptyList()
-        linkMessage = ""
-        android.util.Log.i("NSiO.CloudStreamDetail", "Handling request=" + cloudStreamDetailRequestId + " item=" + pendingItem.id + " plugin=" + pendingItem.pluginId)
-        detailRetry = { viewModel.requestCloudStreamDetail(pendingItem) }
-        runCatching {
-            val entry = viewModel.pluginManager.findCloudStreamPlugin(pendingItem.pluginId)
-                ?: throw IllegalStateException("Plugin asal konten tidak ditemukan/terpasang. ID tersimpan: '" + pendingItem.pluginId + "'.")
-            val metadata = runCatching { org.json.JSONObject(pendingItem.extraInfo) }.getOrNull()
-            val providerName = metadata?.optString("providerName")
-                ?.takeIf { it.isNotBlank() } ?: pendingItem.extraInfo
-            val content = viewModel.pluginManager.loadCloudStreamContent(entry, providerName, pendingItem.url)
-            entry to content.copy(
-                posterUrl = content.posterUrl?.takeIf { it.isNotBlank() } ?: pendingItem.thumbnailUrl,
-                title = content.title.ifBlank { pendingItem.title }
-            )
-        }.onSuccess { (entry, content) ->
-            android.util.Log.i("NSiO.CloudStreamDetail", "Detail loaded: " + content.title + " via " + entry.name)
-            selectedContent = entry to content
-            detailLoadError = null
-            streams = emptyList()
-            linkMessage = ""
-            searchMessage = "Detail CloudStream siap. Pilih film atau episode untuk mengambil sumber pemutaran."
-        }.onFailure { error ->
-            android.util.Log.e("NSiO.CloudStreamDetail", "Detail request failed for " + pendingItem.id, error)
-            val message = "Gagal membuka detail CloudStream: ${error.localizedMessage ?: "provider tidak merespons"}"
-            detailLoadError = message
-            searchMessage = message
-        }
-        viewModel.clearPendingCloudStreamDetail(pendingItem.id)
-        loadingDetail = false
-    }
-
     fun openCloudStreamDetail(
         entry: com.example.data.plugin.CloudStreamPluginEntry,
         providerName: String,
@@ -1394,29 +1451,11 @@ fun CloudStreamSearchPanel(
         fallbackTitle: String? = null
     ) {
         if (loadingDetail) return
-        loadingDetail = true
-        selectedContent = null
-        detailLoadError = null
-        detailRetry = { openCloudStreamDetail(entry, providerName, contentUrl, fallbackPoster, fallbackYear, fallbackTitle) }
         streams = emptyList()
-        scope.launch {
-            runCatching {
-                viewModel.pluginManager.loadCloudStreamContent(entry, providerName, contentUrl)
-            }.onSuccess { loaded ->
-                selectedContent = entry to loaded.copy(
-                    posterUrl = loaded.posterUrl?.takeIf { it.isNotBlank() } ?: fallbackPoster,
-                    year = loaded.year ?: fallbackYear,
-                    title = loaded.title.ifBlank { fallbackTitle.orEmpty() }
-                )
-                detailLoadError = null
-                linkMessage = ""
-            }.onFailure { error ->
-                val message = "Gagal membuka detail konten: ${error.localizedMessage ?: "provider tidak merespons"}"
-                detailLoadError = message
-                searchMessage = message
-            }
-            loadingDetail = false
-        }
+        linkMessage = ""
+        viewModel.openCloudStreamDetail(
+            entry, providerName, contentUrl, fallbackPoster, fallbackYear, fallbackTitle
+        )
     }
 
     fun resolveLinks(
@@ -1457,7 +1496,7 @@ fun CloudStreamSearchPanel(
             resolvingLinks = false
             return
         }
-        scope.launch {
+        viewModel.launchPersistent {
             runCatching {
                 viewModel.pluginManager.loadCloudStreamLinks(entry, providerName, data)
             }.onSuccess { found ->
@@ -1513,6 +1552,7 @@ fun CloudStreamSearchPanel(
                     }
                 }
             }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 linkMessage = error.message ?: "Gagal mengambil link streaming."
                 if (autoPlay) viewModel.cancelCloudStreamPlaybackPreparation(linkMessage)
             }
@@ -1533,7 +1573,7 @@ fun CloudStreamSearchPanel(
             try {
                 results = emptyList()
                 searchNextPages = emptyMap()
-                selectedContent = null
+                viewModel.dismissCloudStreamDetail()
                 streams = emptyList()
                 searchMessage = ""
                 val found = mutableListOf<Pair<com.example.data.plugin.CloudStreamPluginEntry, com.example.data.plugin.CloudStreamSearchItem>>()
@@ -1579,7 +1619,7 @@ fun CloudStreamSearchPanel(
             OutlinedButton(
                 onClick = {
                     loadingMoreSearch = true
-                    scope.launch {
+                    viewModel.launchPersistent {
                         val appended = mutableListOf<Pair<com.example.data.plugin.CloudStreamPluginEntry, com.example.data.plugin.CloudStreamSearchItem>>()
                         val updatedPages = searchNextPages.toMutableMap()
                         val failures = mutableListOf<String>()
@@ -1675,11 +1715,10 @@ fun CloudStreamSearchPanel(
         }
     }
 
+    if (renderDetail) {
         if ((loadingDetail && selectedContent == null) || detailLoadError != null) {
             Dialog(onDismissRequest = {
-                loadingDetail = false
-                detailLoadError = null
-                selectedContent = null
+                viewModel.dismissCloudStreamDetail()
                 streams = emptyList()
             }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 if (detailLoadError == null) {
@@ -1689,10 +1728,10 @@ fun CloudStreamSearchPanel(
                         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("Konten belum dapat dimuat", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                             Text(detailLoadError.orEmpty(), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(onClick = { detailRetry?.invoke() }, enabled = !loadingDetail, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = { viewModel.retryCloudStreamDetail() }, enabled = !loadingDetail, modifier = Modifier.fillMaxWidth()) {
                                 if (loadingDetail) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("Coba Lagi")
                             }
-                            TextButton(onClick = { detailLoadError = null; selectedContent = null }) { Text("Kembali") }
+                            TextButton(onClick = { viewModel.dismissCloudStreamDetail() }) { Text("Kembali") }
                         }
                     }
                 }
@@ -1702,7 +1741,7 @@ fun CloudStreamSearchPanel(
         selectedContent?.let { (entry, content) ->
             Dialog(
                 onDismissRequest = {
-                    selectedContent = null
+                    viewModel.dismissCloudStreamDetail()
                     streams = emptyList()
                     linkMessage = ""
                 },
@@ -1723,7 +1762,7 @@ fun CloudStreamSearchPanel(
                         ) {
                             TextButton(
                                 onClick = {
-                                    selectedContent = null
+                                    viewModel.dismissCloudStreamDetail()
                                     streams = emptyList()
                                     linkMessage = ""
                                 }
@@ -1793,24 +1832,9 @@ fun CloudStreamSearchPanel(
                             TextButton(
                                 enabled = !loadingDetail,
                                 onClick = {
-                                    loadingDetail = true
-                                    scope.launch {
-                                        runCatching {
-                                            viewModel.pluginManager.resolveCloudStreamExternalId(entry, syncName, idValue)
-                                        }.mapCatching { matches ->
-                                            val match = matches.firstOrNull()
-                                                ?: throw IllegalStateException("Tidak ada provider plugin yang mendukung ID $idKey.")
-                                            viewModel.pluginManager.loadCloudStreamContent(entry, match.providerName, match.contentUrl)
-                                        }.onSuccess { resolvedContent ->
-                                            selectedContent = entry to resolvedContent
-                                            streams = emptyList()
-                                            linkMessage = ""
-                                            searchMessage = "Konten berhasil dibuka melalui ID $idKey."
-                                        }.onFailure { error ->
-                                            searchMessage = error.message ?: "Gagal membuka konten melalui ID eksternal."
-                                        }
-                                        loadingDetail = false
-                                    }
+                                    streams = emptyList()
+                                    linkMessage = ""
+                                    viewModel.openCloudStreamDetailByExternalId(entry, syncName, idValue)
                                 }
                             ) { Text("Buka", fontSize = 9.sp) }
                         }
@@ -2176,5 +2200,6 @@ fun CloudStreamSearchPanel(
                 }
             }
         }
+    }
     }
 }

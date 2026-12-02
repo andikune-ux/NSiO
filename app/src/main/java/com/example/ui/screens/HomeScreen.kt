@@ -328,11 +328,14 @@ fun HomeScreen(
     // Telegram history is loaded only when a user opens a configured source picker.
     // Global and per-source refresh remain explicit actions in Telegram management.
 
-    LaunchedEffect(activeProfile?.id, selectedFilter) {
+    LaunchedEffect(activeProfile?.id, selectedFilter, installedCloudStreamVersions) {
         val selectedCloudStreamPluginId = selectedFilter
             .takeIf { it.startsWith("CLOUDSTREAM_PLUGIN:") }
             ?.removePrefix("CLOUDSTREAM_PLUGIN:")
-        if (activeProfile != null && !selectedCloudStreamPluginId.isNullOrBlank()) {
+        if (activeProfile != null) {
+            // A selected plugin is refreshed immediately. Without a selection,
+            // only installed plugins that never produced a catalogue are loaded,
+            // so their media counts are populated without touching new plugins.
             viewModel.refreshCloudStreamCatalogOnHome(selectedCloudStreamPluginId)
         }
     }
@@ -866,7 +869,7 @@ fun HomeScreen(
                                     viewModel, cloudStreamRepositories, searchQuery, cloudStreamSearchRequest,
                                     selectedPluginFilter = selectedFilter,
                                     selectedVideoFilters = selectedVideoFilters,
-                                    handlePendingDetail = false
+                                    renderDetail = false
                                 )
                             }
                         }
@@ -1181,7 +1184,6 @@ fun HomeScreen(
                     selectedPluginFilter = selectedFilter,
                     selectedVideoFilters = selectedVideoFilters,
                     renderContent = false,
-                    handlePendingDetail = true,
                     enableSearch = false
                 )
 
@@ -1430,11 +1432,11 @@ fun HomeScreen(
                                         health?.lastError != null -> " • Gagal ${health.consecutiveFailures}×"
                                         health?.hasNext == false -> " • Selesai"
                                         (health?.lastSuccessAt ?: 0L) > 0L -> " • Aktif"
-                                        cachedCount > 0 -> " • Cache $cachedCount"
                                         else -> ""
                                     }
                                     val responseLabel = health?.lastResponseTimeMs?.takeIf { it > 0L }?.let { " · ${it}ms" } ?: ""
-                                    "CLOUDSTREAM_PLUGIN:$pluginId" to "Plugin: $name$healthLabel$responseLabel"
+                                    val countLabel = if (cachedCount > 0) " • $cachedCount media" else ""
+                                    "CLOUDSTREAM_PLUGIN:$pluginId" to "Plugin: $name$countLabel$healthLabel$responseLabel"
                                 }
                                 val cloudStreamRepositoryChips = cloudStreamRepositoryFilters.map { (repositoryId, name) ->
                                     "CLOUDSTREAM_REPO:$repositoryId" to "Repo: $name"
