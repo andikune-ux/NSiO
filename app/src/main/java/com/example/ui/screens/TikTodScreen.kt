@@ -347,6 +347,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val selectedTelegramPlaylist = remember(telegramPlaylists, selectedTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == selectedTelegramPlaylistId }
     }
+    var profileTelegramPlaylistId by remember { mutableStateOf<String?>(null) }
+    val profileTelegramPlaylist = remember(telegramPlaylists, profileTelegramPlaylistId) {
+        telegramPlaylists.firstOrNull { it.id == profileTelegramPlaylistId }
+    }
     val telegramProfileGridState = key(activeProfile?.id, selectedTelegramPlaylistId) { rememberLazyGridState() }
     val telegramSourceGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     val driveAvatarGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
@@ -647,6 +651,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     fun closeProfileAndRestoreBackground() {
         showVideoManager = false
         showTelegramPlaylistProfile = false
+        profileTelegramPlaylistId = null
         showManagerAddVideos = false
         val saved = profileBackgroundSession
         profileBackgroundSession = null
@@ -782,7 +787,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         if (media != null && profileId != null) {
             val historyCollectionKey = when {
                 standaloneProfileActive && standaloneProfileKind == "TELEGRAM" ->
-                    selectedTelegramPlaylistId?.let { "telegram:$it" }
+                    profileTelegramPlaylistId?.let { "telegram:$it" }
                 standaloneProfileActive && standaloneProfileKind == "DRIVE" -> managerTargetAvatarId
                 effectiveAvatarSource == "TELEGRAM" -> selectedTelegramPlaylistId?.let { "telegram:$it" }
                 else -> selectedAvatarId
@@ -1331,13 +1336,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             viewModel.player.cancelDrivePreload()
                             preloadAllowedMediaId = null
                             if (isTelegramIdentity) {
-                                selectedTelegramPlaylistId = telegramOwner!!.id
-                                activeProfile?.id?.let {
-                                    store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM")
-                                    store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, telegramOwner!!.id)
-                                    store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, telegramOwner!!.url)
-                                }
-                                selectedAvatarSource = "TELEGRAM"
+                                profileTelegramPlaylistId = telegramOwner!!.id
                                 showTelegramPlaylistProfile = true
                             } else {
                                 managerTargetAvatarId = assignedAvatarId ?: selectedAvatarId
@@ -2776,18 +2775,18 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
     }
 
-    if (showTelegramPlaylistProfile && selectedTelegramPlaylist != null) {
-        val playlistItems = remember(mediaList, selectedTelegramPlaylist.id) {
-            TikTodFeedPolicy.forTelegramPlaylist(mediaList, selectedTelegramPlaylist.id)
+    if (showTelegramPlaylistProfile && profileTelegramPlaylist != null) {
+        val playlistItems = remember(mediaList, profileTelegramPlaylist.id) {
+            TikTodFeedPolicy.forTelegramPlaylist(mediaList, profileTelegramPlaylist.id)
                 .filter { it.type.equals("VIDEO", true) }
         }
         val recentlyWatchedIds = activeProfile?.id?.let { profileId ->
-            store.recentlyWatchedIds(profileId, "telegram:${selectedTelegramPlaylist.id}")
+            store.recentlyWatchedIds(profileId, "telegram:${profileTelegramPlaylist.id}")
         }.orEmpty()
         val latestWatchedIndex = recentlyWatchedIds.firstOrNull()?.let { latestId ->
             playlistItems.indexOfFirst { it.id == latestId }
         } ?: -1
-        LaunchedEffect(showTelegramPlaylistProfile, selectedTelegramPlaylist.id, latestWatchedIndex) {
+        LaunchedEffect(showTelegramPlaylistProfile, profileTelegramPlaylist.id, latestWatchedIndex) {
             if (showTelegramPlaylistProfile && latestWatchedIndex >= 0) {
                 telegramProfileGridState.animateScrollToItem(latestWatchedIndex)
             }
@@ -2805,13 +2804,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(
-                            model = selectedTelegramPlaylist.thumbnailUrl.ifBlank { PRIMARY_PROFILE_AVATAR_URL },
-                            contentDescription = selectedTelegramPlaylist.name,
+                            model = profileTelegramPlaylist.thumbnailUrl.ifBlank { PRIMARY_PROFILE_AVATAR_URL },
+                            contentDescription = profileTelegramPlaylist.name,
                             modifier = Modifier.size(46.dp).clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text(selectedTelegramPlaylist.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(profileTelegramPlaylist.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text("${playlistItems.size} video", color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
                         }
                         IconButton(
