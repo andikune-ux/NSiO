@@ -109,7 +109,7 @@ internal object TikTodFeedPolicy {
             .filter { isDriveMedia(it, drivePlaylistIds) }
             .filter { it.type.equals("VIDEO", true) }
             .filter { it.availabilityStatus.equals("AVAILABLE", true) }
-            .filter { assignmentOwner(it, assignments) in avatarIds }
+            .filter { owner -> assignmentOwner(owner, assignments)?.let { it in avatarIds } == true }
             .distinctBy(::assignmentKey)
             .toList()
 
