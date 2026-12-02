@@ -46,6 +46,8 @@ import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -882,13 +884,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mediaObserverJob?.cancel()
         _mediaList.value = emptyList()
         mediaObserverJob = viewModelScope.launch {
-            mediaDao.getMediaForProfile(current.id).collect { list ->
-                // Ignore late emissions from a profile that is no longer active.
-                if (_activeProfile.value?.id == current.id) {
-                    _mediaList.value = list
-                    _currentlyPlaying.value?.let { syncPlaybackQueue(it) }
+            // Observe table invalidations, but fetch the catalog in bounded pages so
+            // large profiles never require one unbounded Room CursorWindow read.
+            database.invalidationTracker.createFlow("media_items")
+                .map { mediaDao.getMediaForProfileBatched(current.id) }
+                .flowOn(kotlinx.coroutines.Dispatchers.IO)
+                .collect { list ->
+                    // Ignore late emissions from a profile that is no longer active.
+                    if (_activeProfile.value?.id == current.id) {
+                        _mediaList.value = list
+                        _currentlyPlaying.value?.let { syncPlaybackQueue(it) }
+                    }
                 }
-            }
         }
     }
 
