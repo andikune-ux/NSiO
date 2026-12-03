@@ -653,6 +653,7 @@ object BackupUtils {
                     val mediaIdMapping = mutableMapOf<String, String>()
                     val mediaArray = root.getJSONArray("mediaItems")
                     var importedCount = 0
+                    var updatedCount = 0
                     var skippedCount = 0
                     for (i in 0 until mediaArray.length()) {
                         val m = mediaArray.getJSONObject(i)
@@ -694,15 +695,20 @@ object BackupUtils {
                             ?: sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
                             ?: sourceAssignments.optString(sourceIdentity).takeIf(String::isNotBlank)
                         if (existingMatch != null) {
-                            // Duplicate media still needs its Avatar relationship restored.
-                            // Resolve against the recipient row so canonical Drive IDs remain stable.
-                            mediaIdMapping[sourceId] = existingMatch.id
+                            // Update backup-owned fields for matching media, retaining recipient identity.
+                            val updatedItem = item.copy(
+                                id = existingMatch.id,
+                                profileId = currentProfileId,
+                                playlistId = playlistIdMap[m.optString("playlistId")] ?: existingMatch.playlistId
+                            )
+                            mediaDao.insertMedia(updatedItem)
+                            mediaIdMapping[sourceId] = updatedItem.id
                             if (sourceAvatar != null) {
-                                val key = TikTodFeedPolicy.assignmentKey(existingMatch)
+                                val key = TikTodFeedPolicy.assignmentKey(updatedItem)
                                 importedAssignments[key] = sourceAvatar
                                 if (confirmedPlaylistAvatar != null) confirmedAvatarAssignmentKeys += key
                             }
-                            skippedCount++
+                            updatedCount++
                             continue
                         }
                         mediaDao.insertMedia(item)
@@ -751,7 +757,7 @@ object BackupUtils {
 
                     BackupResult(
                         isSuccess = true,
-                        message = "Restore berhasil ke profil aktif. Ditambahkan $importedCount video/link, $skippedCount duplikat dilewati. Avatar dan playlist lama tetap dipertahankan."
+                        message = "Restore berhasil. Ditambahkan $importedCount video/link, diperbarui $updatedCount media dengan identitas sama, $skippedCount duplikat dilewati. Data profil lain tetap dipertahankan."
                     )
                 } else {
                     BackupResult(isSuccess = false, message = "Format file backup tidak dikenali.")
