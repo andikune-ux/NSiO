@@ -36,7 +36,7 @@ class TikTodLocalStoreTest {
     }
 
     @Test
-    fun avatarSourceAndTelegramPlaylistPreferencesRoundTripThroughBackup() {
+    fun profileBackupOmitsTelegramAvatarBindingsAndIgnoresLegacyTelegramFields() {
         val prefs = context.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         val store = TikTodLocalStore(context)
@@ -46,17 +46,22 @@ class TikTodLocalStoreTest {
         store.setJedagJedugPlaylistIds("profile-a", setOf("old-jedag"))
 
         val payload = store.exportProfilePreferences("profile-a")
+        assertTrue(!payload.has("avatarTelegramPlaylists"))
+        assertTrue(!payload.has("avatarTelegramPlaylistUrls"))
+        assertTrue(!payload.toString().contains("old-playlist"))
+        assertTrue(!payload.toString().contains("telegram://"))
+
         prefs.edit().clear().commit()
         store.importProfilePreferences(
             "profile-a",
             payload,
             emptyMap(),
-            mapOf("old-playlist" to "restored-playlist", "old-jedag" to "new-jedag")
+            mapOf("old-jedag" to "new-jedag")
         )
 
-        assertEquals("TELEGRAM", store.selectedAvatarSource("profile-a", "p2:balqyz"))
-        assertEquals("restored-playlist", store.selectedAvatarTelegramPlaylistId("profile-a", "p2:balqyz"))
-        assertEquals("telegram://chat/-1001234567890", store.selectedAvatarTelegramPlaylistUrl("profile-a", "p2:balqyz"))
+        assertEquals(null, store.selectedAvatarSource("profile-a", "p2:balqyz"))
+        assertEquals(null, store.selectedAvatarTelegramPlaylistId("profile-a", "p2:balqyz"))
+        assertEquals(null, store.selectedAvatarTelegramPlaylistUrl("profile-a", "p2:balqyz"))
         assertEquals(setOf("new-jedag"), store.jedagJedugPlaylistIds("profile-a"))
     }
 
