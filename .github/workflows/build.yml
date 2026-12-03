@@ -44,7 +44,7 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/prepare-tdlib-runtime
       - uses: actions/setup-java@v4
-        with: { distribution: zulu, java-version: '17' }
+        with: { distribution: zulu, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '9.3.1' }
       - name: Run unit tests (retry transient Robolectric downloads)
