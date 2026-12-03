@@ -34,6 +34,32 @@ object BackupUtils {
     internal fun shouldRestoreProfileScopedSettings(sourceProfileId: String, targetProfileId: String): Boolean =
         sourceProfileId.isNotBlank() && targetProfileId.isNotBlank() && sourceProfileId == targetProfileId
 
+    internal fun sanitizeTikTodPreferencesForBackup(
+        preferences: JSONObject,
+        telegramMediaIds: Set<String>,
+        telegramPlaylistIds: Set<String>
+    ): JSONObject = JSONObject(preferences.toString()).apply {
+        if (optString("lastVideoId") in telegramMediaIds) put("lastVideoId", "")
+        listOf("knownVideos", "newVideos").forEach { key ->
+            val original = optJSONArray(key) ?: return@forEach
+            put(key, JSONArray().apply {
+                for (index in 0 until original.length()) {
+                    val mediaId = original.optString(index)
+                    if (mediaId.isNotBlank() && mediaId !in telegramMediaIds) put(mediaId)
+                }
+            })
+        }
+        val jedagIds = optJSONArray("jedagJedugPlaylistIds")
+        if (jedagIds != null) {
+            put("jedagJedugPlaylistIds", JSONArray().apply {
+                for (index in 0 until jedagIds.length()) {
+                    val playlistId = jedagIds.optString(index)
+                    if (playlistId.isNotBlank() && playlistId !in telegramPlaylistIds) put(playlistId)
+                }
+            })
+        }
+    }
+
     // Keys that should never be exported in portable backups for security
     val nonTransferableKeys = listOf(
         "biometric_key",
@@ -153,27 +179,11 @@ object BackupUtils {
                 .flatMapTo(hashSetOf()) { item ->
                     listOf(item.id, TikTodFeedPolicy.assignmentKey(item), canonicalMediaIdentity(item))
                 }
-            val tikTodPreferences = TikTodLocalStore(context).exportProfilePreferences(profile.id, profileMedia.map { it.id }.toSet()).apply {
-                if (optString("lastVideoId") in telegramMediaIds) put("lastVideoId", "")
-                listOf("knownVideos", "newVideos").forEach { key ->
-                    val original = optJSONArray(key) ?: return@forEach
-                    put(key, JSONArray().apply {
-                        for (index in 0 until original.length()) {
-                            val mediaId = original.optString(index)
-                            if (mediaId.isNotBlank() && mediaId !in telegramMediaIds) put(mediaId)
-                        }
-                    })
-                }
-                val jedagIds = optJSONArray("jedagJedugPlaylistIds")
-                if (jedagIds != null) {
-                    put("jedagJedugPlaylistIds", JSONArray().apply {
-                        for (index in 0 until jedagIds.length()) {
-                            val playlistId = jedagIds.optString(index)
-                            if (playlistId.isNotBlank() && playlistId !in telegramPlaylistIds) put(playlistId)
-                        }
-                    })
-                }
-            }
+            val tikTodPreferences = sanitizeTikTodPreferencesForBackup(
+                TikTodLocalStore(context).exportProfilePreferences(profile.id, profileMedia.map { it.id }.toSet()),
+                telegramMediaIds,
+                telegramPlaylistIds
+            )
             val payload = JSONObject().apply {
                 put("backupType", "PROFILE_BACKUP")
                 put("version", 6)
