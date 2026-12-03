@@ -286,11 +286,13 @@ internal class TikTodLocalStore(context: Context) {
                 }
             }
         }
-        payload.optJSONArray("jedagJedugPlaylistIds")?.let { sourceIds ->
-            val mapped = buildSet {
-                for (index in 0 until sourceIds.length()) playlistIdMapping[sourceIds.optString(index)]?.let(::add)
+        if (restoreAvatarSelection) {
+            payload.optJSONArray("jedagJedugPlaylistIds")?.let { sourceIds ->
+                val mapped = buildSet {
+                    for (index in 0 until sourceIds.length()) playlistIdMapping[sourceIds.optString(index)]?.let(::add)
+                }
+                setJedagJedugPlaylistIds(profileId, jedagJedugPlaylistIds(profileId) + mapped)
             }
-            setJedagJedugPlaylistIds(profileId, jedagJedugPlaylistIds(profileId) + mapped)
         }
         payload.optJSONArray("recentlyWatched")?.let { histories ->
             val editorHistory = prefs.edit()
