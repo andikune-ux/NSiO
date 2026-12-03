@@ -213,17 +213,23 @@ fun ProfileLoginScreen(
                 val json = restoreJson ?: return@Button
                 val pin = restorePin
                 showRestorePin = false; restoreJson = null
-                val root = org.json.JSONObject(ProfileBackupCrypto.decrypt(org.json.JSONObject(BackupAmanManager.extractJson(json)), pin))
-                val sourceId = root.optJSONObject("profile")?.optString("id").orEmpty()
-                val existing = profiles.firstOrNull { it.id == sourceId }
-                if (existing != null) {
-                    pendingExistingRestoreJson = json
-                    pendingExistingRestoreBackupPin = pin
-                    existingRestoreProfile = existing
-                    existingTargetPin = ""
-                    existingTargetPinError = null
-                } else viewModel.restoreBackupAsNewProfile(json, pin) { result -> viewModel.showStatus(result.message) }
-                restorePin = ""
+                val decoded = runCatching { org.json.JSONObject(ProfileBackupCrypto.decrypt(org.json.JSONObject(BackupAmanManager.extractJson(json)), pin)) }
+                if (decoded.isFailure) {
+                    restoreJson = json
+                    showRestorePin = true
+                    viewModel.showStatus("PIN backup salah atau file backup rusak.")
+                } else {
+                    val sourceId = decoded.getOrThrow().optJSONObject("profile")?.optString("id").orEmpty()
+                    val existing = profiles.firstOrNull { it.id == sourceId }
+                    if (existing != null) {
+                        pendingExistingRestoreJson = json
+                        pendingExistingRestoreBackupPin = pin
+                        existingRestoreProfile = existing
+                        existingTargetPin = ""
+                        existingTargetPinError = null
+                    } else viewModel.restoreBackupAsNewProfile(json, pin) { result -> viewModel.showStatus(result.message) }
+                    restorePin = ""
+                }
             }) { Text("Pulihkan") } },
             dismissButton = { TextButton(onClick = { showRestorePin = false; restoreJson = null; restorePin = "" }) { Text("Batal") } }
         )
