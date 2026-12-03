@@ -1,0 +1,101 @@
+package com.example.tiktok
+
+import android.content.Context
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.json.JSONObject
+
+@RunWith(RobolectricTestRunner::class)
+class TikTodLocalStoreBackupTest {
+    private lateinit var store: TikTodLocalStore
+
+    @Before
+    fun setUp() {
+        val context = RuntimeEnvironment.getApplication<android.app.Application>()
+        context.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        store = TikTodLocalStore(context)
+    }
+
+    @Test
+    fun profileExportNeverContainsTelegramAvatarBindings() {
+        store.setSelectedAvatarSource("profile-a", "p1:balqyz", "TELEGRAM")
+        store.setSelectedAvatarSource("profile-a", "p2:via", "DRIVE")
+        store.setSelectedAvatarTelegramPlaylistId("profile-a", "p1:balqyz", "telegram-playlist-id")
+        store.setSelectedAvatarTelegramPlaylistUrl("profile-a", "p1:balqyz", "https://t.me/example")
+        store.setJedagJedugPlaylistIds("profile-a", setOf("drive-playlist-id"))
+
+        val backup = store.exportProfilePreferences("profile-a", setOf("media-a"))
+        val sources = backup.getJSONObject("avatarSources")
+
+        assertEquals("DRIVE", sources.getString("p2:via"))
+        assertFalse(sources.has("p1:balqyz"))
+        assertFalse(backup.has("avatarTelegramPlaylists"))
+        assertFalse(backup.has("avatarTelegramPlaylistUrls"))
+        assertFalse(backup.toString().contains("telegram-playlist-id"))
+        assertFalse(backup.toString().contains("https://t.me/"))
+    }
+
+    @Test
+    fun crossProfileRestoreDoesNotReplaceRecipientAvatarOrTelegramSource() {
+        store.setSelectedAvatar("recipient", "p1:balqyz")
+        store.setSelectedAvatarSource("recipient", "p1:balqyz", "TELEGRAM")
+        val backup = JSONObject().apply {
+            put("selectedAvatar", "p2:via")
+            put("avatarSources", JSONObject().put("p1:balqyz", "DRIVE"))
+            put("avatarTelegramPlaylists", JSONObject().put("p1:balqyz", "source-telegram-id"))
+            put("avatarTelegramPlaylistUrls", JSONObject().put("p1:balqyz", "https://t.me/source"))
+        }
+
+        store.importProfilePreferences("recipient", backup, emptyMap(), emptyMap(), restoreAvatarSelection = false)
+
+        assertEquals("p1:balqyz", store.selectedAvatar("recipient"))
+        assertEquals("TELEGRAM", store.selectedAvatarSource("recipient", "p1:balqyz"))
+        assertEquals(null, store.selectedAvatarTelegramPlaylistId("recipient", "p1:balqyz"))
+    }
+
+    @Test
+    fun sameProfileRestoreImportsDriveAvatarButIgnoresLegacyTelegramFields() {
+        val backup = JSONObject().apply {
+            put("selectedAvatar", "p2:via")
+            put("avatarSources", JSONObject()
+                .put("p2:via", "DRIVE")
+                .put("p1:balqyz", "TELEGRAM"))
+            put("avatarTelegramPlaylists", JSONObject().put("p1:balqyz", "legacy-telegram-id"))
+        }
+
+        store.importProfilePreferences("profile-a", backup, emptyMap(), emptyMap(), restoreAvatarSelection = true)
+
+        assertEquals("p2:via", store.selectedAvatar("profile-a"))
+        assertEquals("DRIVE", store.selectedAvatarSource("profile-a", "p2:via"))
+        assertEquals(null, store.selectedAvatarSource("profile-a", "p1:balqyz"))
+        assertEquals(null, store.selectedAvatarTelegramPlaylistId("profile-a", "p1:balqyz"))
+    }
+
+    @Test
+    fun engagementAndRecentlyWatchedHistoryFollowMappedMediaIds() {
+        store.addLike("source-video")
+        store.addLike("source-video")
+        store.addView("source-video")
+        store.addView("source-video")
+        store.addComment("source-video", "Komentar backup", "profile-a", "Pengguna", "👤")
+        store.markRecentlyWatched("profile-a", "untuk-mu", "source-video", 123456L)
+
+        val engagement = store.exportMediaEngagement(setOf("source-video"))
+        val preferences = store.exportProfilePreferences("profile-a", setOf("source-video"))
+        val mapping = mapOf("source-video" to "recipient-video")
+
+        store.importMediaEngagement(engagement, mapping)
+        store.importProfilePreferences("recipient", preferences, mapping)
+
+        assertEquals(2, store.likeCount("recipient-video"))
+        assertEquals(2, store.viewCount("recipient-video"))
+        assertEquals("Komentar backup", store.comments("recipient-video").single().text)
+        assertEquals(listOf("recipient-video"), store.recentlyWatchedIds("recipient", "untuk-mu"))
+    }
+}
