@@ -486,6 +486,13 @@ object BackupUtils {
             val backupType = root.optString("backupType", "UNKNOWN")
             validateBackupRoot(root, backupType)
             var pendingProfilePreferences: JSONObject? = null
+            var pendingTikTodAssignments: Map<String, String> = emptyMap()
+            var pendingConfirmedAvatarAssignmentKeys: Set<String> = emptySet()
+            var pendingTikTodPreferences: JSONObject? = null
+            var pendingTikTodEngagement: JSONArray? = null
+            var pendingMediaIdMapping: Map<String, String> = emptyMap()
+            var pendingPlaylistIdMapping: Map<String, String> = emptyMap()
+            var pendingJedagJedugPlaylistIds: Set<String>? = null
             val result = database.withTransaction {
                 val profileDao = database.profileDao()
                 val mediaDao = database.mediaDao()
@@ -702,10 +709,7 @@ object BackupUtils {
                             .keys.mapNotNull { playlistIdMap[it] }.toSet()
                     } else emptySet()
                     if (confirmedJedagPlaylistIds.isNotEmpty()) {
-                        tikTodStore.setJedagJedugPlaylistIds(
-                            currentProfileId,
-                            tikTodStore.jedagJedugPlaylistIds(currentProfileId) + confirmedJedagPlaylistIds
-                        )
+                        pendingJedagJedugPlaylistIds = tikTodStore.jedagJedugPlaylistIds(currentProfileId) + confirmedJedagPlaylistIds
                     }
 
                     val sourceAssignments = root.optJSONObject("avatarAssignments") ?: JSONObject()
@@ -791,24 +795,13 @@ object BackupUtils {
                         importedCount++
                     }
 
-                    // Preserve recipient ownership for all existing videos; only assign newly imported IDs.
-                    importedAssignments.forEach { (mediaKey, avatarId) ->
-                        tikTodStore.assignVideos(
-                            currentProfileId,
-                            listOf(mediaKey),
-                            avatarId,
-                            forceReassignment = mediaKey in confirmedAvatarAssignmentKeys
-                        )
-                    }
-                    root.optJSONObject("tikTodPreferences")?.let {
-                        tikTodStore.importProfilePreferences(
-                            currentProfileId, it, mediaIdMapping, playlistIdMap,
-                            restoreAvatarSelection = sameProfileIdentity
-                        )
-                    }
-                    root.optJSONArray("tikTodEngagement")?.let {
-                        tikTodStore.importMediaEngagement(it, mediaIdMapping)
-                    }
+                    // Defer SharedPreferences writes until Room commits successfully.
+                    pendingTikTodAssignments = importedAssignments.toMap()
+                    pendingConfirmedAvatarAssignmentKeys = confirmedAvatarAssignmentKeys.toSet()
+                    pendingTikTodPreferences = root.optJSONObject("tikTodPreferences")?.let { JSONObject(it.toString()) }
+                    pendingTikTodEngagement = root.optJSONArray("tikTodEngagement")?.let { JSONArray(it.toString()) }
+                    pendingMediaIdMapping = mediaIdMapping.toMap()
+                    pendingPlaylistIdMapping = playlistIdMap.toMap()
                     if (sameProfileIdentity) {
                         pendingProfilePreferences = root.optJSONObject("profilePreferences")?.let { JSONObject(it.toString()) }
                     }
@@ -824,8 +817,29 @@ object BackupUtils {
                     BackupResult(isSuccess = false, message = "Format file backup tidak dikenali.")
                 }
             }
-            // Apply non-transactional preferences only after Room has committed successfully.
-            // This prevents a later database rollback from leaving profile preferences changed.
+            // Apply non-transactional TikTod and profile preferences only after Room commits.
+            // A database rollback must never leave SharedPreferences partially restored.
+            val tikTodRestoreSucceeded = runCatching {
+                val tikTodStore = TikTodLocalStore(context)
+                pendingJedagJedugPlaylistIds?.let { tikTodStore.setJedagJedugPlaylistIds(currentProfileId, it) }
+                pendingTikTodAssignments.forEach { (mediaKey, avatarId) ->
+                    tikTodStore.assignVideos(
+                        currentProfileId,
+                        listOf(mediaKey),
+                        avatarId,
+                        forceReassignment = mediaKey in pendingConfirmedAvatarAssignmentKeys
+                    )
+                }
+                pendingTikTodPreferences?.let {
+                    tikTodStore.importProfilePreferences(
+                        currentProfileId, it, pendingMediaIdMapping, pendingPlaylistIdMapping,
+                        restoreAvatarSelection = shouldRestoreProfileScopedSettings(
+                            root.optJSONObject("profile")?.optString("id").orEmpty(), currentProfileId
+                        )
+                    )
+                }
+                pendingTikTodEngagement?.let { tikTodStore.importMediaEngagement(it, pendingMediaIdMapping) }
+            }.isSuccess
             val preferenceRestoreSucceeded = pendingProfilePreferences?.let { preferences ->
                 val catalogEditor = context.getSharedPreferences("nsio_catalog_preferences", Context.MODE_PRIVATE).edit()
                 preferences.optString("homeFilter").takeIf(String::isNotBlank)?.let {
@@ -842,8 +856,8 @@ object BackupUtils {
                 } ?: true
                 catalogSaved && pluginOrderSaved
             } ?: true
-            val committedResult = if (result.isSuccess && !preferenceRestoreSucceeded) {
-                result.copy(message = result.message + " Pengaturan profil sebagian belum berhasil disimpan.")
+            val committedResult = if (result.isSuccess && (!preferenceRestoreSucceeded || !tikTodRestoreSucceeded)) {
+                result.copy(message = result.message + " Sebagian pengaturan TikTod/profil belum berhasil disimpan.")
             } else result
             // Legacy profile backups may contain Telegram credentials, but restoring a profile
             // must never replace the application-global Telegram login/session.
