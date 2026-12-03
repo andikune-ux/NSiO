@@ -276,7 +276,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
     }
     var selectedAvatarId by remember(activeProfile?.id) {
-        mutableStateOf(activeProfile?.id?.let(store::selectedAvatar) ?: "p1:balqyz")
+        mutableStateOf(
+            viewModel.getTikTodBackgroundSession(activeProfile?.id)?.avatarId
+                ?: activeProfile?.id?.let(store::selectedAvatar)
+                ?: "p1:balqyz"
+        )
     }
     var selectedUnassignedVideoIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedAssignedVideoIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -307,13 +311,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var views by remember { mutableIntStateOf(0) }
     var speed by remember { mutableFloatStateOf(store.speed()) }
     var quality by remember { mutableStateOf(store.quality()) }
-    var resumeOnReturn by remember { mutableStateOf(false) }
-    var resumeMediaId by remember { mutableStateOf<String?>(null) }
-    var resumePositionMs by remember { mutableLongStateOf(0L) }
     var landscapeMode by remember { mutableStateOf(false) }
     var backAt by remember { mutableLongStateOf(0L) }
-    // TikTod keeps category navigation independent from the active video feed.
-    var selectedTikTodCategory by remember { mutableIntStateOf(2) }
+    // Restore the last active TikTod category after the session lock temporarily removes the screen.
+    var selectedTikTodCategory by remember(activeProfile?.id) {
+        mutableIntStateOf(viewModel.getTikTodBackgroundSession(activeProfile?.id)?.category ?: 2)
+    }
     // This state controls the source-picker screen only; the actual feed source
     // comes from the persistent per-Avatar preference below.
     var selectedAvatarSource by remember(activeProfile?.id, selectedAvatarId) { mutableStateOf<String?>(null) }
@@ -322,7 +325,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     } ?: "DRIVE"
     var selectedTelegramPlaylistId by remember(telegramPlaylists, activeProfile?.id, selectedAvatarId) {
         mutableStateOf(activeProfile?.id?.let { profileId ->
-            val savedId = store.selectedAvatarTelegramPlaylistId(profileId, selectedAvatarId)
+            val backgroundPlaylistId = viewModel.getTikTodBackgroundSession(profileId)?.telegramPlaylistId
+            val savedId = backgroundPlaylistId
+                ?: store.selectedAvatarTelegramPlaylistId(profileId, selectedAvatarId)
             val savedUrl = store.selectedAvatarTelegramPlaylistUrl(profileId, selectedAvatarId)
             telegramPlaylists.firstOrNull { playlist ->
                 playlist.id == savedId || (!savedUrl.isNullOrBlank() && playlist.url.trim() == savedUrl)
@@ -581,7 +586,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         target: Int,
         source: List<com.example.data.model.MediaItem> = feed,
         startPositionMs: Long = 0L,
-        preloadNext: Boolean = true
+        preloadNext: Boolean = true,
+        resumePlayback: Boolean? = null
     ) {
         if (source.isEmpty()) return
         val targetIndex = target.coerceIn(0, source.lastIndex)
@@ -604,9 +610,17 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             // The photo is rendered directly by Compose below; the last video item remains untouched.
         } else if (viewModel.currentlyPlaying.value?.id == item.id) {
             viewModel.player.seekTo(startPositionMs.coerceAtLeast(0L))
-            if (!viewModel.player.playerState.value.isPlaying) viewModel.player.togglePlayPause()
+            val isPlaying = viewModel.player.playerState.value.isPlaying
+            if (resumePlayback == true && !isPlaying) {
+                viewModel.player.togglePlayPause()
+            } else if (resumePlayback == false && isPlaying) {
+                viewModel.player.pause()
+            } else if (resumePlayback == null && !isPlaying) {
+                viewModel.player.togglePlayPause()
+            }
         } else {
             viewModel.playMedia(item.copy(progressMs = startPositionMs.coerceAtLeast(0L)))
+            if (resumePlayback == false) viewModel.player.pause()
         }
         viewModel.player.setPlaybackSpeed(speed)
         likes = store.likeCount(item.id)
@@ -758,7 +772,17 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         val restoredIndex = saved?.mediaId?.let { id ->
             restoredQueue.indexOfFirst { it.id == id }
         } ?: -1
-        index = requestedIndex.takeIf { it >= 0 }
+        val backgroundSession = viewModel.getTikTodBackgroundSession(activeProfile?.id)?.takeIf { session ->
+            session.category == selectedTikTodCategory &&
+                session.avatarId == selectedAvatarId &&
+                session.telegramPlaylistId == selectedTelegramPlaylistId &&
+                restoredQueue.any { it.id == session.mediaId }
+        }
+        val backgroundIndex = backgroundSession?.let { session ->
+            restoredQueue.indexOfFirst { it.id == session.mediaId }
+        } ?: -1
+        index = backgroundIndex.takeIf { it >= 0 }
+            ?: requestedIndex.takeIf { it >= 0 }
             ?: restoredIndex.takeIf { it >= 0 }
             ?: 0
         if (requestedIndex >= 0) pendingTelegramMediaId = null
@@ -767,8 +791,19 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         lastFeedAvatarId = selectedAvatarId
 
         if (restoredQueue.isNotEmpty()) {
-            val position = if (restoredIndex >= 0) saved?.positionMs ?: 0L else 0L
-            startAt(index, restoredQueue, position, preloadNext = false)
+            if (backgroundSession != null && backgroundIndex >= 0) {
+                startAt(
+                    index,
+                    restoredQueue,
+                    backgroundSession.positionMs,
+                    preloadNext = false,
+                    resumePlayback = backgroundSession.wasPlaying
+                )
+                viewModel.clearTikTodBackgroundSession(backgroundSession.mediaId)
+            } else {
+                val position = if (restoredIndex >= 0) saved?.positionMs ?: 0L else 0L
+                startAt(index, restoredQueue, position, preloadNext = false)
+            }
         }
     }
 
@@ -835,11 +870,24 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 Lifecycle.Event.ON_STOP -> {
                     resumeAssignmentPreviewOnReturn = assignmentPreviewState.isPlaying
                     assignmentPreviewPlayer.pause()
-                    val currentMedia = viewModel.currentlyPlaying.value
+                    val currentMedia = feed.getOrNull(index)
                     val state = viewModel.player.playerState.value
-                    resumeOnReturn = state.isPlaying
-                    resumeMediaId = currentMedia?.id
-                    resumePositionMs = state.currentPositionMs.coerceAtLeast(0L)
+                    val profileId = activeProfile?.id
+                    if (profileId != null && currentMedia != null && selectedTikTodCategory != 3) {
+                        viewModel.saveTikTodBackgroundSession(
+                            com.example.ui.TikTodBackgroundSession(
+                                profileId = profileId,
+                                category = selectedTikTodCategory,
+                                avatarId = selectedAvatarId,
+                                telegramPlaylistId = selectedTelegramPlaylistId,
+                                mediaId = currentMedia.id,
+                                positionMs = if (currentMedia.type.equals("PHOTO", true)) 0L else state.currentPositionMs.coerceAtLeast(0L),
+                                wasPlaying = !currentMedia.type.equals("PHOTO", true) &&
+                                    state.isPlaying &&
+                                    viewModel.currentlyPlaying.value?.id == currentMedia.id
+                            )
+                        )
+                    }
                     viewModel.player.cancelDrivePreload()
                     viewModel.pausePlaybackForBackground()
                 }
@@ -851,19 +899,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         assignmentPreviewPlayer.exoPlayer?.play()
                     }
                     resumeAssignmentPreviewOnReturn = false
-                    val targetId = resumeMediaId
-                    if (resumeOnReturn && !targetId.isNullOrBlank() &&
-                        viewModel.currentlyPlaying.value?.id == targetId
-                    ) {
-                        val currentState = viewModel.player.playerState.value
-                        if (!currentState.isPlaying) {
-                            viewModel.player.seekTo(resumePositionMs)
-                            viewModel.player.togglePlayPause()
-                        }
-                    }
-                    resumeOnReturn = false
-                    resumeMediaId = null
-                    resumePositionMs = 0L
                 }
                 else -> Unit
             }
