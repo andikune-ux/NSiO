@@ -28,6 +28,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.Profile
+import com.example.data.backup.BackupAmanManager
+import com.example.data.backup.ProfileBackupCrypto
 import com.example.ui.MainViewModel
 
 @Composable
@@ -50,13 +52,29 @@ fun ProfileLoginScreen(
     var restoreJson by remember { mutableStateOf<String?>(null) }
     var restorePin by remember { mutableStateOf("") }
     var showRestorePin by remember { mutableStateOf(false) }
+    var existingRestoreProfile by remember { mutableStateOf<Profile?>(null) }
+    var existingTargetPin by remember { mutableStateOf("") }
+    var existingTargetPinError by remember { mutableStateOf<String?>(null) }
+    var pendingExistingRestoreJson by remember { mutableStateOf<String?>(null) }
+    var pendingExistingRestoreBackupPin by remember { mutableStateOf("") }
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             val json = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("File tidak dapat dibaca") }
             json.onSuccess { content ->
                 val encrypted = runCatching { org.json.JSONObject(content).optString("backupType") == "PROFILE_BACKUP_ENCRYPTED" }.getOrDefault(false)
                 if (encrypted) { restoreJson = content; restorePin = ""; showRestorePin = true }
-                else viewModel.restoreBackupAsNewProfile(content) { result -> viewModel.showStatus(result.message) }
+                else {
+                    val root = org.json.JSONObject(BackupAmanManager.extractJson(content))
+                    val sourceId = root.optJSONObject("profile")?.optString("id").orEmpty()
+                    val existing = profiles.firstOrNull { it.id == sourceId }
+                    if (existing != null) {
+                        pendingExistingRestoreJson = content
+                        pendingExistingRestoreBackupPin = ""
+                        existingRestoreProfile = existing
+                        existingTargetPin = ""
+                        existingTargetPinError = null
+                    } else viewModel.restoreBackupAsNewProfile(content) { result -> viewModel.showStatus(result.message) }
+                }
             }.onFailure { viewModel.showStatus("Gagal membaca backup: " + it.localizedMessage) }
         }
     }
@@ -193,11 +211,63 @@ fun ProfileLoginScreen(
             } },
             confirmButton = { Button(enabled = restorePin.length == 4, onClick = {
                 val json = restoreJson ?: return@Button
+                val pin = restorePin
                 showRestorePin = false; restoreJson = null
-                viewModel.restoreBackupAsNewProfile(json, restorePin) { result -> viewModel.showStatus(result.message) }
+                val root = org.json.JSONObject(ProfileBackupCrypto.decrypt(org.json.JSONObject(BackupAmanManager.extractJson(json)), pin))
+                val sourceId = root.optJSONObject("profile")?.optString("id").orEmpty()
+                val existing = profiles.firstOrNull { it.id == sourceId }
+                if (existing != null) {
+                    pendingExistingRestoreJson = json
+                    pendingExistingRestoreBackupPin = pin
+                    existingRestoreProfile = existing
+                    existingTargetPin = ""
+                    existingTargetPinError = null
+                } else viewModel.restoreBackupAsNewProfile(json, pin) { result -> viewModel.showStatus(result.message) }
                 restorePin = ""
             }) { Text("Pulihkan") } },
             dismissButton = { TextButton(onClick = { showRestorePin = false; restoreJson = null; restorePin = "" }) { Text("Batal") } }
+        )
+    }
+    existingRestoreProfile?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { existingRestoreProfile = null; existingTargetPin = ""; pendingExistingRestoreJson = null; pendingExistingRestoreBackupPin = "" },
+            title = { Text("Profil sudah tersedia") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Identitas backup cocok dengan profil ${profile.name}. Pulihkan isi backup ke profil ini tanpa membuat duplikat.")
+                    if (profile.isPinEnabled) {
+                        OutlinedTextField(
+                            value = existingTargetPin,
+                            onValueChange = { value -> if (value.length <= 4 && value.all(Char::isDigit)) { existingTargetPin = value; existingTargetPinError = null } },
+                            label = { Text("PIN profil penerima") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            isError = existingTargetPinError != null
+                        )
+                        existingTargetPinError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(enabled = !profile.isPinEnabled || existingTargetPin.length == 4, onClick = {
+                    if (profile.isPinEnabled && existingTargetPin != profile.pin) {
+                        existingTargetPin = ""
+                        existingTargetPinError = "PIN profil tidak sesuai."
+                    } else {
+                        val json = pendingExistingRestoreJson ?: return@Button
+                        val backupPin = pendingExistingRestoreBackupPin
+                        existingRestoreProfile = null
+                        pendingExistingRestoreJson = null
+                        existingTargetPin = ""
+                        pendingExistingRestoreBackupPin = ""
+                        viewModel.restoreBackupToExistingProfile(json, profile.id, backupPin) { result -> viewModel.showStatus(result.message) }
+                    }
+                }) { Text("Pulihkan ke Profil Ini") }
+            },
+            dismissButton = {
+                TextButton(onClick = { existingRestoreProfile = null; existingTargetPin = ""; pendingExistingRestoreJson = null; pendingExistingRestoreBackupPin = "" }) { Text("Batal") }
+            }
         )
     }
     pinProfile?.let { profile ->
