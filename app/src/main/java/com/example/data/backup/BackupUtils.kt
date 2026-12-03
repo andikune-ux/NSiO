@@ -596,22 +596,23 @@ object BackupUtils {
                     val identity = root.optJSONObject("profile")
                     val sameProfileIdentity = shouldRestoreProfileScopedSettings(identity?.optString("id").orEmpty(), currentProfileId)
                     if (sameProfileIdentity) {
+                        val matchingIdentity = requireNotNull(identity)
                         val existingProfile = profileDao.getProfileById(currentProfileId)
                         if (existingProfile != null) {
-                            val encodedAvatar = identity.optString("avatarImageBase64")
+                            val encodedAvatar = matchingIdentity.optString("avatarImageBase64")
                             val restoredAvatar = if (encodedAvatar.isNotBlank()) {
                                 val avatarDir = File(context.filesDir, "NSiO/profile-avatars").apply { mkdirs() }
                                 val avatarFile = File(avatarDir, "profile-$currentProfileId.img")
                                 avatarFile.writeBytes(Base64.decode(encodedAvatar, Base64.DEFAULT))
                                 Uri.fromFile(avatarFile).toString()
                             } else {
-                                val backupAvatar = identity.optString("avatarEmoji")
+                                val backupAvatar = matchingIdentity.optString("avatarEmoji")
                                 if (backupAvatar.isNotBlank() && !backupAvatar.startsWith("content://") && !backupAvatar.startsWith("file://")) {
                                     backupAvatar
                                 } else existingProfile.avatarEmoji
                             }
                             profileDao.insertProfile(existingProfile.copy(
-                                name = identity.optString("name").takeIf { it.isNotBlank() } ?: existingProfile.name,
+                                name = matchingIdentity.optString("name").takeIf { it.isNotBlank() } ?: existingProfile.name,
                                 avatarEmoji = restoredAvatar
                             ))
                         }
