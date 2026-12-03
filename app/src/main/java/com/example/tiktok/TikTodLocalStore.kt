@@ -308,7 +308,19 @@ internal class TikTodLocalStore(context: Context) {
                     val timestamp = video.optLong("watchedAt", 0L)
                     if (timestamp > 0L && timestamp >= merged.optLong(targetId, 0L)) merged.put(targetId, timestamp)
                 }
-                editorHistory.putString(key, merged.toString())
+                val bounded = JSONObject().apply {
+                    buildList {
+                        val keys = merged.keys()
+                        while (keys.hasNext()) {
+                            val id = keys.next()
+                            add(id to merged.optLong(id, 0L))
+                        }
+                    }.filter { it.second > 0L }
+                        .sortedByDescending { it.second }
+                        .take(200)
+                        .forEach { (id, timestamp) -> put(id, timestamp) }
+                }
+                editorHistory.putString(key, bounded.toString())
             }
             editorHistory.apply()
         }
