@@ -8,9 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -104,35 +102,33 @@ fun ProfileLoginScreen(
     }
 
     Box(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 "NSiO",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Black
             )
-            Spacer(Modifier.height(10.dp))
             Text(
                 "Pilih Profil",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(28.dp))
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().wrapContentHeight(),
+                horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 items(profiles, key = { it.id }) { profile ->
                     Column(
-                        modifier = Modifier.fillMaxWidth().clickable {
+                        modifier = Modifier.width(72.dp).clickable {
                             if (profile.isPinEnabled) {
                                 pinProfile = profile
                                 pinValue = ""
@@ -144,15 +140,15 @@ fun ProfileLoginScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
-                            modifier = Modifier.size(92.dp),
+                            modifier = Modifier.size(66.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(84.dp)
+                                    .size(60.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                    .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                                    .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (profile.avatarEmoji.startsWith("content://") ||
@@ -165,7 +161,7 @@ fun ProfileLoginScreen(
                                         modifier = Modifier.fillMaxSize().clip(CircleShape)
                                     )
                                 } else {
-                                    Text(profile.avatarEmoji, style = MaterialTheme.typography.headlineMedium)
+                                    Text(profile.avatarEmoji, style = MaterialTheme.typography.titleLarge)
                                 }
                             }
                             if (profile.isPinEnabled) {
@@ -173,8 +169,7 @@ fun ProfileLoginScreen(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .offset(x = 1.dp, y = 1.dp)
-                                        .size(29.dp)
-                                        .shadow(3.dp, CircleShape),
+                                        .size(21.dp),
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surface,
                                     border = androidx.compose.foundation.BorderStroke(
@@ -186,17 +181,17 @@ fun ProfileLoginScreen(
                                         Icon(
                                             imageVector = Icons.Default.Lock,
                                             contentDescription = "Profil dilindungi PIN",
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(12.dp),
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(5.dp))
                         Text(
                             profile.name,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
                             maxLines = 2
@@ -205,27 +200,27 @@ fun ProfileLoginScreen(
                 }
                 item(key = "add-profile") {
                     Column(
-                        modifier = Modifier.fillMaxWidth().clickable { showAddProfile = true },
+                        modifier = Modifier.width(72.dp).clickable { showAddProfile = true },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(84.dp)
+                                .size(60.dp)
                                 .clip(CircleShape)
-                                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                                .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = "Tambah profil",
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(28.dp),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(5.dp))
                         Text(
                             "Tambah",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center
                         )
@@ -233,13 +228,13 @@ fun ProfileLoginScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
             OutlinedButton(
                 onClick = { restorePicker.launch(arrayOf("application/json", "text/plain")) },
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(18.dp)
+                modifier = Modifier.height(38.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Text("Pulihkan Akun")
+                Text("Pulihkan Akun", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
