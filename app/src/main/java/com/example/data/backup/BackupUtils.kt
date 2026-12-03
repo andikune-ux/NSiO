@@ -639,9 +639,11 @@ object BackupUtils {
                         playlistIdMap[sourceId] = target.id
                     }
                     val tikTodStore = TikTodLocalStore(context)
-                    val confirmedJedagPlaylistIds = sourcePlaylistNames
-                        .filterValues { it.equals("JEDAG JEDUG", ignoreCase = true) }
-                        .keys.mapNotNull { playlistIdMap[it] }.toSet()
+                    val confirmedJedagPlaylistIds = if (sameProfileIdentity) {
+                        sourcePlaylistNames
+                            .filterValues { it.equals("JEDAG JEDUG", ignoreCase = true) }
+                            .keys.mapNotNull { playlistIdMap[it] }.toSet()
+                    } else emptySet()
                     if (confirmedJedagPlaylistIds.isNotEmpty()) {
                         tikTodStore.setJedagJedugPlaylistIds(
                             currentProfileId,
@@ -691,6 +693,7 @@ object BackupUtils {
                         val identity = canonicalMediaIdentity(item)
                         val existingMatch = existingKeys[identity]
                         if (!incomingIdentities.add(identity)) {
+                            existingKeys[identity]?.id?.let { mediaIdMapping[sourceId] = it }
                             skippedCount++
                             continue
                         }
@@ -715,7 +718,7 @@ object BackupUtils {
                             if (sourceAvatar != null) {
                                 val key = TikTodFeedPolicy.assignmentKey(updatedItem)
                                 importedAssignments[key] = sourceAvatar
-                                if (confirmedPlaylistAvatar != null) confirmedAvatarAssignmentKeys += key
+                                if (sameProfileIdentity && confirmedPlaylistAvatar != null) confirmedAvatarAssignmentKeys += key
                             }
                             updatedCount++
                             continue
