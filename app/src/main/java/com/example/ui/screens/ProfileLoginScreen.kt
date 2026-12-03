@@ -47,6 +47,19 @@ fun ProfileLoginScreen(
     var newProfileAvatar by remember { mutableStateOf("👤") }
     var newProfilePin by remember { mutableStateOf("") }
     var newProfilePinEnabled by remember { mutableStateOf(false) }
+    var restoreJson by remember { mutableStateOf<String?>(null) }
+    var restorePin by remember { mutableStateOf("") }
+    var showRestorePin by remember { mutableStateOf(false) }
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val json = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("File tidak dapat dibaca") }
+            json.onSuccess { content ->
+                val encrypted = runCatching { org.json.JSONObject(content).optString("backupType") == "PROFILE_BACKUP_ENCRYPTED" }.getOrDefault(false)
+                if (encrypted) { restoreJson = content; restorePin = ""; showRestorePin = true }
+                else viewModel.restoreBackupAsNewProfile(content) { result -> viewModel.showStatus(result.message) }
+            }.onFailure { viewModel.showStatus("Gagal membaca backup: " + it.localizedMessage) }
+        }
+    }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -151,6 +164,11 @@ fun ProfileLoginScreen(
                         }
                     }
                     item {
+                        OutlinedButton(onClick = { restorePicker.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp)) {
+                            Text("Pulihkan Akun")
+                        }
+                    }
+                    item {
                         OutlinedButton(
                             onClick = { showAddProfile = true },
                             modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -166,6 +184,23 @@ fun ProfileLoginScreen(
         }
     }
 
+    if (showRestorePin) {
+        AlertDialog(
+            onDismissRequest = { showRestorePin = false; restoreJson = null; restorePin = "" },
+            title = { Text("PIN Backup") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Masukkan PIN backup. PIN ini akan menjadi PIN profil baru.")
+                OutlinedTextField(value = restorePin, onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) restorePin = it }, label = { Text("PIN 4 digit") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+            } },
+            confirmButton = { Button(enabled = restorePin.length == 4, onClick = {
+                val json = restoreJson ?: return@Button
+                showRestorePin = false; restoreJson = null
+                viewModel.restoreBackupAsNewProfile(json, restorePin) { result -> viewModel.showStatus(result.message) }
+                restorePin = ""
+            }) { Text("Pulihkan") } },
+            dismissButton = { TextButton(onClick = { showRestorePin = false; restoreJson = null; restorePin = "" }) { Text("Batal") } }
+        )
+    }
     pinProfile?.let { profile ->
         AlertDialog(
             onDismissRequest = { pinProfile = null; pinValue = ""; pinError = null },
