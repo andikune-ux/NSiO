@@ -30,6 +30,9 @@ interface ProfileDao {
     @Delete
     suspend fun deleteProfile(profile: Profile)
 
+    @Query("DELETE FROM profile_settings WHERE profileId = :profileId")
+    suspend fun deleteSettings(profileId: String)
+
     @Query("SELECT * FROM profile_settings WHERE profileId = :profileId LIMIT 1")
     suspend fun getSettings(profileId: String): ProfileSettings?
 
