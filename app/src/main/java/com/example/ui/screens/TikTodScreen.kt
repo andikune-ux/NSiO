@@ -550,6 +550,26 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         if (selectedTikTodCategory == 3 && playerState.isPlaying) viewModel.player.pause()
     }
 
+    // A foreground return can happen without recreating this screen. Restore the
+    // saved playhead here; after a session timeout the same snapshot is restored
+    // by the category/feed initialization above.
+    LaunchedEffect(appResumed, media?.id) {
+        if (!appResumed) return@LaunchedEffect
+        val savedSession = viewModel.getTikTodBackgroundSession(activeProfile?.id) ?: return@LaunchedEffect
+        if (savedSession.mediaId != media?.id ||
+            viewModel.currentlyPlaying.value?.id != savedSession.mediaId
+        ) return@LaunchedEffect
+
+        viewModel.player.seekTo(savedSession.positionMs.coerceAtLeast(0L))
+        val isPlaying = viewModel.player.playerState.value.isPlaying
+        if (savedSession.wasPlaying && !isPlaying) {
+            viewModel.player.togglePlayPause()
+        } else if (!savedSession.wasPlaying && isPlaying) {
+            viewModel.player.pause()
+        }
+        viewModel.clearTikTodBackgroundSession(savedSession.mediaId)
+    }
+
     LaunchedEffect(media?.id) {
         zoomScale = 1f
         zoomOffset = Offset.Zero
