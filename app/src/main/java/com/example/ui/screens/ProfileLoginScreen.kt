@@ -5,21 +5,24 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
@@ -101,104 +104,143 @@ fun ProfileLoginScreen(
     }
 
     Box(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.Center
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("NSiO", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black)
-            Text("Pilih Profil", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                "Pilih akun yang ingin digunakan. Data baru ditampilkan setelah profil berhasil dibuka.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "NSiO",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Black
             )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Pilih Profil",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(28.dp))
 
-            if (profiles.isEmpty()) {
-                Text("Belum ada profil. Pulihkan backup atau tambahkan profil baru.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 104.dp, max = 190.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp)
-                ) {
-                    items(profiles, key = { it.id }) { profile ->
-                        Card(
-                            modifier = Modifier.width(260.dp).clickable {
-                                if (profile.isPinEnabled) {
-                                    pinProfile = profile
-                                    pinValue = ""
-                                    pinError = null
-                                } else {
-                                    selectProfile(profile)
-                                }
-                            },
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                items(profiles, key = { it.id }) { profile ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            if (profile.isPinEnabled) {
+                                pinProfile = profile
+                                pinValue = ""
+                                pinError = null
+                            } else {
+                                selectProfile(profile)
+                            }
+                        },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier.size(92.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Box(
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                    .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier.size(54.dp).background(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape
-                                    ),
-                                    contentAlignment = Alignment.Center
+                                if (profile.avatarEmoji.startsWith("content://") ||
+                                    profile.avatarEmoji.startsWith("https://") ||
+                                    profile.avatarEmoji.startsWith("file://")
                                 ) {
-                                    if (profile.avatarEmoji.startsWith("content://") ||
-                                        profile.avatarEmoji.startsWith("https://") ||
-                                        profile.avatarEmoji.startsWith("file://")
-                                    ) {
-                                        AsyncImage(
-                                            model = profile.avatarEmoji,
-                                            contentDescription = "Foto profil ${profile.name}",
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                    AsyncImage(
+                                        model = profile.avatarEmoji,
+                                        contentDescription = "Foto profil ${profile.name}",
+                                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                    )
+                                } else {
+                                    Text(profile.avatarEmoji, style = MaterialTheme.typography.headlineMedium)
+                                }
+                            }
+                            if (profile.isPinEnabled) {
+                                Surface(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .offset(x = 1.dp, y = 1.dp)
+                                        .size(29.dp)
+                                        .shadow(3.dp, CircleShape),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outline
+                                    )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "Profil dilindungi PIN",
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface
                                         )
-                                    } else {
-                                        Text(profile.avatarEmoji, style = MaterialTheme.typography.headlineSmall)
                                     }
                                 }
-                                Column(
-                                    modifier = Modifier.weight(1f).padding(start = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(profile.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        if (profile.isPinEnabled) "Profil terkunci • PIN diperlukan" else "Tanpa PIN • langsung masuk",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(
-                                    imageVector = if (profile.isPinEnabled) Icons.Default.Lock else Icons.Default.LockOpen,
-                                    contentDescription = if (profile.isPinEnabled) "Terkunci" else "Tidak terkunci",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
                             }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            profile.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2
+                        )
                     }
-                    item {
-                        OutlinedButton(
-                            onClick = { showAddProfile = true },
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
-                            shape = RoundedCornerShape(18.dp)
+                }
+                item(key = "add-profile") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().clickable { showAddProfile = true },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Tambah Profil")
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Tambah profil",
+                                modifier = Modifier.size(38.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Tambah",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
+
+            Spacer(Modifier.height(16.dp))
             OutlinedButton(
                 onClick = { restorePicker.launch(arrayOf("application/json", "text/plain")) },
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(18.dp)
-            ) { Text("Pulihkan Akun") }
+            ) {
+                Text("Pulihkan Akun")
+            }
         }
     }
 
