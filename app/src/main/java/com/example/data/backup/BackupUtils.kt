@@ -149,7 +149,7 @@ object BackupUtils {
                 .flatMapTo(hashSetOf()) { item ->
                     listOf(item.id, TikTodFeedPolicy.assignmentKey(item), canonicalMediaIdentity(item))
                 }
-            val tikTodPreferences = TikTodLocalStore(context).exportProfilePreferences(profile.id).apply {
+            val tikTodPreferences = TikTodLocalStore(context).exportProfilePreferences(profile.id, profileMedia.map { it.id }.toSet()).apply {
                 if (optString("lastVideoId") in telegramMediaIds) put("lastVideoId", "")
                 listOf("knownVideos", "newVideos").forEach { key ->
                     val original = optJSONArray(key) ?: return@forEach
