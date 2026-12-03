@@ -140,6 +140,9 @@ class MainActivity : ComponentActivity() {
             val shortcutUpdateScope = rememberCoroutineScope()
             val cacheResetScope = rememberCoroutineScope()
             var cacheResetRunning by remember { mutableStateOf(false) }
+            // Keep TikTod as the active destination while the calculator/profile
+            // gate temporarily removes MainApplicationContent from composition.
+            var showTikTodSession by rememberSaveable { mutableStateOf(false) }
             var secretMessage by remember { mutableStateOf<String?>(null) }
             var pendingCrashLog by remember { mutableStateOf<CrashLogEntry?>(null) }
             var crashHistory by remember { mutableStateOf(emptyList<CrashLogSummary>()) }
@@ -230,7 +233,21 @@ class MainActivity : ComponentActivity() {
                     })
                 }
             } else {
-                MainApplicationContent(viewModel, isPipMode, showDualVolumePanel, systemVolumePercent, { setSystemVolume(it) }, { showDualVolumePanel = false }, { showDualVolumePanel = true })
+                MainApplicationContent(
+                    viewModel,
+                    isPipMode,
+                    showDualVolumePanel,
+                    systemVolumePercent,
+                    { setSystemVolume(it) },
+                    { showDualVolumePanel = false },
+                    { showDualVolumePanel = true },
+                    showTikTodSession,
+                    { showTikTodSession = true },
+                    {
+                        showTikTodSession = false
+                        viewModel.clearTikTodBackgroundSession()
+                    }
+                )
             }
 
             LaunchedEffect(showShortcutUpdatePopup) {
@@ -666,7 +683,18 @@ class MainActivity : ComponentActivity() {
 
 @androidx.media3.common.util.UnstableApi
 @Composable
-private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean, showDualVolumePanel: Boolean, systemVolumePercent: Float, onSystemVolumeChange: (Float) -> Unit, onDismissDualVolumePanel: () -> Unit, onShowDualVolumePanel: () -> Unit) {
+private fun MainApplicationContent(
+    viewModel: MainViewModel,
+    isPipMode: Boolean,
+    showDualVolumePanel: Boolean,
+    systemVolumePercent: Float,
+    onSystemVolumeChange: (Float) -> Unit,
+    onDismissDualVolumePanel: () -> Unit,
+    onShowDualVolumePanel: () -> Unit,
+    showTikTod: Boolean,
+    onShowTikTod: () -> Unit,
+    onCloseTikTod: () -> Unit
+) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val devMode by viewModel.devMode.collectAsState()
@@ -677,7 +705,6 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean,
     val statusMessage by viewModel.statusMessage.collectAsState()
     var currentNav by rememberSaveable { mutableStateOf(NavDestination.HOME) }
     var showMultiview by rememberSaveable { mutableStateOf(false) }
-    var showTikTod by rememberSaveable { mutableStateOf(false) }
     var showIOMus by rememberSaveable { mutableStateOf(false) }
     var iOMusAutoOpenSearch by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { IOMusRuntime.initialize(context) }
@@ -714,7 +741,7 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean,
                 if (showIOMus) {
                     IOMusScreen(onClose = { showIOMus = false; iOMusAutoOpenSearch = false }, initialOpenSearch = iOMusAutoOpenSearch)
                 } else if (showTikTod) {
-                    TikTodScreen(viewModel = viewModel, onClose = { showTikTod = false }, onOpenIOMusSearch = { showIOMus = true; iOMusAutoOpenSearch = true }, onShowDualVolumePanel = onShowDualVolumePanel)
+                    TikTodScreen(viewModel = viewModel, onClose = onCloseTikTod, onOpenIOMusSearch = { showIOMus = true; iOMusAutoOpenSearch = true }, onShowDualVolumePanel = onShowDualVolumePanel)
                 } else if (showMultiview) {
                     MultiviewScreen(viewModel = viewModel, onClose = { showMultiview = false })
                 } else if (currentlyPlaying != null) {
@@ -729,13 +756,13 @@ private fun MainApplicationContent(viewModel: MainViewModel, isPipMode: Boolean,
                             val isLandscape = maxWidth >= maxHeight && maxWidth >= 520.dp
                             if (isLandscape) {
                                 Box(Modifier.fillMaxSize()) {
-                                    AppNavContent(currentNav, viewModel, devMode, { currentNav = it }, { showMultiview = true }, { showTikTod = true }, { showIOMus = true; iOMusAutoOpenSearch = false })
+                                    AppNavContent(currentNav, viewModel, devMode, { currentNav = it }, { showMultiview = true }, onShowTikTod, { showIOMus = true; iOMusAutoOpenSearch = false })
                                     VerticalNavToolbar(currentNav, { currentNav = it }, activeProfile?.avatarEmoji ?: "🎬", Modifier.align(Alignment.CenterStart))
                                 }
                             } else {
                                 Box(Modifier.fillMaxSize()) {
                                     Box(Modifier.fillMaxSize().padding(bottom = 48.05.dp)) {
-                                        AppNavContent(currentNav, viewModel, devMode, { currentNav = it }, { showMultiview = true }, { showTikTod = true }, { showIOMus = true; iOMusAutoOpenSearch = false })
+                                        AppNavContent(currentNav, viewModel, devMode, { currentNav = it }, { showMultiview = true }, onShowTikTod, { showIOMus = true; iOMusAutoOpenSearch = false })
                                     }
                                     BottomNavSafeAreaGlass(Modifier.align(Alignment.BottomCenter))
                                     BottomNavGlassBar(currentNav, { currentNav = it }, Modifier.align(Alignment.BottomCenter))
