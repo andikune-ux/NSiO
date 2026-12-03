@@ -256,6 +256,7 @@ class CS3IPlayer(
             ?: Player.REPEAT_MODE_OFF
         logicalShuffleEnabled = preferences.getBoolean("playback_shuffle_enabled", false)
         initExoPlayer()
+        VideoPlaybackRegistry.register(this)
     }
 
     private fun createHttpDataSourceFactory(
@@ -1547,6 +1548,31 @@ class CS3IPlayer(
         progressJob?.cancel()
         exoPlayer?.release()
         exoPlayer = null
+        VideoPlaybackRegistry.unregister(this)
+    }
+}
+
+/**
+ * Owns only NSiO video players. iOMus uses a separate ExoPlayer and is deliberately
+ * excluded so its foreground music playback can continue while the app is backgrounded.
+ */
+object VideoPlaybackRegistry {
+    private val players = java.util.concurrent.ConcurrentHashMap.newKeySet<CS3IPlayer>()
+
+    fun register(player: CS3IPlayer) {
+        players.add(player)
+    }
+
+    fun unregister(player: CS3IPlayer) {
+        players.remove(player)
+    }
+
+    fun pauseAll() {
+        players.toList().forEach { player -> runCatching { player.pause() } }
+    }
+
+    fun stopAll() {
+        players.toList().forEach { player -> runCatching { player.stop() } }
     }
 }
 

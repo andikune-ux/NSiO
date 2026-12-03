@@ -292,7 +292,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         CS3IPlayer(context.applicationContext, assignmentPreviewScope, manageMediaSessionService = false)
     }
     val assignmentPreviewState by assignmentPreviewPlayer.playerState.collectAsState()
-    var resumeAssignmentPreviewOnReturn by remember { mutableStateOf(false) }
     var showAvatarAppliedDialog by remember { mutableStateOf(false) }
     var appliedAvatarLabel by remember { mutableStateOf("") }
     var feed by remember { mutableStateOf(emptyList<com.example.data.model.MediaItem>()) }
@@ -561,12 +560,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         ) return@LaunchedEffect
 
         viewModel.player.seekTo(savedSession.positionMs.coerceAtLeast(0L))
-        val isPlaying = viewModel.player.playerState.value.isPlaying
-        if (savedSession.wasPlaying && !isPlaying) {
-            viewModel.player.togglePlayPause()
-        } else if (!savedSession.wasPlaying && isPlaying) {
-            viewModel.player.pause()
-        }
+        // Restore the exact feed position without restarting video after Home/Recents.
+        viewModel.player.pause()
         viewModel.clearTikTodBackgroundSession(savedSession.mediaId)
     }
 
@@ -817,7 +812,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     restoredQueue,
                     backgroundSession.positionMs,
                     preloadNext = false,
-                    resumePlayback = backgroundSession.wasPlaying
+                    resumePlayback = false
                 )
                 viewModel.clearTikTodBackgroundSession(backgroundSession.mediaId)
             } else {
@@ -888,7 +883,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
-                    resumeAssignmentPreviewOnReturn = assignmentPreviewState.isPlaying
                     assignmentPreviewPlayer.pause()
                     val currentMedia = feed.getOrNull(index)
                     val state = viewModel.player.playerState.value
@@ -910,15 +904,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     }
                     viewModel.player.cancelDrivePreload()
                     viewModel.pausePlaybackForBackground()
-                }
-                Lifecycle.Event.ON_START -> {
-                    if (resumeAssignmentPreviewOnReturn &&
-                        activeAssignmentPreviewId != null &&
-                        (showYangManaSettings || showVideoManager)
-                    ) {
-                        assignmentPreviewPlayer.exoPlayer?.play()
-                    }
-                    resumeAssignmentPreviewOnReturn = false
                 }
                 else -> Unit
             }

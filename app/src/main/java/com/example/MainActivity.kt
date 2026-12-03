@@ -48,6 +48,7 @@ import com.example.ui.components.AppText as Text
 import com.example.player.TelegramPlaybackDiagnostics
 import com.example.player.TelegramPlaybackDiagnosticsDialog
 import com.example.player.TelegramPlaybackLog
+import com.example.player.VideoPlaybackRegistry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
@@ -585,6 +586,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) {
+            viewModel.closePlayer()
+            VideoPlaybackRegistry.stopAll()
+        }
         systemVolumeObserver?.let { observer ->
             runCatching { contentResolver.unregisterContentObserver(observer) }
         }
@@ -596,7 +601,7 @@ class MainActivity : ComponentActivity() {
         // Blur only the task preview while the Activity is not in the foreground.
         // RenderEffect is temporary; it is removed in onResume so manual screenshots remain available.
         applyRecentAppsPrivacyBlur()
-        // MediaSessionService now owns background playback; do not pause on Activity onPause.
+        // Video is paused centrally in onStop; active PiP is exempt there.
         super.onPause()
     }
 
@@ -614,6 +619,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        if (!isInPictureInPictureMode) {
+            // Persist the primary video's playhead, then pause every NSiO video engine,
+            // including Multiview and TikTod's separate preview player.
+            viewModel.pausePlaybackForBackground()
+            VideoPlaybackRegistry.pauseAll()
+        }
         SessionLockManager.markBackgrounded(this)
         super.onStop()
     }
