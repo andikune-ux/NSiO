@@ -430,6 +430,41 @@ private fun LinkSourceTab(
         }
 
         item {
+            val m3uSources = sourcePlaylists.filter { it.sourceType.equals("STREAM", true) }.sortedBy { it.name.lowercase() }
+            Column(
+                modifier = Modifier.fillMaxWidth().liquidGlass(shape = RoundedCornerShape(20.dp), alpha = 0.10f, borderAlpha = 0.28f, elevation = 4.dp).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Sumber IPTV / M3U", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("${m3uSources.size} playlist tersimpan • Kanal M3U/M3U8 untuk Beranda", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (m3uSources.isEmpty()) {
+                    Text("Belum ada sumber IPTV. Tempel URL M3U/M3U8 di form di atas.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    m3uSources.forEach { source ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(source.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${source.itemCount} kanal", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { viewModel.parseAndAddLink(source.url, source.name) { parseFeedback = it } }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Refresh ${source.name}")
+                            }
+                            IconButton(onClick = { viewModel.selectFilter("PLAYLIST:${source.id}"); onNavigateToHome() }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.Home, contentDescription = "Pilih ${source.name} di Beranda")
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { viewModel.selectFilter("M3U_ALL"); onNavigateToHome() }, enabled = m3uSources.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                    Text("Tampilkan Semua Kanal IPTV", fontSize = 11.sp)
+                }
+            }
+        }
+
+        item {
             Column(
                 modifier = Modifier.fillMaxWidth().liquidGlass(shape = RoundedCornerShape(20.dp), alpha = 0.10f, borderAlpha = 0.28f, elevation = 4.dp).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
