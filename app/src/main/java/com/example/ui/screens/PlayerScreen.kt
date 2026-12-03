@@ -2050,7 +2050,11 @@ fun PlayerScreen(
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     // Keep the visible progress rail very thin while preserving the full touch area.
-                                    .graphicsLayer { scaleY = 0.35f }
+                                    .graphicsLayer {
+                                        scaleY = 0.35f
+                                        // Lower only the visible rail; preserve the original 48dp hit target.
+                                        translationY = 8.dp.toPx()
+                                    }
                                     .liquidGlassTvFocusable(shape = RoundedCornerShape(8.dp))
                             )
 
@@ -2065,7 +2069,7 @@ fun PlayerScreen(
                                     radius = 3.dp.toPx(),
                                     center = Offset(
                                         x = size.width * currentRatio,
-                                        y = size.height / 2f
+                                        y = size.height / 2f + 8.dp.toPx()
                                     )
                                 )
                             }
