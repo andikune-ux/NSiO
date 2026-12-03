@@ -485,6 +485,7 @@ object BackupUtils {
             } else outer
             val backupType = root.optString("backupType", "UNKNOWN")
             validateBackupRoot(root, backupType)
+            var pendingProfilePreferences: JSONObject? = null
             val result = database.withTransaction {
                 val profileDao = database.profileDao()
                 val mediaDao = database.mediaDao()
@@ -808,22 +809,8 @@ object BackupUtils {
                     root.optJSONArray("tikTodEngagement")?.let {
                         tikTodStore.importMediaEngagement(it, mediaIdMapping)
                     }
-                    if (sameProfileIdentity) root.optJSONObject("profilePreferences")?.let { preferences ->
-                        val catalogPrefs = context.getSharedPreferences("nsio_catalog_preferences", Context.MODE_PRIVATE)
-                        val pluginOrderPrefs = context.getSharedPreferences("nsio_cloudstream_plugin_order", Context.MODE_PRIVATE)
-                        val editor = catalogPrefs.edit()
-                        preferences.optString("homeFilter").takeIf(String::isNotBlank)?.let {
-                            editor.putString("home_filter_$currentProfileId", it)
-                        }
-                        preferences.optString("homeSort").takeIf(String::isNotBlank)?.let {
-                            editor.putString("home_sort_$currentProfileId", it)
-                        }
-                        editor.apply()
-                        preferences.optJSONArray("cloudStreamPluginOrder")?.let { order ->
-                            pluginOrderPrefs.edit()
-                                .putString("plugin_order_$currentProfileId", order.toString())
-                                .apply()
-                        }
+                    if (sameProfileIdentity) {
+                        pendingProfilePreferences = root.optJSONObject("profilePreferences")?.let { JSONObject(it.toString()) }
                     }
                     existingPlaylists.filterNot(::isTelegramPlaylistForBackup).forEach { playlist ->
                         playlistDao.updateCount(playlist.id, mediaDao.countForPlaylist(playlist.id))
@@ -837,9 +824,30 @@ object BackupUtils {
                     BackupResult(isSuccess = false, message = "Format file backup tidak dikenali.")
                 }
             }
+            // Apply non-transactional preferences only after Room has committed successfully.
+            // This prevents a later database rollback from leaving profile preferences changed.
+            val preferenceRestoreSucceeded = pendingProfilePreferences?.let { preferences ->
+                val catalogEditor = context.getSharedPreferences("nsio_catalog_preferences", Context.MODE_PRIVATE).edit()
+                preferences.optString("homeFilter").takeIf(String::isNotBlank)?.let {
+                    catalogEditor.putString("home_filter_$currentProfileId", it)
+                }
+                preferences.optString("homeSort").takeIf(String::isNotBlank)?.let {
+                    catalogEditor.putString("home_sort_$currentProfileId", it)
+                }
+                val catalogSaved = catalogEditor.commit()
+                val pluginOrderSaved = preferences.optJSONArray("cloudStreamPluginOrder")?.let { order ->
+                    context.getSharedPreferences("nsio_cloudstream_plugin_order", Context.MODE_PRIVATE).edit()
+                        .putString("plugin_order_$currentProfileId", order.toString())
+                        .commit()
+                } ?: true
+                catalogSaved && pluginOrderSaved
+            } ?: true
+            val committedResult = if (result.isSuccess && !preferenceRestoreSucceeded) {
+                result.copy(message = result.message + " Pengaturan profil sebagian belum berhasil disimpan.")
+            } else result
             // Legacy profile backups may contain Telegram credentials, but restoring a profile
             // must never replace the application-global Telegram login/session.
-            val telegramResult = result
+            val telegramResult = committedResult
             val finalResult = if (backupType == "PROFILE_BACKUP" && telegramResult.isSuccess) {
                 val pluginBackup = root.optJSONObject("cloudStreamBackup")
                 if (pluginBackup != null) {
