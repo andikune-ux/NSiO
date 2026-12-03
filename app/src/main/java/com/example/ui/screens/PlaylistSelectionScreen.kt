@@ -61,6 +61,7 @@ fun PlaylistSelectionScreen(
     var showTelegramPinDialog by remember { mutableStateOf(false) }
     var pendingTelegramFilter by remember { mutableStateOf<String?>(null) }
     val telegramPlaylists = remember(playlists) { playlists.filter { it.sourceType.startsWith("TELEGRAM", true) }.sortedBy { it.name.lowercase() } }
+    val m3uPlaylists = remember(playlists) { playlists.filter { it.sourceType.equals("STREAM", true) }.sortedBy { it.name.lowercase() } }
     val drivePlaylists = remember(playlists, mediaItems) {
         playlists.filter { playlist ->
             playlist.sourceType.equals("DRIVE", ignoreCase = true) ||
@@ -111,6 +112,26 @@ fun PlaylistSelectionScreen(
                     modifier = Modifier.fillMaxWidth().testTag("playlist_all_drive")
                 ) {
                     Text("Tampilkan Semua Playlist Drive (${drivePlaylists.size})", fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { viewModel.selectFilter("M3U_ALL"); onNavigateToHome() }, modifier = Modifier.fillMaxWidth().testTag("playlist_all_m3u")) {
+                    Text("Tampilkan Semua Kanal IPTV (${m3uPlaylists.sumOf { it.itemCount }})", fontSize = 11.sp)
+                }
+                if (m3uPlaylists.isNotEmpty()) {
+                    m3uPlaylists.forEach { playlist ->
+                        val filter = "PLAYLIST:${playlist.id}"
+                        val active = selectedFilter == filter
+                        Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).clickable { viewModel.selectFilter(filter); onNavigateToHome() }.padding(horizontal = 10.dp, vertical = 10.dp).testTag("playlist_m3u_${playlist.id}"), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.PlaylistPlay, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.size(9.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(playlist.name, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${playlist.itemCount} kanal", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (active) Icon(Icons.Default.LockOpen, contentDescription = "Dipilih", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                } else {
+                    Text("Belum ada playlist IPTV/M3U. Tambahkan URL M3U melalui Manajemen Sumber → Sumber Link.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 OutlinedButton(onClick = {
                     if (isTelegramUnlocked) {
@@ -168,10 +189,10 @@ fun PlaylistSelectionScreen(
                         Text("Buka daftar Telegram • PIN diperlukan", fontSize = 11.sp)
                     }
                 }
-                if (playlists.none { !it.sourceType.startsWith("TELEGRAM", true) && !it.sourceType.equals("SERVER", ignoreCase = true) }) {
+                if (playlists.none { !it.sourceType.startsWith("TELEGRAM", true) && !it.sourceType.equals("SERVER", ignoreCase = true) && !it.sourceType.equals("STREAM", ignoreCase = true) }) {
                     Text("Belum ada playlist atau sumber tersimpan. Tambahkan sumber melalui Manajemen Sumber.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    playlists.filterNot { it.sourceType.startsWith("TELEGRAM", true) || it.sourceType.equals("SERVER", ignoreCase = true) }.forEach { playlist ->
+                    playlists.filterNot { it.sourceType.startsWith("TELEGRAM", true) || it.sourceType.equals("SERVER", ignoreCase = true) || it.sourceType.equals("STREAM", ignoreCase = true) }.forEach { playlist ->
                         val filter = "PLAYLIST:${playlist.id}"
                         val active = selectedFilter == filter
                         Row(
