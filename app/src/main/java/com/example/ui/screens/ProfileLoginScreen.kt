@@ -127,7 +127,7 @@ fun ProfileLoginScreen(
                 ) {
                     items(profiles, key = { it.id }) { profile ->
                         Card(
-                            modifier = Modifier.width(260.dp).fillMaxHeight().clickable {
+                            modifier = Modifier.width(260.dp).clickable {
                                 if (profile.isPinEnabled) {
                                     pinProfile = profile
                                     pinValue = ""
