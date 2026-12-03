@@ -1,13 +1,13 @@
 package com.example.tiktok
 
 import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.json.JSONObject
 
 @RunWith(RobolectricTestRunner::class)
@@ -16,7 +16,7 @@ class TikTodLocalStoreBackupTest {
 
     @Before
     fun setUp() {
-        val context = RuntimeEnvironment.getApplication<android.app.Application>()
+        val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
             .edit().clear().commit()
         store = TikTodLocalStore(context)
