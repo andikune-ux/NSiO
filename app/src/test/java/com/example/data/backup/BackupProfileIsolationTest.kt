@@ -21,6 +21,17 @@ class BackupProfileIsolationTest {
             put("knownVideos", org.json.JSONArray().put("drive-media").put("telegram-media"))
             put("newVideos", org.json.JSONArray().put("telegram-media"))
             put("jedagJedugPlaylistIds", org.json.JSONArray().put("drive-playlist").put("telegram-playlist"))
+            put("recentlyWatched", org.json.JSONArray().put(
+                org.json.JSONObject().put("collectionKey", "untuk-mu").put(
+                    "videos", org.json.JSONArray()
+                        .put(org.json.JSONObject().put("mediaId", "drive-media").put("watchedAt", 100L))
+                        .put(org.json.JSONObject().put("mediaId", "telegram-media").put("watchedAt", 200L))
+                )
+            ).put(
+                org.json.JSONObject().put("collectionKey", "telegram-feed").put(
+                    "videos", org.json.JSONArray().put(org.json.JSONObject().put("mediaId", "telegram-media").put("watchedAt", 300L))
+                )
+            ))
         }
 
         val sanitized = BackupUtils.sanitizeTikTodPreferencesForBackup(
@@ -33,6 +44,10 @@ class BackupProfileIsolationTest {
         assertEquals(listOf("drive-media"), (0 until sanitized.getJSONArray("knownVideos").length()).map { sanitized.getJSONArray("knownVideos").getString(it) })
         assertEquals(0, sanitized.getJSONArray("newVideos").length())
         assertEquals(listOf("drive-playlist"), (0 until sanitized.getJSONArray("jedagJedugPlaylistIds").length()).map { sanitized.getJSONArray("jedagJedugPlaylistIds").getString(it) })
+        val histories = sanitized.getJSONArray("recentlyWatched")
+        assertEquals(1, histories.length())
+        assertEquals("untuk-mu", histories.getJSONObject(0).getString("collectionKey"))
+        assertEquals("drive-media", histories.getJSONObject(0).getJSONArray("videos").getJSONObject(0).getString("mediaId"))
     }
 
     @Test
