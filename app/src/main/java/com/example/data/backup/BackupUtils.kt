@@ -163,7 +163,7 @@ object BackupUtils {
             }
             val payload = JSONObject().apply {
                 put("backupType", "PROFILE_BACKUP")
-                put("version", 5)
+                put("version", 6)
                 put("createdAt", System.currentTimeMillis())
                 put("sourceProfileName", profile.name)
                 val avatarBytes = readProfileAvatarBytes(context, profile.avatarEmoji)
@@ -219,6 +219,7 @@ object BackupUtils {
                     }
                 })
                 put("tikTodPreferences", tikTodPreferences)
+                put("tikTodEngagement", TikTodLocalStore(context).exportMediaEngagement(profileMedia.map { it.id }.toSet()))
                 val catalogPrefs = context.getSharedPreferences("nsio_catalog_preferences", Context.MODE_PRIVATE)
                 val pluginOrderPrefs = context.getSharedPreferences("nsio_cloudstream_plugin_order", Context.MODE_PRIVATE)
                 put("profilePreferences", JSONObject().apply {
@@ -324,7 +325,7 @@ object BackupUtils {
             "Jenis file backup tidak didukung."
         }
         val version = root.optInt("version", 1)
-        require(version in 1..5) { "Versi backup $version belum didukung aplikasi ini." }
+        require(version in 1..6) { "Versi backup $version belum didukung aplikasi ini." }
         val media = root.optJSONArray("mediaItems")
             ?: throw IllegalArgumentException("Backup tidak memiliki daftar media.")
         require(media.length() <= 50_000) { "Backup berisi terlalu banyak item media." }
@@ -550,7 +551,8 @@ object BackupUtils {
                     // Restore personal identity only when the stable profile ID matches.
                     // A backup from another person must never rename or replace the recipient avatar.
                     val identity = root.optJSONObject("profile")
-                    if (identity != null && identity.optString("id") == currentProfileId) {
+                    val sameProfileIdentity = identity != null && identity.optString("id") == currentProfileId
+                    if (sameProfileIdentity) {
                         val existingProfile = profileDao.getProfileById(currentProfileId)
                         if (existingProfile != null) {
                             val encodedAvatar = identity.optString("avatarImageBase64")
@@ -574,7 +576,7 @@ object BackupUtils {
 
                     val recipientSettings = profileDao.getSettings(currentProfileId)
                     val importedSettings = root.optJSONObject("settings")
-                    if (importedSettings != null) {
+                    if (sameProfileIdentity && importedSettings != null) {
                         profileDao.insertSettings(
                             ProfileSettings(
                                 profileId = currentProfileId,
@@ -655,6 +657,7 @@ object BackupUtils {
                     var importedCount = 0
                     var updatedCount = 0
                     var skippedCount = 0
+                    val incomingIdentities = mutableSetOf<String>()
                     for (i in 0 until mediaArray.length()) {
                         val m = mediaArray.getJSONObject(i)
                         if (isTelegramSourceReference(
@@ -687,6 +690,10 @@ object BackupUtils {
                         )
                         val identity = canonicalMediaIdentity(item)
                         val existingMatch = existingKeys[identity]
+                        if (!incomingIdentities.add(identity)) {
+                            skippedCount++
+                            continue
+                        }
                         val confirmedPlaylistAvatar = if (
                             m.optString("type", "VIDEO").equals("VIDEO", true) &&
                             sourcePlaylistNames[m.optString("playlistId")].equals("JJ Balqyz", ignoreCase = true)
@@ -699,9 +706,11 @@ object BackupUtils {
                             val updatedItem = item.copy(
                                 id = existingMatch.id,
                                 profileId = currentProfileId,
-                                playlistId = playlistIdMap[m.optString("playlistId")] ?: existingMatch.playlistId
+                                playlistId = playlistIdMap[m.optString("playlistId")] ?: existingMatch.playlistId,
+                                availabilityStatus = existingMatch.availabilityStatus
                             )
                             mediaDao.insertMedia(updatedItem)
+                            existingKeys[identity] = updatedItem
                             mediaIdMapping[sourceId] = updatedItem.id
                             if (sourceAvatar != null) {
                                 val key = TikTodFeedPolicy.assignmentKey(updatedItem)
@@ -732,9 +741,15 @@ object BackupUtils {
                         )
                     }
                     root.optJSONObject("tikTodPreferences")?.let {
-                        tikTodStore.importProfilePreferences(currentProfileId, it, mediaIdMapping, playlistIdMap)
+                        tikTodStore.importProfilePreferences(
+                            currentProfileId, it, mediaIdMapping, playlistIdMap,
+                            restoreAvatarSelection = sameProfileIdentity
+                        )
                     }
-                    root.optJSONObject("profilePreferences")?.let { preferences ->
+                    root.optJSONArray("tikTodEngagement")?.let {
+                        tikTodStore.importMediaEngagement(it, mediaIdMapping)
+                    }
+                    if (sameProfileIdentity) root.optJSONObject("profilePreferences")?.let { preferences ->
                         val catalogPrefs = context.getSharedPreferences("nsio_catalog_preferences", Context.MODE_PRIVATE)
                         val pluginOrderPrefs = context.getSharedPreferences("nsio_cloudstream_plugin_order", Context.MODE_PRIVATE)
                         val editor = catalogPrefs.edit()
