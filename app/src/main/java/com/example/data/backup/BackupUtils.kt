@@ -30,6 +30,11 @@ data class BackupResult(
 
 object BackupUtils {
 
+    internal const val MAX_PROFILE_AVATAR_BYTES = 8 * 1024 * 1024
+
+    internal fun isProfileAvatarBase64WithinLimit(encoded: String): Boolean =
+        encoded.length <= ((MAX_PROFILE_AVATAR_BYTES + 2) / 3) * 4
+
     /** Profile-owned presentation settings may only follow the same stable profile identity. */
     internal fun shouldRestoreProfileScopedSettings(sourceProfileId: String, targetProfileId: String): Boolean =
         sourceProfileId.isNotBlank() && targetProfileId.isNotBlank() && sourceProfileId == targetProfileId
@@ -600,10 +605,17 @@ object BackupUtils {
                         val existingProfile = profileDao.getProfileById(currentProfileId)
                         if (existingProfile != null) {
                             val encodedAvatar = matchingIdentity.optString("avatarImageBase64")
+                            require(isProfileAvatarBase64WithinLimit(encodedAvatar)) {
+                                "Foto profil pada backup melebihi batas 8 MB."
+                            }
                             val restoredAvatar = if (encodedAvatar.isNotBlank()) {
+                                val decodedAvatar = Base64.decode(encodedAvatar, Base64.DEFAULT)
+                                require(decodedAvatar.isNotEmpty() && decodedAvatar.size <= MAX_PROFILE_AVATAR_BYTES) {
+                                    "Foto profil pada backup tidak valid atau melebihi batas 8 MB."
+                                }
                                 val avatarDir = File(context.filesDir, "NSiO/profile-avatars").apply { mkdirs() }
                                 val avatarFile = File(avatarDir, "profile-$currentProfileId.img")
-                                avatarFile.writeBytes(Base64.decode(encodedAvatar, Base64.DEFAULT))
+                                avatarFile.writeBytes(decodedAvatar)
                                 Uri.fromFile(avatarFile).toString()
                             } else {
                                 val backupAvatar = matchingIdentity.optString("avatarEmoji")
