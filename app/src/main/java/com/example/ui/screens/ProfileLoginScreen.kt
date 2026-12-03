@@ -7,7 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -120,13 +120,14 @@ fun ProfileLoginScreen(
             if (profiles.isEmpty()) {
                 Text("Belum ada profil. Pulihkan backup atau tambahkan profil baru.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 104.dp, max = 190.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
                 ) {
                     items(profiles, key = { it.id }) { profile ->
                         Card(
-                            modifier = Modifier.fillMaxWidth().clickable {
+                            modifier = Modifier.width(260.dp).fillMaxHeight().clickable {
                                 if (profile.isPinEnabled) {
                                     pinProfile = profile
                                     pinValue = ""
