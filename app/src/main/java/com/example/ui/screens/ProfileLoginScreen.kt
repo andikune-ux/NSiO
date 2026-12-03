@@ -100,8 +100,7 @@ fun ProfileLoginScreen(
             )
 
             if (profiles.isEmpty()) {
-                CircularProgressIndicator()
-                Text("Memuat daftar profil…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Belum ada profil. Pulihkan backup atau tambahkan profil baru.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth(),
@@ -164,11 +163,6 @@ fun ProfileLoginScreen(
                         }
                     }
                     item {
-                        OutlinedButton(onClick = { restorePicker.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp)) {
-                            Text("Pulihkan Akun")
-                        }
-                    }
-                    item {
                         OutlinedButton(
                             onClick = { showAddProfile = true },
                             modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -181,6 +175,11 @@ fun ProfileLoginScreen(
                     }
                 }
             }
+            OutlinedButton(
+                onClick = { restorePicker.launch(arrayOf("application/json", "text/plain")) },
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(18.dp)
+            ) { Text("Pulihkan Akun") }
         }
     }
 
