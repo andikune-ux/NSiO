@@ -620,11 +620,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (!isInPictureInPictureMode) {
-            // Persist the primary video's playhead, then pause every NSiO video engine,
-            // including Multiview and TikTod's separate preview player.
+            // Persist the primary video's playhead before pausing every video engine.
             viewModel.pausePlaybackForBackground()
-            VideoPlaybackRegistry.pauseAll()
         }
+        // PiP exempts only its shared main player; Multiview and hidden previews still pause.
+        VideoPlaybackRegistry.pauseAllExcept(viewModel.player.takeIf { isInPictureInPictureMode })
         SessionLockManager.markBackgrounded(this)
         super.onStop()
     }

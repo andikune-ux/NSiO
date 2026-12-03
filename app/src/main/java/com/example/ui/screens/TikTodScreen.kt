@@ -883,27 +883,30 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
+                    // The assignment preview is never the PiP surface, so always stop it.
                     assignmentPreviewPlayer.pause()
-                    val currentMedia = feed.getOrNull(index)
-                    val state = viewModel.player.playerState.value
-                    val profileId = activeProfile?.id
-                    if (profileId != null && currentMedia != null && selectedTikTodCategory != 3) {
-                        viewModel.saveTikTodBackgroundSession(
-                            com.example.ui.TikTodBackgroundSession(
-                                profileId = profileId,
-                                category = selectedTikTodCategory,
-                                avatarId = selectedAvatarId,
-                                telegramPlaylistId = selectedTelegramPlaylistId,
-                                mediaId = currentMedia.id,
-                                positionMs = if (currentMedia.type.equals("PHOTO", true)) 0L else state.currentPositionMs.coerceAtLeast(0L),
-                                wasPlaying = !currentMedia.type.equals("PHOTO", true) &&
-                                    state.isPlaying &&
-                                    viewModel.currentlyPlaying.value?.id == currentMedia.id
+                    if (hostActivity?.isInPictureInPictureMode != true) {
+                        val currentMedia = feed.getOrNull(index)
+                        val state = viewModel.player.playerState.value
+                        val profileId = activeProfile?.id
+                        if (profileId != null && currentMedia != null && selectedTikTodCategory != 3) {
+                            viewModel.saveTikTodBackgroundSession(
+                                com.example.ui.TikTodBackgroundSession(
+                                    profileId = profileId,
+                                    category = selectedTikTodCategory,
+                                    avatarId = selectedAvatarId,
+                                    telegramPlaylistId = selectedTelegramPlaylistId,
+                                    mediaId = currentMedia.id,
+                                    positionMs = if (currentMedia.type.equals("PHOTO", true)) 0L else state.currentPositionMs.coerceAtLeast(0L),
+                                    wasPlaying = !currentMedia.type.equals("PHOTO", true) &&
+                                        state.isPlaying &&
+                                        viewModel.currentlyPlaying.value?.id == currentMedia.id
+                                )
                             )
-                        )
+                        }
+                        viewModel.player.cancelDrivePreload()
+                        viewModel.pausePlaybackForBackground()
                     }
-                    viewModel.player.cancelDrivePreload()
-                    viewModel.pausePlaybackForBackground()
                 }
                 else -> Unit
             }

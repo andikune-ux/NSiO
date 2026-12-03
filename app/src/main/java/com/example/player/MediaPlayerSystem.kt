@@ -1567,8 +1567,9 @@ object VideoPlaybackRegistry {
         players.remove(player)
     }
 
-    fun pauseAll() {
-        players.toList().forEach { player -> runCatching { player.pause() } }
+    fun pauseAllExcept(exempt: CS3IPlayer? = null) {
+        players.toList().filterNot { it === exempt }
+            .forEach { player -> runCatching { player.pause() } }
     }
 
     fun stopAll() {
