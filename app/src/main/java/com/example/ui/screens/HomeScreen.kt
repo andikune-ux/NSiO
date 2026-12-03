@@ -219,6 +219,7 @@ fun HomeScreen(
     }
     val drivePlaylistIds = remember(drivePlaylists) { drivePlaylists.mapTo(hashSetOf()) { it.id } }
     val telegramPlaylists = remember(sourcePlaylists) { sourcePlaylists.filter { it.sourceType.startsWith("TELEGRAM", true) }.sortedBy { it.name.lowercase() } }
+    val m3uPlaylists = remember(sourcePlaylists) { sourcePlaylists.filter { it.sourceType.equals("STREAM", true) }.sortedBy { it.name.lowercase() } }
     val orderedCloudStreamPluginFilters = remember(cloudStreamPluginFilters, cloudStreamPluginOrder) {
         cloudStreamPluginFilters.sortedWith(compareBy<Pair<String, String>> { pair ->
             val index = cloudStreamPluginOrder.indexOf(pair.first)
@@ -1624,6 +1625,22 @@ fun HomeScreen(
                                             Text("${orderedCloudStreamPluginFilters.size}  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                                         }
                                     }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .clickable { expandedPlaylistCategory = "M3U" }
+                                            .padding(horizontal = 10.dp, vertical = 11.dp)
+                                            .testTag("playlist_category_m3u")
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Tv, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(9.dp))
+                                            Text("IPTV / M3U", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Spacer(Modifier.weight(1f))
+                                            Text("${m3uPlaylists.size}  ›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                        }
+                                    }
                                     Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).clickable {
                                         if (isTelegramUnlocked) expandedPlaylistCategory = "TELEGRAM"
                                         else {
@@ -1680,6 +1697,70 @@ fun HomeScreen(
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(playlist.name, color = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         Text("${playlist.itemCount} media", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (expandedPlaylistCategory == "M3U") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .background(if (selectedFilter == "M3U_ALL") accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                                            .clickable {
+                                                viewModel.selectFilter("M3U_ALL")
+                                                showPlaylistPicker = false
+                                                expandedPlaylistCategory = null
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                                            .testTag("playlist_filter_all_m3u")
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Tv, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(9.dp))
+                                            Text("Semua IPTV / M3U", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Spacer(Modifier.weight(1f))
+                                            Text("${m3uPlaylists.sumOf { it.itemCount }} kanal", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                        }
+                                    }
+                                    if (m3uPlaylists.isEmpty()) {
+                                        Text("Belum ada playlist IPTV/M3U. Tambahkan URL melalui Manajemen Sumber → Sumber Link.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                                    } else {
+                                        m3uPlaylists.forEach { playlist ->
+                                            val filter = "PLAYLIST:${playlist.id}"
+                                            val isSelected = selectedFilter == filter
+                                            val preview = playlist.thumbnailUrl.ifBlank {
+                                                mediaList.firstOrNull { it.playlistId == playlist.id && it.thumbnailUrl.isNotBlank() }?.thumbnailUrl.orEmpty()
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(13.dp))
+                                                    .background(if (isSelected) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                                                    .clickable {
+                                                        viewModel.selectFilter(filter)
+                                                        showPlaylistPicker = false
+                                                        expandedPlaylistCategory = null
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                                    .testTag("playlist_m3u_${playlist.id}")
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    if (preview.isNotBlank()) {
+                                                        AsyncImage(
+                                                            model = preview,
+                                                            contentDescription = "Logo IPTV ${playlist.name}",
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.size(30.dp).clip(CircleShape)
+                                                        )
+                                                    } else {
+                                                        Icon(Icons.Default.Tv, contentDescription = null, tint = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                                    }
+                                                    Spacer(Modifier.width(9.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(playlist.name, color = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text("${playlist.itemCount} kanal", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                                                     }
                                                 }
                                             }
