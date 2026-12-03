@@ -7,6 +7,14 @@ import org.junit.Test
 
 class BackupProfileIsolationTest {
     @Test
+    fun restoredProfileAvatarEncodedSizeIsBoundedBeforeDecode() {
+        val maxEncodedLength = ((BackupUtils.MAX_PROFILE_AVATAR_BYTES + 2) / 3) * 4
+        assertTrue(BackupUtils.isProfileAvatarBase64WithinLimit(""))
+        assertTrue(BackupUtils.isProfileAvatarBase64WithinLimit("A".repeat(maxEncodedLength)))
+        assertFalse(BackupUtils.isProfileAvatarBase64WithinLimit("A".repeat(maxEncodedLength + 1)))
+    }
+
+    @Test
     fun profileScopedSettingsRestoreOnlyForMatchingStableIdentity() {
         assertTrue(BackupUtils.shouldRestoreProfileScopedSettings("profile-a", "profile-a"))
         assertFalse(BackupUtils.shouldRestoreProfileScopedSettings("profile-a", "profile-b"))
