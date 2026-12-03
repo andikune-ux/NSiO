@@ -200,7 +200,7 @@ internal class TikTodLocalStore(context: Context) {
     }
 
     /** Export profile feed preferences without any Telegram account or playlist references. */
-    fun exportProfilePreferences(profileId: String): JSONObject = JSONObject().apply {
+    fun exportProfilePreferences(profileId: String, ownedMediaIds: Set<String> = emptySet()): JSONObject = JSONObject().apply {
         put("selectedAvatar", selectedAvatar(profileId))
         put("lastVideoId", lastVideoId(profileId).orEmpty())
         put("knownVideos", JSONArray().apply {
@@ -221,6 +221,7 @@ internal class TikTodLocalStore(context: Context) {
         val mediaIds = buildSet {
             stringSet("known_videos:$profileId").forEach(::add)
             stringSet("new_videos:$profileId").forEach(::add)
+            ownedMediaIds.forEach(::add)
             lastVideoId(profileId)?.let(::add)
             avatarAssignments(profileId).keys.forEach(::add)
         }
