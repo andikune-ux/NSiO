@@ -225,6 +225,7 @@ fun PlayerScreen(
     var seekPreviewMs by remember { mutableStateOf(media.progressMs.coerceAtLeast(0L)) }
     var previewFrame by remember(media.id) { mutableStateOf<Bitmap?>(null) }
     var activeGesture by remember { mutableStateOf<String?>(null) }
+    var gestureOverlayRevision by remember { mutableStateOf(0) }
     var isRewindingHeld by remember { mutableStateOf(false) }
     var isFastForwardHeld by remember { mutableStateOf(false) }
     var controlsLocked by remember { mutableStateOf(false) }
@@ -492,9 +493,11 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(activeGesture) {
+    // Keep volume/brightness feedback visible while the finger is moving,
+    // then let it linger briefly after the gesture ends.
+    LaunchedEffect(activeGesture, gestureOverlayRevision) {
         if (activeGesture != null && activeGesture !in setOf("rewind", "fast-forward")) {
-            delay(900)
+            delay(700L)
             activeGesture = null
         }
     }
@@ -778,8 +781,11 @@ fun PlayerScreen(
                                         window.attributes = attributes
                                     }
                                     activeGesture = "brightness"
+                                    gestureOverlayRevision++
                                     showControls = true
-                                }
+                                },
+                                onDragEnd = { gestureOverlayRevision++ },
+                                onDragCancel = { gestureOverlayRevision++ }
                             )
                         }
                     }
@@ -807,9 +813,12 @@ fun PlayerScreen(
                                     currentVolume = (currentVolume - dragAmount / size.height.toFloat()).coerceIn(0f, 1f)
                                     viewModel.player.setVolume(currentVolume)
                                     activeGesture = "volume"
+                                    gestureOverlayRevision++
                                     showControls = true
                                     onShowDualVolumePanel()
-                                }
+                                },
+                                onDragEnd = { gestureOverlayRevision++ },
+                                onDragCancel = { gestureOverlayRevision++ }
                             )
                         }
                     }
