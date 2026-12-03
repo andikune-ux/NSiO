@@ -3684,6 +3684,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun restoreBackupToExistingProfile(jsonContent: String, recipientProfileId: String, backupPin: String = "", onResult: (BackupResult) -> Unit) {
+        viewModelScope.launch {
+            val recipient = profileDao.getProfileById(recipientProfileId)
+            if (recipient == null) {
+                val result = BackupResult(false, message = "Profil penerima tidak ditemukan.")
+                showStatus(result.message)
+                onResult(result)
+                return@launch
+            }
+            val result = BackupUtils.restoreFromFile(getApplication(), database, jsonContent, recipientProfileId, backupPin)
+            if (result.isSuccess) {
+                _profiles.value = profileDao.getAllProfilesList().map { stored ->
+                    stored.copy(pin = PinVault.decrypt(getApplication(), stored.pin))
+                }
+            }
+            showStatus(result.message)
+            onResult(result)
+        }
+    }
     fun restoreBackup(jsonContent: String, backupPin: String = "", onResult: (BackupResult) -> Unit) {
         val recipientProfileId = _activeProfile.value?.id.orEmpty()
         viewModelScope.launch {
