@@ -3671,6 +3671,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun restoreBackupAsNewProfile(jsonContent: String, backupPin: String = "", onResult: (BackupResult) -> Unit) {
+        viewModelScope.launch {
+            val result = BackupUtils.restoreAsNewProfile(getApplication(), database, jsonContent, backupPin)
+            if (result.isSuccess) {
+                _profiles.value = profileDao.getAllProfilesList().map {
+                    it.copy(pin = PinVault.decrypt(getApplication(), it.pin))
+                }
+            }
+            showStatus(result.message)
+            onResult(result)
+        }
+    }
+
     fun restoreBackup(jsonContent: String, backupPin: String = "", onResult: (BackupResult) -> Unit) {
         val recipientProfileId = _activeProfile.value?.id.orEmpty()
         viewModelScope.launch {
