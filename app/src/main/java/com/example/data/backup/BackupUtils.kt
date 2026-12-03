@@ -164,6 +164,15 @@ object BackupUtils {
                         }
                     })
                 }
+                val jedagIds = optJSONArray("jedagJedugPlaylistIds")
+                if (jedagIds != null) {
+                    put("jedagJedugPlaylistIds", JSONArray().apply {
+                        for (index in 0 until jedagIds.length()) {
+                            val playlistId = jedagIds.optString(index)
+                            if (playlistId.isNotBlank() && playlistId !in telegramPlaylistIds) put(playlistId)
+                        }
+                    })
+                }
             }
             val payload = JSONObject().apply {
                 put("backupType", "PROFILE_BACKUP")
