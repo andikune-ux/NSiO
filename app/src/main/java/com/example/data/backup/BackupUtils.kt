@@ -58,6 +58,26 @@ object BackupUtils {
                 }
             })
         }
+        val histories = optJSONArray("recentlyWatched")
+        if (histories != null) {
+            put("recentlyWatched", JSONArray().apply {
+                for (index in 0 until histories.length()) {
+                    val history = histories.optJSONObject(index) ?: continue
+                    val collection = history.optString("collectionKey")
+                    if (collection.contains("telegram", ignoreCase = true)) continue
+                    val videos = history.optJSONArray("videos") ?: continue
+                    val safeVideos = JSONArray()
+                    for (videoIndex in 0 until videos.length()) {
+                        val video = videos.optJSONObject(videoIndex) ?: continue
+                        val mediaId = video.optString("mediaId")
+                        if (mediaId.isNotBlank() && mediaId !in telegramMediaIds) safeVideos.put(video)
+                    }
+                    if (safeVideos.length() > 0) {
+                        put(JSONObject().put("collectionKey", collection).put("videos", safeVideos))
+                    }
+                }
+            })
+        }
     }
 
     // Keys that should never be exported in portable backups for security
