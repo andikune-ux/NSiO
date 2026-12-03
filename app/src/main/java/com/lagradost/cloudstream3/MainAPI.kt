@@ -1260,6 +1260,14 @@ interface LoadResponse {
             this.addSimklId(SimklSyncServices.Tmdb, id)
         }
 
+        fun LoadResponse.addScore(score: String?, maxValue: Int = 10) {
+            this.score = Score.from(score, maxValue)
+        }
+
+        fun LoadResponse.addScore(score: Score?) {
+            this.score = score
+        }
+
         fun LoadResponse.addRating(text: String?) {
             addRating(text.toRatingInt())
         }
