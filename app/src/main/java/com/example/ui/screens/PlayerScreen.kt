@@ -1867,7 +1867,7 @@ fun PlayerScreen(
 
                     Row(
                         modifier = Modifier.align(Alignment.BottomCenter)
-                            .padding(bottom = 56.dp)
+                            .padding(bottom = 24.dp)
                             .playerLiquidGlass(shape = RoundedCornerShape(14.dp), alpha = 0.10f, borderAlpha = 0.16f, elevation = 3.dp)
                             .padding(horizontal = 2.dp, vertical = 1.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1982,7 +1982,7 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 104.dp)
+                        .padding(bottom = 72.dp)
                         .fillMaxWidth(0.88f)
                         .padding(horizontal = 8.dp)
                 ) {
