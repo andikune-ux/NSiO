@@ -45,16 +45,22 @@ class TikTodLocalStoreBackupTest {
     fun crossProfileRestoreDoesNotReplaceRecipientAvatarOrTelegramSource() {
         store.setSelectedAvatar("recipient", "p1:balqyz")
         store.setSelectedAvatarSource("recipient", "p1:balqyz", "TELEGRAM")
+        store.markVideoStarted("recipient", "recipient-last")
         val backup = JSONObject().apply {
             put("selectedAvatar", "p2:via")
+            put("lastVideoId", "source-last")
             put("avatarSources", JSONObject().put("p1:balqyz", "DRIVE"))
             put("avatarTelegramPlaylists", JSONObject().put("p1:balqyz", "source-telegram-id"))
             put("avatarTelegramPlaylistUrls", JSONObject().put("p1:balqyz", "https://t.me/source"))
         }
 
-        store.importProfilePreferences("recipient", backup, emptyMap(), emptyMap(), restoreAvatarSelection = false)
+        store.importProfilePreferences(
+            "recipient", backup, mapOf("source-last" to "source-last"), emptyMap(),
+            restoreAvatarSelection = false
+        )
 
         assertEquals("p1:balqyz", store.selectedAvatar("recipient"))
+        assertEquals("recipient-last", store.lastVideoId("recipient"))
         assertEquals("TELEGRAM", store.selectedAvatarSource("recipient", "p1:balqyz"))
         assertEquals(null, store.selectedAvatarTelegramPlaylistId("recipient", "p1:balqyz"))
     }
