@@ -82,6 +82,16 @@ data class CloudStreamDetailState(
     val error: String? = null
 )
 
+data class TikTodBackgroundSession(
+    val profileId: String,
+    val category: Int,
+    val avatarId: String,
+    val telegramPlaylistId: String?,
+    val mediaId: String,
+    val positionMs: Long,
+    val wasPlaying: Boolean
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = AppDatabase.getInstance(application)
@@ -722,6 +732,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var playbackQueueIndex: Int = -1
     private var handledPlaybackEnd = false
     @Volatile private var tikTodModeActive = false
+
+    @Volatile private var tikTodBackgroundSession: TikTodBackgroundSession? = null
+
+    @Synchronized
+    fun saveTikTodBackgroundSession(session: TikTodBackgroundSession) {
+        tikTodBackgroundSession = session
+    }
+
+    @Synchronized
+    fun getTikTodBackgroundSession(profileId: String?): TikTodBackgroundSession? {
+        if (profileId.isNullOrBlank()) return null
+        return tikTodBackgroundSession?.takeIf { it.profileId == profileId }
+    }
+
+    @Synchronized
+    fun clearTikTodBackgroundSession(mediaId: String? = null) {
+        val saved = tikTodBackgroundSession ?: return
+        if (mediaId == null || saved.mediaId == mediaId) {
+            tikTodBackgroundSession = null
+        }
+    }
 
     /** TikTod owns feed advancement and must not inherit the regular player's Repeat mode. */
     fun setTikTodModeActive(active: Boolean) {
