@@ -413,6 +413,7 @@ fun HomeScreen(
                     "CLOUDSTREAM_ALL" -> item.sourceType == "CLOUDSTREAM"
                     "LINK" -> item.sourceType == "LINK"
                     "STREAM" -> item.sourceType == "STREAM"
+                    "M3U_ALL" -> item.sourceType == "STREAM"
                     "REPO" -> item.sourceType == "REPO"
                     "CLOUDSTREAM" -> item.sourceType == "CLOUDSTREAM"
                     "FILE" -> item.sourceType == "FILE"
