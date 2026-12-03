@@ -30,6 +30,10 @@ data class BackupResult(
 
 object BackupUtils {
 
+    /** Profile-owned presentation settings may only follow the same stable profile identity. */
+    internal fun shouldRestoreProfileScopedSettings(sourceProfileId: String, targetProfileId: String): Boolean =
+        sourceProfileId.isNotBlank() && targetProfileId.isNotBlank() && sourceProfileId == targetProfileId
+
     // Keys that should never be exported in portable backups for security
     val nonTransferableKeys = listOf(
         "biometric_key",
@@ -551,7 +555,7 @@ object BackupUtils {
                     // Restore personal identity only when the stable profile ID matches.
                     // A backup from another person must never rename or replace the recipient avatar.
                     val identity = root.optJSONObject("profile")
-                    val sameProfileIdentity = identity != null && identity.optString("id") == currentProfileId
+                    val sameProfileIdentity = shouldRestoreProfileScopedSettings(identity?.optString("id").orEmpty(), currentProfileId)
                     if (sameProfileIdentity) {
                         val existingProfile = profileDao.getProfileById(currentProfileId)
                         if (existingProfile != null) {
