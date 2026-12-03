@@ -273,7 +273,9 @@ internal class TikTodLocalStore(context: Context) {
             .putStringSet(knownKey, known)
             .putStringSet(newKey, pending)
         val sourceLast = payload.optString("lastVideoId")
-        mediaIdMapping[sourceLast]?.let { editor.putString("last_video:$profileId", it) }
+        if (restoreAvatarSelection || lastVideoId(profileId).isNullOrBlank()) {
+            mediaIdMapping[sourceLast]?.let { editor.putString("last_video:$profileId", it) }
+        }
         editor.apply()
 
         // Telegram source bindings are deliberately never restored from portable backups.
