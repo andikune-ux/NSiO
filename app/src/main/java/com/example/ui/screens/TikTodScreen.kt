@@ -263,6 +263,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val eligible = remember(mediaList, activeProfile?.id, driveIds, telegramIds) {
         activeProfile?.id?.let { TikTodFeedPolicy.eligible(mediaList, it, driveIds, telegramIds) }.orEmpty()
     }
+    // Drive avatar assignment UI must never offer Telegram catalog rows.
+    val driveAssignmentItems = remember(eligible, driveIds) {
+        eligible.filter { TikTodFeedPolicy.isDriveMedia(it, driveIds) }
+    }
     var avatarAssignments by remember(activeProfile?.id) {
         mutableStateOf(activeProfile?.id?.let(store::avatarAssignments).orEmpty())
     }
@@ -2022,7 +2026,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     selectedUnassignedVideoIds = emptySet()
                                     selectedAssignedVideoIds = emptySet()
                                     showAssignmentTargetMenu = false
-                                    val previewOwner = activeAssignmentPreviewId?.let { id -> eligible.firstOrNull { it.id == id }?.let { TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments) } }
+                                    val previewOwner = activeAssignmentPreviewId?.let { id -> driveAssignmentItems.firstOrNull { it.id == id }?.let { TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments) } }
                                     if (activeAssignmentPreviewId != null && previewOwner != null && previewOwner != id) {
                                         activeAssignmentPreviewId = null
                                         assignmentPreviewPlayer.stop()
@@ -2032,10 +2036,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         }
                     }
                 }
-                val unassignedVideos = eligible.filter { TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments).isNullOrBlank() }
-                val targetAssignedVideos = eligible.filter { TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments) == assignmentTargetAvatarId && assignmentTargetAvatarId.isNotBlank() }
+                val unassignedVideos = driveAssignmentItems.filter { TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments).isNullOrBlank() }
+                val targetAssignedVideos = driveAssignmentItems.filter { TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments) == assignmentTargetAvatarId && assignmentTargetAvatarId.isNotBlank() }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${selectedUnassignedVideoIds.size + selectedAssignedVideoIds.size} konten dipilih • ${eligible.size} konten tersedia",
+                    Text("${selectedUnassignedVideoIds.size + selectedAssignedVideoIds.size} konten dipilih • ${driveAssignmentItems.size} konten tersedia",
                         modifier = Modifier.weight(1f), color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
                     TextButton(onClick = {
                         selectedUnassignedVideoIds = if (selectedUnassignedVideoIds.size == unassignedVideos.size) emptySet()
@@ -2045,7 +2049,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         Text(if (unassignedVideos.isNotEmpty() && selectedUnassignedVideoIds.size == unassignedVideos.size) "Batal pilih" else "Pilih semua")
                     }
                 }
-                if (eligible.isEmpty()) {
+                if (driveAssignmentItems.isEmpty()) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         Text("Belum ada konten Drive yang memenuhi syarat untuk dibagi.", color = Color.White.copy(alpha = 0.70f), fontSize = 13.sp)
                     }
@@ -2292,7 +2296,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 avatarProfileGridState.animateScrollToItem(latestWatchedIndex)
             }
         }
-        val unassignedManagerVideos = eligible.filter {
+        val unassignedManagerVideos = driveAssignmentItems.filter {
             TikTodFeedPolicy.assignmentOwner(it, effectiveAvatarAssignments).isNullOrBlank()
         }
         val targetSlug = managerTargetAvatarId.substringAfter(':')
