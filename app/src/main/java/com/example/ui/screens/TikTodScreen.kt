@@ -2242,7 +2242,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             activeProfile?.id?.let { profileId ->
                                 store.assignVideos(
                                     profileId,
-                                    selectedUnassignedVideoIds.mapNotNull { id -> eligible.firstOrNull { it.id == id }?.let(TikTodFeedPolicy::assignmentKey) },
+                                    selectedUnassignedVideoIds.mapNotNull { id -> driveAssignmentItems.firstOrNull { it.id == id }?.let(TikTodFeedPolicy::assignmentKey) },
                                     assignmentTargetAvatarId
                                 )
                                 avatarAssignments = store.avatarAssignments(profileId)
@@ -2259,7 +2259,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                 store.assignVideos(
                                     profileId,
                                     selectedAssignedVideoIds.flatMap { id ->
-                                        eligible.firstOrNull { it.id == id }?.let { listOf(TikTodFeedPolicy.assignmentKey(it), it.id) }.orEmpty()
+                                        driveAssignmentItems.firstOrNull { it.id == id }?.let { listOf(TikTodFeedPolicy.assignmentKey(it), it.id) }.orEmpty()
                                     },
                                     ""
                                 )
