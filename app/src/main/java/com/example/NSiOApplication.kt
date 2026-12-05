@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.os.StrictMode
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import coil.ImageLoader
@@ -52,6 +53,19 @@ class NSiOApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Surface accidental disk/network work on the UI thread during debug
+        // sessions without changing release behavior or crashing the app.
+        if (BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder(StrictMode.getThreadPolicy())
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+        }
+
         setCloudstreamHttpClient(
             OkHttpClient.Builder()
                 .connectTimeout(20, TimeUnit.SECONDS)
@@ -77,7 +91,20 @@ class NSiOApplication : Application(), ImageLoaderFactory {
         } catch (_: IllegalStateException) {
             // Already initialized by AndroidX Startup; keep the existing configuration.
         }
-        CatalogRefreshScheduler.schedule(this)
+
+        // Enqueuing periodic/one-shot work may touch WorkManager's database.
+        // Keep that scheduling off the first UI frame after process startup.
+        thread(name = "NSiO-Catalog-Scheduler", isDaemon = true) {
+            runCatching {
+                CatalogRefreshScheduler.schedule(applicationContext)
+            }.onFailure { error ->
+                android.util.Log.e(
+                    "NSiO.WorkManager",
+                    "Gagal menjadwalkan penyegaran katalog; akan dicoba pada proses berikutnya.",
+                    error
+                )
+            }
+        }
     }
 
     /**
