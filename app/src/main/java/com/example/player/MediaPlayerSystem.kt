@@ -461,7 +461,13 @@ class CS3IPlayer(
                         // Start the MediaSessionService only when playback is actually active.
                         // Calling startForegroundService while resolving/preparing a stream can
                         // exceed Android's foreground-service promotion deadline.
-                        if (isPlaying && manageMediaSessionService) ensureMediaSessionServiceStarted()
+                        if (isPlaying && manageMediaSessionService) {
+                            ensureMediaSessionServiceStarted()
+                        } else if (!isPlaying && manageMediaSessionService) {
+                            // Do not leave a background MediaSession able to restart video
+                            // after the app has paused it. iOMus uses its own player/service.
+                            context.stopService(Intent(context, NSiOMediaSessionService::class.java))
+                        }
                         val position = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: lastPositionMs
                         if (!isPlaying) lastPositionMs = position
                         _playerState.value = _playerState.value.copy(
