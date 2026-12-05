@@ -597,7 +597,7 @@ class MainActivity : ComponentActivity() {
         // Video playback is never allowed to continue outside the foreground.
         // Persist the primary playhead, then pause every registered video engine.
         viewModel.pausePlaybackForBackground()
-        VideoPlaybackRegistry.pauseAll()
+        VideoPlaybackRegistry.pauseAllExcept()
         SessionLockManager.markBackgrounded(this)
         super.onStop()
     }
