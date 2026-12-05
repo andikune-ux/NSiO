@@ -753,18 +753,29 @@ object BackupUtils {
                         )
                         val identity = canonicalMediaIdentity(item)
                         val existingMatch = existingKeys[identity]
-                        if (!incomingIdentities.add(identity)) {
-                            existingKeys[identity]?.id?.let { mediaIdMapping[sourceId] = it }
-                            skippedCount++
-                            continue
-                        }
                         val confirmedPlaylistAvatar = if (
                             m.optString("type", "VIDEO").equals("VIDEO", true) &&
                             sourcePlaylistNames[m.optString("playlistId")].equals("JJ Balqyz", ignoreCase = true)
                         ) "p2:balqyz" else null
+                        // Backups may store ownership by the media row ID, Drive assignment key,
+                        // or canonical URL identity. Resolve all three formats during restore.
                         val sourceAvatar = confirmedPlaylistAvatar
                             ?: sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
+                            ?: sourceAssignments.optString(TikTodFeedPolicy.assignmentKey(item)).takeIf(String::isNotBlank)
                             ?: sourceAssignments.optString(sourceIdentity).takeIf(String::isNotBlank)
+                        if (!incomingIdentities.add(identity)) {
+                            val duplicateMatch = existingKeys[identity]
+                            duplicateMatch?.let { matched ->
+                                mediaIdMapping[sourceId] = matched.id
+                                if (sourceAvatar != null) {
+                                    val key = TikTodFeedPolicy.assignmentKey(matched)
+                                    importedAssignments[key] = sourceAvatar
+                                    if (sameProfileIdentity) confirmedAvatarAssignmentKeys += key
+                                }
+                            }
+                            skippedCount++
+                            continue
+                        }
                         if (existingMatch != null) {
                             // Update backup-owned fields for matching media, retaining recipient identity.
                             val updatedItem = item.copy(
@@ -779,7 +790,7 @@ object BackupUtils {
                             if (sourceAvatar != null) {
                                 val key = TikTodFeedPolicy.assignmentKey(updatedItem)
                                 importedAssignments[key] = sourceAvatar
-                                if (sameProfileIdentity && confirmedPlaylistAvatar != null) confirmedAvatarAssignmentKeys += key
+                                if (sameProfileIdentity) confirmedAvatarAssignmentKeys += key
                             }
                             updatedCount++
                             continue
@@ -790,7 +801,7 @@ object BackupUtils {
                         if (sourceAvatar != null) {
                             val key = TikTodFeedPolicy.assignmentKey(item)
                             importedAssignments[key] = sourceAvatar
-                            if (confirmedPlaylistAvatar != null) confirmedAvatarAssignmentKeys += key
+                            if (sameProfileIdentity) confirmedAvatarAssignmentKeys += key
                         }
                         importedCount++
                     }
