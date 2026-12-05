@@ -722,7 +722,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         val profileId = activeProfile?.id ?: return@LaunchedEffect
         if (eligible.isEmpty()) return@LaunchedEffect
 
-        val pendingNewIds = store.syncEligibleVideos(profileId, eligible.map { it.id })
+        // SharedPreferences catalog reconciliation can scale with the media catalog.
+        // Keep it off the main thread so opening/switching TikTod cannot stall rendering.
+        val eligibleIds = eligible.map { it.id }
+        val pendingNewIds = withContext(Dispatchers.IO) {
+            store.syncEligibleVideos(profileId, eligibleIds)
+        }
         if (!sessionInitialized) {
             forYouFeed = TikTodFeedPolicy.sessionStartOrder(
                 items = eligible,
@@ -769,8 +774,15 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         val targetIds = targetQueue.mapTo(hashSetOf()) { it.id }
         if (activeCategorySessionKey == key) {
             val currentId = feed.getOrNull(index)?.id
-            val updatedQueue = feed.filter { it.id in targetIds } +
-                targetQueue.filterNot { item -> feed.any { it.id == item.id } }
+            // Build membership once. The previous filterNot + any scan was O(n²)
+            // for large feeds and ran inside this main-dispatcher LaunchedEffect.
+            val existingFeedIds = feed.mapTo(HashSet(feed.size)) { it.id }
+            val updatedQueue = buildList(feed.size + targetQueue.size) {
+                feed.forEach { item -> if (item.id in targetIds) add(item) }
+                targetQueue.forEach { item ->
+                    if (item.id !in existingFeedIds) add(item)
+                }
+            }
             feed = updatedQueue
             val requestedIndex = pendingTelegramMediaId?.let { id ->
                 updatedQueue.indexOfFirst { it.id == id }
@@ -788,8 +800,15 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
 
         val saved = categorySessions[key]
         val restoredQueue = if (saved != null) {
-            saved.queue.filter { it.id in targetIds } +
-                targetQueue.filterNot { item -> saved.queue.any { it.id == item.id } }
+            // Preserve saved order and append newly discovered items in source order,
+            // using constant-time membership checks instead of nested linear scans.
+            val savedQueueIds = saved.queue.mapTo(HashSet(saved.queue.size)) { it.id }
+            buildList(saved.queue.size + targetQueue.size) {
+                saved.queue.forEach { item -> if (item.id in targetIds) add(item) }
+                targetQueue.forEach { item ->
+                    if (item.id !in savedQueueIds) add(item)
+                }
+            }
         } else if (selectedTikTodCategory == 2) targetQueue else TikTodFeedPolicy.newCycle(targetQueue)
         feed = restoredQueue
         val requestedIndex = pendingTelegramMediaId?.let { id ->
