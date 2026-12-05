@@ -595,6 +595,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         viewModel.setTikTodModeActive(true)
         viewModel.player.setTikTodLoopEnabled(true)
         onDispose {
+            // Leaving TikTod must never leave its shared video player audible.
+            viewModel.player.pause()
+            viewModel.pausePlaybackForBackground()
             viewModel.player.cancelDrivePreload()
             viewModel.player.setTikTodLoopEnabled(false)
             viewModel.setTikTodModeActive(false)
