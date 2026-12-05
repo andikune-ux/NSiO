@@ -572,6 +572,12 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onUserLeaveHint() {
+        // User is leaving for Home or Recents: apply protection before pause callbacks.
+        applyRecentAppsPrivacyBlur()
+        super.onUserLeaveHint()
+    }
+
     override fun onPause() {
         // Blur only the task preview while the Activity is not in the foreground.
         // RenderEffect is temporary; it is removed in onResume so manual screenshots remain available.
@@ -605,39 +611,29 @@ class MainActivity : ComponentActivity() {
     private fun applyRecentAppsPrivacyBlur() {
         if (isInPictureInPictureMode) return
         val decor = window.decorView
-        val content = findViewById<android.view.View>(android.R.id.content)
 
-        // RenderEffect on the content root as well as the decor root. Some OEM
-        // launchers capture the content surface rather than the outer decor view.
+        // Apply one blur to the complete window tree. Applying it to both decor
+        // and content nested roots can compound the blur and waste GPU work.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val blur = RenderEffect.createBlurEffect(30f, 30f, Shader.TileMode.CLAMP)
-            decor.setRenderEffect(blur)
-            content.setRenderEffect(blur)
+            decor.setRenderEffect(
+                RenderEffect.createBlurEffect(30f, 30f, Shader.TileMode.CLAMP)
+            )
         }
 
-        // A foreground privacy veil is the fallback for devices whose Recents
-        // snapshot pipeline ignores View RenderEffect. It also covers SurfaceView
-        // video layers, which ordinary View blur effects cannot reliably blur.
+        // The dark veil remains the primary privacy layer and also covers video
+        // surfaces that are not reliably affected by RenderEffect.
         if (!privacyCoverApplied) {
             previousDecorForeground = decor.foreground
             decor.foreground = ColorDrawable(0xD9000000.toInt())
             privacyCoverApplied = true
         }
-
-        // Force both roots dirty immediately. This does not guarantee how every
-        // OEM launcher captures task snapshots, but avoids waiting for a Compose
-        // recomposition or a later animation frame to schedule the protected draw.
-        content.invalidate()
         decor.invalidate()
-        decor.requestLayout()
     }
 
     private fun clearRecentAppsPrivacyBlur() {
         val decor = window.decorView
-        val content = findViewById<android.view.View>(android.R.id.content)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             decor.setRenderEffect(null)
-            content.setRenderEffect(null)
         }
         if (privacyCoverApplied) {
             decor.foreground = previousDecorForeground
