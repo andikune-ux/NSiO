@@ -1006,6 +1006,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                 // Track the full swipe distance after the gesture is recognized.
                                 latestHorizontalOffset = horizontal
                                 tracked.consume()
+                            } else if (verticalDragStarted) {
+                                // Keep the visual layer in sync without making the full screen recompose.
+                                latestDragOffset = vertical
+                                val nextDirection = if (vertical < 0f) -1 else 1
+                                if (nextDirection != swipeDirection) swipeDirection = nextDirection
+                                swipeOffset = vertical
+                                tracked.consume()
                             }
                         }
                     } while (event.changes.any { it.pressed })
