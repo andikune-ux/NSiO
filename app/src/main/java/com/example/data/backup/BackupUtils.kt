@@ -759,10 +759,11 @@ object BackupUtils {
                         ) "p2:balqyz" else null
                         // Backups may store ownership by the media row ID, Drive assignment key,
                         // or canonical URL identity. Resolve all three formats during restore.
-                        val sourceAvatar = confirmedPlaylistAvatar
-                            ?: sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
+                        val sourceAvatar = sourceAssignments.optString(sourceId).takeIf(String::isNotBlank)
                             ?: sourceAssignments.optString(TikTodFeedPolicy.assignmentKey(item)).takeIf(String::isNotBlank)
                             ?: sourceAssignments.optString(sourceIdentity).takeIf(String::isNotBlank)
+                            // Legacy fallback only: explicit backup ownership always wins.
+                            ?: confirmedPlaylistAvatar
                         if (!incomingIdentities.add(identity)) {
                             val duplicateMatch = existingKeys[identity]
                             duplicateMatch?.let { matched ->
