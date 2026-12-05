@@ -1,6 +1,10 @@
 package com.example
 
 import android.os.Bundle
+import android.os.Build
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.graphics.drawable.ColorDrawable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +38,60 @@ import kotlinx.coroutines.withContext
  * MainViewModel, restore a session, select a profile, or request a profile PIN.
  */
 class StorageManagementActivity : ComponentActivity() {
+    private var previousDecorForeground: android.graphics.drawable.Drawable? = null
+    private var privacyCoverApplied = false
+
+    override fun onUserLeaveHint() {
+        applyRecentAppsPrivacyBlur()
+        super.onUserLeaveHint()
+    }
+
+    override fun onPause() {
+        applyRecentAppsPrivacyBlur()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        clearRecentAppsPrivacyBlur()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (hasFocus) clearRecentAppsPrivacyBlur() else applyRecentAppsPrivacyBlur()
+        super.onWindowFocusChanged(hasFocus)
+    }
+
+    override fun onDestroy() {
+        clearRecentAppsPrivacyBlur()
+        super.onDestroy()
+    }
+
+    private fun applyRecentAppsPrivacyBlur() {
+        val decor = window.decorView
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            decor.setRenderEffect(
+                RenderEffect.createBlurEffect(30f, 30f, Shader.TileMode.CLAMP)
+            )
+        }
+        if (!privacyCoverApplied) {
+            previousDecorForeground = decor.foreground
+            decor.foreground = ColorDrawable(0xD9000000.toInt())
+            privacyCoverApplied = true
+        }
+        decor.invalidate()
+    }
+
+    private fun clearRecentAppsPrivacyBlur() {
+        val decor = window.decorView
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            decor.setRenderEffect(null)
+        }
+        if (privacyCoverApplied) {
+            decor.foreground = previousDecorForeground
+            previousDecorForeground = null
+            privacyCoverApplied = false
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
