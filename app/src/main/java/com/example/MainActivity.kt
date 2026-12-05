@@ -551,31 +551,6 @@ class MainActivity : ComponentActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        // Apply before Activity.onPause so the task snapshot has a chance to capture
-        // the protected rendering state. PiP mode clears this again when it starts.
-        applyRecentAppsPrivacyBlur()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val media = viewModel.currentlyPlaying.value ?: return
-        if (media.type.equals("PHOTO", ignoreCase = true)) return
-        if (!viewModel.player.playerState.value.isPlaying) return
-        val uiMode = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
-        if (uiMode == Configuration.UI_MODE_TYPE_TELEVISION) return
-
-        val videoSize = viewModel.player.exoPlayer?.videoSize
-        val rawWidth = videoSize?.width?.takeIf { it > 0 } ?: 16
-        val rawHeight = videoSize?.height?.takeIf { it > 0 } ?: 9
-        val ratio = (rawWidth.toFloat() / rawHeight.toFloat()).coerceIn(0.42f, 2.35f)
-        val numerator = (ratio * 1000).toInt().coerceAtLeast(1)
-        val builder = android.app.PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(numerator, 1000))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(true)
-        }
-        runCatching { enterPictureInPictureMode(builder.build()) }
-    }
-
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration
@@ -619,12 +594,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (!isInPictureInPictureMode) {
-            // Persist the primary video's playhead before pausing every video engine.
-            viewModel.pausePlaybackForBackground()
-        }
-        // PiP exempts only its shared main player; Multiview and hidden previews still pause.
-        VideoPlaybackRegistry.pauseAllExcept(viewModel.player.takeIf { isInPictureInPictureMode })
+        // Video playback is never allowed to continue outside the foreground.
+        // Persist the primary playhead, then pause every registered video engine.
+        viewModel.pausePlaybackForBackground()
+        VideoPlaybackRegistry.pauseAll()
         SessionLockManager.markBackgrounded(this)
         super.onStop()
     }
