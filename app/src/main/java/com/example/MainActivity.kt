@@ -20,8 +20,6 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import kotlin.math.roundToInt
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.util.Rational
 import android.content.res.Configuration
@@ -612,19 +610,10 @@ class MainActivity : ComponentActivity() {
         if (isInPictureInPictureMode) return
         val decor = window.decorView
 
-        // Apply one blur to the complete window tree. Applying it to both decor
-        // and content nested roots can compound the blur and waste GPU work.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            decor.setRenderEffect(
-                RenderEffect.createBlurEffect(30f, 30f, Shader.TileMode.CLAMP)
-            )
-        }
-
-        // The dark veil remains the primary privacy layer and also covers video
-        // surfaces that are not reliably affected by RenderEffect.
+        // Near-opaque black privacy cover; no blur effect is applied.
         if (!privacyCoverApplied) {
             previousDecorForeground = decor.foreground
-            decor.foreground = ColorDrawable(0xD9000000.toInt())
+            decor.foreground = ColorDrawable(0xFA000000.toInt())
             privacyCoverApplied = true
         }
         decor.invalidate()
@@ -632,9 +621,6 @@ class MainActivity : ComponentActivity() {
 
     private fun clearRecentAppsPrivacyBlur() {
         val decor = window.decorView
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            decor.setRenderEffect(null)
-        }
         if (privacyCoverApplied) {
             decor.foreground = previousDecorForeground
             previousDecorForeground = null
