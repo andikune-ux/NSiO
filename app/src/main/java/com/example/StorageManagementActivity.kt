@@ -1,9 +1,6 @@
 package com.example
 
 import android.os.Bundle
-import android.os.Build
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -68,14 +65,10 @@ class StorageManagementActivity : ComponentActivity() {
 
     private fun applyRecentAppsPrivacyBlur() {
         val decor = window.decorView
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            decor.setRenderEffect(
-                RenderEffect.createBlurEffect(30f, 30f, Shader.TileMode.CLAMP)
-            )
-        }
+        // Near-opaque black privacy cover; no blur effect is applied.
         if (!privacyCoverApplied) {
             previousDecorForeground = decor.foreground
-            decor.foreground = ColorDrawable(0xD9000000.toInt())
+            decor.foreground = ColorDrawable(0xFA000000.toInt())
             privacyCoverApplied = true
         }
         decor.invalidate()
@@ -83,9 +76,6 @@ class StorageManagementActivity : ComponentActivity() {
 
     private fun clearRecentAppsPrivacyBlur() {
         val decor = window.decorView
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            decor.setRenderEffect(null)
-        }
         if (privacyCoverApplied) {
             decor.foreground = previousDecorForeground
             previousDecorForeground = null
