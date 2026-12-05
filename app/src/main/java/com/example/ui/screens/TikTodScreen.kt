@@ -505,7 +505,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
     }
     val tikTodCategories = listOf("Mau Mu", "Jedag Jedug", "Untuk Mu", "Yang Mana")
+    // High-frequency drag pixels are consumed by graphics layers only. Keep
+    // composition subscribed to low-frequency gesture direction/visibility changes.
     var swipeOffset by remember { mutableFloatStateOf(0f) }
+    var swipeDirection by remember { mutableIntStateOf(0) }
+    var showSwipePreview by remember { mutableStateOf(false) }
     val swipeAnimationScope = rememberCoroutineScope()
     var swipeAnimationJob by remember { mutableStateOf<Job?>(null) }
     var seekPosition by remember { mutableFloatStateOf(0f) }
@@ -959,6 +963,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     )
                     swipeAnimationJob?.cancel()
                     swipeAnimationJob = null
+                    swipeOffset = 0f
+                    swipeDirection = 0
+                    showSwipePreview = false
                     val pointerId = down.id
                     var latestDragOffset = 0f
                     var latestHorizontalOffset = 0f
@@ -972,6 +979,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             multiTouch = true
                             latestDragOffset = 0f
                             swipeOffset = 0f
+                            swipeDirection = 0
+                            showSwipePreview = false
                         }
                         val tracked = event.changes.firstOrNull { it.id == pointerId }
                         if (!multiTouch && tracked != null && tracked.pressed) {
@@ -983,6 +992,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             ) {
                                 verticalDragStarted = true
                                 latestDragOffset = vertical
+                                swipeDirection = if (vertical < 0f) -1 else 1
+                                showSwipePreview = true
                                 swipeOffset = vertical
                                 tracked.consume()
                             } else if (!verticalDragStarted && kotlin.math.abs(horizontal) > viewConfiguration.touchSlop &&
@@ -1041,6 +1052,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     target?.let(::startAt)
                                 }
                                 swipeOffset = 0f
+                                swipeDirection = 0
+                                showSwipePreview = false
                             }
                         } else {
                             swipeAnimationJob = swipeAnimationScope.launch {
@@ -1048,20 +1061,24 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     swipeOffset = value
                                 }
                                 swipeOffset = 0f
+                                swipeDirection = 0
+                                showSwipePreview = false
                             }
                         }
                     } else if (multiTouch) {
                         swipeOffset = 0f
+                        swipeDirection = 0
+                        showSwipePreview = false
                     }
                 }
             })
     ) {
-        val previewMedia = when {
-            swipeOffset < 0f -> feed.getOrNull(index + 1) ?: if (index == feed.lastIndex) feed.firstOrNull() else null
-            swipeOffset > 0f -> feed.getOrNull(index - 1)
+        val previewMedia = when (swipeDirection) {
+            -1 -> feed.getOrNull(index + 1) ?: if (index == feed.lastIndex) feed.firstOrNull() else null
+            1 -> feed.getOrNull(index - 1)
             else -> null
         }
-        if (previewMedia != null && kotlin.math.abs(swipeOffset) > 0.5f) {
+        if (showSwipePreview && previewMedia != null) {
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer {
