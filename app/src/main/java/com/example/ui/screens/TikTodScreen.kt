@@ -653,8 +653,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         nextPreloadItem?.id,
         nextPreloadItem?.url,
         nextPreloadItem?.extraInfo,
-        nextPreloadItem?.sourceType,
-        preloadAllowedMediaId
+        nextPreloadItem?.sourceType
     ) {
         viewModel.player.cancelDrivePreload()
         if (!appResumed || media == null || preloadAllowedMediaId != media.id) return@LaunchedEffect
