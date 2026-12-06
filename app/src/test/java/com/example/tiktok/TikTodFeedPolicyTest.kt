@@ -55,6 +55,14 @@ class TikTodFeedPolicyTest {
     }
 
     @Test
+    fun telegramAssignmentKeyDoesNotReuseDriveUrlIdentity() {
+        val telegram = item("tg-message", "TELEGRAM").copy(
+            url = "https://lh3.googleusercontent.com/d/not-a-drive-assignment=w0"
+        )
+        assertEquals("tg-message", TikTodFeedPolicy.assignmentKey(telegram))
+    }
+
+    @Test
     fun driveAvatarAndJedagJedugNeverAcceptTelegramAssignments() {
         val drive = item("drive").copy(playlistId = "drive-list")
         val telegram = item("telegram", "TELEGRAM").copy(playlistId = "chat-a")
