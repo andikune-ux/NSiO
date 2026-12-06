@@ -573,7 +573,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onUserLeaveHint() {
-        // User is leaving for Home or Recents: apply protection before pause callbacks.
+        // Home/Recents gestures can leave the Activity paused before onStop is delivered.
+        // Pause immediately here as well, and keep onStop as a second lifecycle safety net.
+        if (!isInPictureInPictureMode) {
+            viewModel.pausePlaybackForBackground()
+            VideoPlaybackRegistry.pauseAllExcept()
+        }
         applyRecentAppsPrivacyBlur()
         super.onUserLeaveHint()
     }
