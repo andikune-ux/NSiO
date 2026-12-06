@@ -65,7 +65,7 @@ object CrashLogStore {
         if (pendingId.isBlank()) return null
         val summary = readHistory(context).firstOrNull { it.id == pendingId }
         if (summary == null) {
-            prefs.edit().remove(KEY_PENDING_ID).commit()
+            prefs.edit().putString(KEY_PENDING_ID, "").commit()
             return null
         }
         val report = readReport(context, summary.id)
