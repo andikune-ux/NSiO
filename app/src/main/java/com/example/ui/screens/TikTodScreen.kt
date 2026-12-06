@@ -627,9 +627,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
 
     // Keep a small progressive preload for exactly one upcoming video.
     // The shared player cache is reused when the item becomes active.
-    LaunchedEffect(media?.id) {
+    LaunchedEffect(appResumed, media?.id) {
         viewModel.player.cancelDrivePreload()
-        if (media == null || preloadAllowedMediaId != media.id) return@LaunchedEffect
+        if (!appResumed || media == null || preloadAllowedMediaId != media.id) return@LaunchedEffect
         preloadAllowedMediaId = null
         val nextItem = feed.getOrNull(index + 1) ?: return@LaunchedEffect
         if (nextItem.type.equals("PHOTO", true)) return@LaunchedEffect
