@@ -913,9 +913,18 @@ class CS3IPlayer(
             return
         }
 
+        // Use the exact same cache-key policy as normal playback. Telegram
+        // preloads and playback must address identical cached byte ranges.
         val source = CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(upstreamFactory)
+            .setCacheKeyFactory { dataSpec ->
+                MediaCacheIdentity.forCacheRequest(
+                    cacheKey,
+                    dataSpec.key,
+                    dataSpec.uri.encodedPath.orEmpty()
+                ) ?: cacheKey
+            }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             .createDataSource()
         try {
@@ -928,7 +937,7 @@ class CS3IPlayer(
             runInterruptible { CacheWriter(source, request, ByteArray(128 * 1024), null).cache() }
             Log.d(
                 "NSiOPlayer",
-                "$sourceLabel next-item preload completed: ${preloadBytes}/${totalBytes} bytes (50%)"
+                "$sourceLabel next-item preload completed: ${preloadBytes}/${totalBytes} bytes (50%); cacheKey=$cacheKey"
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -947,11 +956,11 @@ class CS3IPlayer(
         drivePreloadJob?.cancel()
         drivePreloadJob = coroutineScope.launch(Dispatchers.IO) {
             if (!DriveMediaCache.acquireRead()) {
-                Log.d("NSiOPlayer", "Telegram preload deferred: cache cleanup is active")
+                Log.d("NSiOPlayer", "Telegram preload deferred: cache cleanup is active; cacheKey=$cacheKey")
                 return@launch
             }
             try {
-                Log.d("NSiOPlayer", "Telegram next-item preload started: cacheKey=$cacheKey")
+                Log.d("NSiOPlayer", "Telegram next-item preload started: cacheKey=$cacheKey; url=$url")
                 preloadHalfVideo(
                     uri = Uri.parse(url),
                     cache = DriveMediaCache.getTelegram(context),
