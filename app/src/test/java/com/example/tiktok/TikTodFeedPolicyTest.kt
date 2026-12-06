@@ -43,6 +43,22 @@ class TikTodFeedPolicyTest {
     }
 
     @Test
+    fun unconfiguredTelegramWithDriveLookingUrlIsExcludedFromSharedFeed() {
+        val telegram = item("tg-unselected", "TELEGRAM").copy(
+            playlistId = "not-selected",
+            url = "https://drive.google.com/file/d/fake-drive-id/view"
+        )
+        assertTrue(
+            TikTodFeedPolicy.eligible(
+                listOf(telegram),
+                "profile-a",
+                emptySet(),
+                setOf("selected-playlist")
+            ).isEmpty()
+        )
+    }
+
+    @Test
     fun telegramPlaylistProfileContainsOnlyItsOwnAvailablePhotosAndVideos() {
         val video = item("tg-video", "TELEGRAM", "VIDEO").copy(playlistId = "chat-a")
         val photo = item("tg-photo", "TELEGRAM", "PHOTO").copy(playlistId = "chat-a")
