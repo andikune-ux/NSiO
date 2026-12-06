@@ -258,7 +258,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val playerState by viewModel.player.playerState.collectAsState()
     val latestIsPlaying = rememberUpdatedState(playerState.isPlaying)
      val store = remember(context) { TikTodLocalStore(context) }
-    val driveIds by produceState(initialValue = emptySet<String>(), playlists) {
+    val driveIds by produceState(emptySet<String>(), playlists) {
         value = withContext(Dispatchers.Default) {
             playlists.asSequence()
                 .filter { it.sourceType.equals("DRIVE", true) || MediaSourceClassifier.isGoogleDriveUrl(it.url) }
@@ -331,7 +331,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         })
     }
     val baseFeedState by produceState(
-        initialValue = TikTodBaseFeedState(),
+        TikTodBaseFeedState(),
         mediaList, activeProfile?.id, driveIds, telegramIds, avatarAssignments
     ) {
         val profileId = activeProfile?.id
@@ -371,7 +371,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val driveAvatarGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
     val categorySource by produceState(
-        initialValue = emptyList<com.example.data.model.MediaItem>(),
+        emptyList<com.example.data.model.MediaItem>(),
         eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments,
         mediaList, selectedTelegramPlaylistId, effectiveAvatarSource, driveIds, activeProfile?.id
     ) {
@@ -420,7 +420,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     }
     val avatarTargetLabels = remember(avatarTargets) { avatarTargets.toMap() }
     val avatarVideoCounts by produceState(
-        initialValue = emptyMap<String, Int>(),
+        emptyMap<String, Int>(),
         eligible, effectiveAvatarAssignments, avatarTargets
     ) {
         value = withContext(Dispatchers.Default) {
