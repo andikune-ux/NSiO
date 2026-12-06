@@ -55,7 +55,14 @@ object CrashLogStore {
     fun readLatest(context: Context): CrashLogEntry? {
         migrateLegacy(context)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val pendingId = prefs.getString(KEY_PENDING_ID, null) ?: return null
+        var pendingId = prefs.getString(KEY_PENDING_ID, null)
+        if (pendingId == null) {
+            // One-time upgrade path: preserve the newest pre-existing alert, but
+            // never promote older history after the user deletes that alert.
+            pendingId = readHistory(context).firstOrNull()?.id.orEmpty()
+            prefs.edit().putString(KEY_PENDING_ID, pendingId).commit()
+        }
+        if (pendingId.isBlank()) return null
         val summary = readHistory(context).firstOrNull { it.id == pendingId }
         if (summary == null) {
             prefs.edit().remove(KEY_PENDING_ID).commit()
@@ -108,7 +115,7 @@ object CrashLogStore {
             val editor = prefs.edit()
             if (prefs.getString(KEY_PENDING_ID, null) == id) {
                 // Deleting the displayed incident must not promote an older history entry.
-                editor.remove(KEY_PENDING_ID)
+                editor.putString(KEY_PENDING_ID, "")
             }
             val latest = kept.maxByOrNull { it.optLong("timestamp") }
             if (latest == null) {
@@ -126,7 +133,7 @@ object CrashLogStore {
         synchronized(lock) {
             directory(context).listFiles()?.forEach { it.delete() }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_ENTRIES).remove(KEY_LAST).remove(KEY_LAST_EVENT_AT).remove(KEY_PENDING_ID).commit()
+                .remove(KEY_ENTRIES).remove(KEY_LAST).remove(KEY_LAST_EVENT_AT).putString(KEY_PENDING_ID, "").commit()
         }
     }
 
