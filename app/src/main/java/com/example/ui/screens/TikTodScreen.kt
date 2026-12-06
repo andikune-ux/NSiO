@@ -643,13 +643,27 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         if (!appResumed) viewModel.player.cancelDrivePreload()
     }
 
-    // Keep a small progressive preload for exactly one upcoming video.
-    // The shared player cache is reused when the item becomes active.
-    LaunchedEffect(appResumed, media?.id) {
+    // Keep a progressive preload for exactly one upcoming video. Key the
+    // effect by the actual next item too: Telegram catalog refreshes can replace
+    // the next row without changing the currently visible media ID.
+    val nextPreloadItem = feed.getOrNull(index + 1)
+    LaunchedEffect(
+        appResumed,
+        media?.id,
+        nextPreloadItem?.id,
+        nextPreloadItem?.url,
+        nextPreloadItem?.extraInfo,
+        nextPreloadItem?.sourceType,
+        preloadAllowedMediaId
+    ) {
         viewModel.player.cancelDrivePreload()
         if (!appResumed || media == null || preloadAllowedMediaId != media.id) return@LaunchedEffect
         preloadAllowedMediaId = null
-        val nextItem = feed.getOrNull(index + 1) ?: return@LaunchedEffect
+        val nextItem = nextPreloadItem ?: return@LaunchedEffect
+        android.util.Log.d(
+            "NSiOPlayer",
+            "TikTod preload target selected: current=${media.id}; next=${nextItem.id}; source=${nextItem.sourceType}; type=${nextItem.type}"
+        )
         if (nextItem.type.equals("PHOTO", true)) return@LaunchedEffect
         when {
             MediaSourceClassifier.isGoogleDriveUrl(nextItem.url) ->
