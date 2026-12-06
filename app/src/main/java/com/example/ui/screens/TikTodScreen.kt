@@ -585,13 +585,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     // Keep a small progressive preload for exactly one upcoming Drive video.
     // The shared player cache is reused when the item becomes the active video.
     LaunchedEffect(media?.id) {
-        // Only explicit video navigation or manual refresh may advance the
-        // preload window. A category restore never starts a speculative Drive request.
+        viewModel.player.cancelDrivePreload()
         if (media == null || preloadAllowedMediaId != media.id) return@LaunchedEffect
         preloadAllowedMediaId = null
         val nextItem = feed.getOrNull(index + 1) ?: return@LaunchedEffect
-        if (!nextItem.type.equals("PHOTO", true) && MediaSourceClassifier.isGoogleDriveUrl(nextItem.url)) {
-            viewModel.player.preloadDriveMedia(nextItem.url, nextItem.id)
+        if (nextItem.type.equals("PHOTO", true)) return@LaunchedEffect
+        when {
+            MediaSourceClassifier.isGoogleDriveUrl(nextItem.url) ->
+                viewModel.player.preloadDriveMedia(nextItem.url, nextItem.id)
+            nextItem.sourceType.startsWith("TELEGRAM", true) ->
+                viewModel.player.preloadTelegramMedia(nextItem.url)
         }
     }
 

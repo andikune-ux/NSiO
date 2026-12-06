@@ -99,6 +99,7 @@ interface IPlayer {
     val playerState: StateFlow<PlayerState>
     fun play(url: String, title: String, startPositionMs: Long = 0L, requestHeaders: Map<String, String> = emptyMap(), mediaCacheKey: String? = null)
     fun preloadDriveMedia(url: String, mediaId: String)
+    fun preloadTelegramMedia(url: String)
     fun cancelDrivePreload()
     /** Enables repeat-one only while TikTod owns the player. */
     fun setTikTodLoopEnabled(enabled: Boolean)
@@ -227,6 +228,7 @@ class CS3IPlayer(
         private val CLEARKEY_UUID: UUID = UUID.fromString("e2719d58-a985-b3c9-781a-b030af78d30e")
         const val DEFAULT_FALLBACK_URL = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
         const val DRIVE_PRELOAD_BYTES = 2L * 1024L * 1024L
+        const val TELEGRAM_PRELOAD_BYTES = 512L * 1024L
         const val STANDARD_USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 NetStream/2.0"
     }
 
@@ -871,6 +873,33 @@ class CS3IPlayer(
     override fun cancelDrivePreload() {
         drivePreloadJob?.cancel()
         drivePreloadJob = null
+    }
+
+    override fun preloadTelegramMedia(url: String) {
+        val cacheKey = TelegramTdlibDataSource.cacheIdentity(url) ?: return
+        drivePreloadJob?.cancel()
+        drivePreloadJob = coroutineScope.launch(Dispatchers.IO) {
+            if (!DriveMediaCache.acquireRead()) return@launch
+            val source = CacheDataSource.Factory()
+                .setCache(DriveMediaCache.getTelegram(context))
+                .setUpstreamDataSourceFactory(TelegramTdlibDataSource.Factory())
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .createDataSource()
+            try {
+                val request = androidx.media3.datasource.DataSpec.Builder()
+                    .setUri(Uri.parse(url))
+                    .setKey(cacheKey)
+                    .setPosition(0L)
+                    .setLength(TELEGRAM_PRELOAD_BYTES)
+                    .build()
+                runInterruptible { CacheWriter(source, request, ByteArray(128 * 1024), null).cache() }
+            } catch (error: Exception) {
+                Log.d("NSiOPlayer", "Telegram next-item preload stopped: ${error.message}")
+            } finally {
+                runCatching { source.close() }
+                DriveMediaCache.releaseRead()
+            }
+        }
     }
 
     override fun setTikTodLoopEnabled(enabled: Boolean) {

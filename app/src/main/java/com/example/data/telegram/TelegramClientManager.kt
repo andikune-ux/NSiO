@@ -68,6 +68,8 @@ object TelegramClientManager {
     @Volatile private var appContext: Context? = null
     @Volatile private var activeProfileId: String = ""
     @Volatile private var clientGeneration: Long = 0L
+    private val playbackVerificationCache = TelegramPlaybackVerificationCache()
+    @Volatile var onNewMediaMessage: ((Long) -> Unit)? = null
     // Never create a second TDLib client until the previous client acknowledges Close().
     @Volatile private var clientClosing: Boolean = false
     private val downloadCallbacks = ConcurrentHashMap<Int, CopyOnWriteArrayList<(String?) -> Unit>>()
@@ -506,6 +508,11 @@ object TelegramClientManager {
         when (update) {
             is TdApi.UpdateAuthorizationState -> handleAuthorizationState(update.authorizationState)
             is TdApi.UpdateNewChat -> upsertChat(update.chat)
+            is TdApi.UpdateNewMessage -> {
+                val message = update.message
+                if (extractMedia(message.chatId, message) != null) onNewMediaMessage?.invoke(message.chatId)
+            }
+            is TdApi.UpdateMessageContent -> playbackVerificationCache.invalidate(update.chatId, update.messageId)
             is TdApi.UpdateChatTitle -> refreshChat(update.chatId)
             is TdApi.UpdateChatLastMessage -> {
                 // Metadata refreshes may arrive before TDLib has populated dialog positions.
@@ -1005,6 +1012,12 @@ object TelegramClientManager {
                         cacheDiscoveredMedia(chatId, listOf(media))
                         val normalized = cachedMediaCandidates(chatId)
                             .firstOrNull { it.messageId == messageId } ?: media
+                        if (!normalized.isPhoto && normalized.fileId > 0 && client === activeClient) {
+                            playbackVerificationCache.remember(
+                                chatId, messageId, normalized.fileId, clientGeneration,
+                                System.nanoTime() / 1_000_000L
+                            )
+                        }
                         onFinished(MessageMediaLookup(media = normalized))
                     }
                 }
@@ -1037,6 +1050,13 @@ object TelegramClientManager {
         if (mutableState.value.stage != AuthStage.READY || client == null) {
             throw java.io.IOException("Sesi Telegram belum siap untuk memverifikasi pesan asal.")
         }
+        playbackVerificationCache.resolve(chatId, messageId, clientGeneration, System.nanoTime() / 1_000_000L)
+            ?.let { verifiedFileId ->
+                if (verifiedFileId != expectedFileId) {
+                    android.util.Log.i("NSiO.Telegram", "Reusing verified identity chat=$chatId message=$messageId; fileId $expectedFileId->$verifiedFileId")
+                }
+                return verifiedFileId
+            }
         val delivered = java.util.concurrent.atomic.AtomicBoolean(true)
         val latch = CountDownLatch(1)
         val response = AtomicReference<MessageMediaLookup?>()

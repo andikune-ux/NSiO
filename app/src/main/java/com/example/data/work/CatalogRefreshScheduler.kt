@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 object CatalogRefreshScheduler {
     private const val UNIQUE_WORK_NAME = "nsio_periodic_catalog_refresh"
     private const val STARTUP_WORK_NAME = "nsio_startup_catalog_refresh"
+    private const val TELEGRAM_WORK_NAME = "nsio_periodic_telegram_catalog_refresh"
     private const val PREFS = "nsio_catalog_refresh_schedule"
     private const val KEY_LAST_STARTUP_ENQUEUE_AT = "last_startup_enqueue_at"
     private const val STARTUP_COOLDOWN_MILLIS = 6 * 60 * 60 * 1000L
@@ -49,6 +50,15 @@ object CatalogRefreshScheduler {
             UNIQUE_WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
             request
+        )
+        // Telegram gets a dedicated incremental fallback; other source refreshes stay at 6 hours.
+        val telegramRequest = PeriodicWorkRequestBuilder<TelegramCatalogRefreshWorker>(30, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .build()
+        workManager.enqueueUniquePeriodicWork(
+            TELEGRAM_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            telegramRequest
         )
     }
 }

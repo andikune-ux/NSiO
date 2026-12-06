@@ -126,11 +126,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     private val telegramMetadataRecoveryInFlight =
         java.util.concurrent.ConcurrentHashMap<String, TelegramMetadataRecoveryRequest>()
+    private val telegramNewMessageSyncJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+    private val telegramNewMediaListener: (Long) -> Unit = { chatId -> scheduleTelegramNewMediaSync(chatId) }
     // Keep poster lookups away from the playback lane so scrolling cannot starve a video tap.
     private val telegramMetadataBackgroundSlots = Semaphore(2)
     private val telegramPlaybackMetadataSlots = Semaphore(1)
 
     init {
+        TelegramClientManager.onNewMediaMessage = telegramNewMediaListener
         // Reset the previous account store before any TDLib client can reopen it.
         // Resume an already-configured account only after that migration is complete.
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -199,6 +202,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.getOrDefault(false)
             }
         }
+    }
+
+    /**
+     * A live TDLib media update refreshes only the matching saved playlists.
+     * The existing checkpointed sync reads only messages newer than the last scan.
+     */
+    private fun scheduleTelegramNewMediaSync(chatId: Long) {
+        if (chatId == 0L) return
+        lateinit var job: Job
+        job = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                delay(900L)
+                for (profile in profileDao.getAllProfilesList()) {
+                    val matches = sourcePlaylistDao.getForProfile(profile.id).filter { playlist ->
+                        playlist.sourceType.startsWith("TELEGRAM", true) &&
+                            playlist.url.trim().removePrefix("telegram://chat/")
+                                .substringBefore('/').substringBefore('?').toLongOrNull() == chatId
+                    }
+                    for (playlist in matches) {
+                        if (!isActive) return@launch
+                        runCatching {
+                            TelegramCatalogSync.run(getApplication<Application>(), database, profile.id, playlist.id)
+                        }.onFailure { error ->
+                            Log.w("NSiO.TelegramSync", "Live refresh failed for chat=$chatId playlist=${playlist.id}", error)
+                        }
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("NSiO.TelegramSync", "Live Telegram refresh failed for chat=$chatId", error)
+            } finally {
+                telegramNewMessageSyncJobs.remove(chatId, job)
+            }
+        }
+        telegramNewMessageSyncJobs.put(chatId, job)?.cancel()
     }
 
     /**
@@ -3737,6 +3776,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        if (TelegramClientManager.onNewMediaMessage === telegramNewMediaListener) TelegramClientManager.onNewMediaMessage = null
+        telegramNewMessageSyncJobs.values.forEach { it.cancel() }
+        telegramNewMessageSyncJobs.clear()
         super.onCleared()
         // Playback engine is application-scoped and is released by process teardown,
         // not by an Activity/ViewModel leaving the foreground.
