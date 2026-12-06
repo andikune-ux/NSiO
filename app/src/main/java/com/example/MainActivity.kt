@@ -584,10 +584,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        // onPause is the first reliable foreground-loss callback when another
+        // Activity/app takes focus; do not wait for onStop (which may be delayed).
+        if (!isInPictureInPictureMode) {
+            viewModel.pausePlaybackForBackground()
+            VideoPlaybackRegistry.pauseAllExcept()
+        }
         // Blur only the task preview while the Activity is not in the foreground.
         // RenderEffect is temporary; it is removed in onResume so manual screenshots remain available.
         applyRecentAppsPrivacyBlur()
-        // Video is paused centrally in onStop; active PiP is exempt there.
         super.onPause()
     }
 
