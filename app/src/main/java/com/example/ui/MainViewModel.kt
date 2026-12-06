@@ -127,6 +127,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val telegramMetadataRecoveryInFlight =
         java.util.concurrent.ConcurrentHashMap<String, TelegramMetadataRecoveryRequest>()
     private val telegramNewMessageSyncJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+    // TDLib can emit several updates for one chat in quick succession. Keep a pending
+    // marker instead of cancelling an active catalog sync, otherwise its page checkpoint
+    // may never be acknowledged and the newest post can be missed until another refresh.
+    private val telegramNewMessageSyncPending = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     private val telegramNewMediaListener: (Long) -> Unit = { chatId -> scheduleTelegramNewMediaSync(chatId) }
     // Keep poster lookups away from the playback lane so scrolling cannot starve a video tap.
     private val telegramMetadataBackgroundSlots = Semaphore(2)
@@ -206,38 +210,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * A live TDLib media update refreshes only the matching saved playlists.
-     * The existing checkpointed sync reads only messages newer than the last scan.
+     * Bursts are coalesced per chat. An active refresh is never cancelled: another update
+     * arriving during the scan schedules one follow-up pass after the current checkpoint
+     * has been safely acknowledged.
      */
     private fun scheduleTelegramNewMediaSync(chatId: Long) {
         if (chatId == 0L) return
-        lateinit var job: Job
-        job = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                delay(900L)
-                for (profile in profileDao.getAllProfilesList()) {
-                    val matches = sourcePlaylistDao.getForProfile(profile.id).filter { playlist ->
-                        playlist.sourceType.startsWith("TELEGRAM", true) &&
-                            playlist.url.trim().removePrefix("telegram://chat/")
-                                .substringBefore('/').substringBefore('?').toLongOrNull() == chatId
-                    }
-                    for (playlist in matches) {
-                        if (!isActive) return@launch
-                        runCatching {
-                            TelegramCatalogSync.run(getApplication<Application>(), database, profile.id, playlist.id)
-                        }.onFailure { error ->
-                            Log.w("NSiO.TelegramSync", "Live refresh failed for chat=$chatId playlist=${playlist.id}", error)
+        synchronized(telegramNewMessageSyncJobs) {
+            telegramNewMessageSyncPending.add(chatId)
+            if (telegramNewMessageSyncJobs[chatId]?.isActive == true) return
+
+            lateinit var job: Job
+            job = viewModelScope.launch(
+                kotlinx.coroutines.Dispatchers.IO,
+                start = kotlinx.coroutines.CoroutineStart.LAZY
+            ) {
+                try {
+                    do {
+                        // One checkpointed pass catches every message received before it starts.
+                        telegramNewMessageSyncPending.remove(chatId)
+                        delay(900L)
+                        for (profile in profileDao.getAllProfilesList()) {
+                            val matches = sourcePlaylistDao.getForProfile(profile.id).filter { playlist ->
+                                playlist.sourceType.startsWith("TELEGRAM", true) &&
+                                    playlist.url.trim().removePrefix("telegram://chat/")
+                                        .substringBefore('/').substringBefore('?').toLongOrNull() == chatId
+                            }
+                            for (playlist in matches) {
+                                if (!isActive) return@launch
+                                runCatching {
+                                    TelegramCatalogSync.run(getApplication<Application>(), database, profile.id, playlist.id)
+                                }.onFailure { error ->
+                                    Log.w("NSiO.TelegramSync", "Live refresh failed for chat=$chatId playlist=${playlist.id}", error)
+                                }
+                            }
+                        }
+                        // If TDLib reported more posts while this pass was running, do one
+                        // more incremental pass. The pending flag coalesces update bursts.
+                    } while (isActive && telegramNewMessageSyncPending.contains(chatId))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w("NSiO.TelegramSync", "Live Telegram refresh failed for chat=$chatId", error)
+                } finally {
+                    synchronized(telegramNewMessageSyncJobs) {
+                        telegramNewMessageSyncJobs.remove(chatId, job)
+                        // Close the small race where an update arrives after the loop's
+                        // final pending check but before this job is removed from the map.
+                        if (telegramNewMessageSyncPending.contains(chatId)) {
+                            scheduleTelegramNewMediaSync(chatId)
                         }
                     }
                 }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.w("NSiO.TelegramSync", "Live Telegram refresh failed for chat=$chatId", error)
-            } finally {
-                telegramNewMessageSyncJobs.remove(chatId, job)
             }
+            telegramNewMessageSyncJobs[chatId] = job
+            job.start()
         }
-        telegramNewMessageSyncJobs.put(chatId, job)?.cancel()
     }
 
     /**
