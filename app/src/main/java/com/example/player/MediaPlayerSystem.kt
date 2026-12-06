@@ -878,7 +878,7 @@ class CS3IPlayer(
         drivePreloadJob = null
     }
 
-    private fun preloadHalfVideo(
+    private suspend fun preloadHalfVideo(
         uri: Uri,
         cache: androidx.media3.datasource.cache.Cache,
         upstreamFactory: DataSource.Factory,
