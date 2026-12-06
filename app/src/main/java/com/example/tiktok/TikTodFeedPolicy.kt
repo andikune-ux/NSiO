@@ -7,6 +7,18 @@ import java.net.URLDecoder
 
 /** Feed policy: configured Drive and Telegram photos/videos, randomized without repetition inside one cycle. */
 internal object TikTodFeedPolicy {
+    private const val NULL_FILE_ID = "\u0000"
+    private val driveFileIdCache = object : LinkedHashMap<String, String>(512, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > 4096
+    }
+    private val driveHosts = setOf(
+        "drive.google.com",
+        "docs.google.com",
+        "drive.usercontent.google.com",
+        "drive.googleusercontent.com",
+        "lh3.googleusercontent.com"
+    )
     fun isTelegramMedia(item: MediaItem, telegramPlaylistIds: Set<String> = emptySet()): Boolean =
         item.playlistId in telegramPlaylistIds ||
             item.sourceType.startsWith("TELEGRAM", ignoreCase = true)
@@ -23,7 +35,10 @@ internal object TikTodFeedPolicy {
     ): List<MediaItem> =
         items.asSequence()
             .filter { it.profileId == profileId }
-            .filter { isDriveMedia(it, drivePlaylistIds) || (it.playlistId in telegramPlaylistIds && isTelegramMedia(it, telegramPlaylistIds)) }
+            .filter {
+                (it.playlistId in telegramPlaylistIds && isTelegramMedia(it, telegramPlaylistIds)) ||
+                    isDriveMedia(it, drivePlaylistIds)
+            }
             .filter { it.type.equals("VIDEO", true) || it.type.equals("PHOTO", true) }
             .filter { it.availabilityStatus.equals("AVAILABLE", true) }
             .distinctBy { it.id }
@@ -43,6 +58,8 @@ internal object TikTodFeedPolicy {
      * the same Drive file cannot be assigned to different Avatars.
      */
     fun assignmentKey(item: MediaItem): String {
+        // Telegram message identity is already unique; parsing its URLs cannot produce a Drive key.
+        if (item.sourceType.startsWith("TELEGRAM", ignoreCase = true)) return item.id
         val driveId = listOf(item.url, item.sourceUrl, item.thumbnailUrl)
             .firstNotNullOfOrNull(::googleDriveFileId)
         return driveId?.let { "drive:$it" } ?: item.id
@@ -64,20 +81,32 @@ internal object TikTodFeedPolicy {
     }
 
     private fun googleDriveFileId(rawUrl: String): String? {
-        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
-        val host = uri.host?.lowercase().orEmpty()
-        if (!MediaSourceClassifier.isGoogleDriveUrl(rawUrl) && host != "lh3.googleusercontent.com") return null
-        val segments = uri.path.orEmpty().split('/').filter(String::isNotBlank)
-        val markers = setOf("folders", "d", "document", "spreadsheets", "presentation")
-        val markerIndex = segments.indexOfFirst { it in markers }
-        if (markerIndex >= 0 && markerIndex + 1 < segments.size) {
-            return segments[markerIndex + 1].substringBefore("=").takeIf(String::isNotBlank)
+        if (rawUrl.isBlank()) return null
+        val normalized = rawUrl.trim()
+        synchronized(driveFileIdCache) {
+            driveFileIdCache[normalized]?.let { return it.takeUnless { cached -> cached == NULL_FILE_ID } }
         }
-        val idValue = uri.rawQuery.orEmpty().split('&')
-            .firstOrNull { it.substringBefore('=') == "id" }
-            ?.substringAfter('=', "")
-            ?.takeIf(String::isNotBlank)
-        return idValue?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+        val result = runCatching {
+            val uri = URI(normalized)
+            val host = uri.host?.lowercase().orEmpty()
+            if (host !in driveHosts) return@runCatching null
+            val segments = uri.path.orEmpty().split('/').filter(String::isNotBlank)
+            val markers = setOf("folders", "d", "document", "spreadsheets", "presentation")
+            val markerIndex = segments.indexOfFirst { it in markers }
+            if (markerIndex >= 0 && markerIndex + 1 < segments.size) {
+                segments[markerIndex + 1].substringBefore("=").takeIf(String::isNotBlank)
+            } else {
+                val idValue = uri.rawQuery.orEmpty().split('&')
+                    .firstOrNull { it.substringBefore('=') == "id" }
+                    ?.substringAfter('=', "")
+                    ?.takeIf(String::isNotBlank)
+                idValue?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+            }
+        }.getOrNull()
+        synchronized(driveFileIdCache) {
+            driveFileIdCache[normalized] = result ?: NULL_FILE_ID
+        }
+        return result
     }
 
     /** A Mau Mu feed is restricted to the single selected avatar, including page-two JJ avatars. */
