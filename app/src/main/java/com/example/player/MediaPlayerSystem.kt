@@ -898,6 +898,8 @@ class CS3IPlayer(
                         .build()
                 )
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             Log.d("NSiOPlayer", "$sourceLabel preload size probe failed: ${error.message}")
             return
@@ -928,6 +930,8 @@ class CS3IPlayer(
                 "NSiOPlayer",
                 "$sourceLabel next-item preload completed: ${preloadBytes}/${totalBytes} bytes (50%)"
             )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             Log.d("NSiOPlayer", "$sourceLabel next-item preload stopped: ${error.message}")
         } finally {
