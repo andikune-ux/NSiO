@@ -853,7 +853,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 val savedQueueIds = saved.queue.mapTo(HashSet(saved.queue.size)) { it.id }
                 buildList(saved.queue.size + targetQueue.size) {
                     saved.queue.forEach { item -> if (item.id in targetIds) add(item) }
-                    targetQueue.forEach { item -> if (it.id !in savedQueueIds) add(item) }
+                    targetQueue.forEach { item -> if (item.id !in savedQueueIds) add(item) }
                 }
             } else if (selectedTikTodCategory == 2) targetQueue else TikTodFeedPolicy.newCycle(targetQueue)
         }
