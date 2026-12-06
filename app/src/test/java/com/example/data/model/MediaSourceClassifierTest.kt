@@ -17,6 +17,18 @@ class MediaSourceClassifierTest {
     }
 
     @Test
+    fun telegramRowsAreNotMisclassifiedAsDriveEvenWhenTheirUrlLooksLikeDrive() {
+        val telegram = MediaItem(
+            id = "telegram-1",
+            profileId = "profile",
+            title = "Telegram item",
+            url = "https://drive.google.com/file/d/fake-id/view",
+            sourceType = "TELEGRAM"
+        )
+        assertFalse(MediaSourceClassifier.isDriveMedia(telegram))
+    }
+
+    @Test
     fun classifiesDriveCatalogItemsByExplicitIdentityOrPlaylist() {
         val explicit = MediaItem(
             id = "drive-1",
