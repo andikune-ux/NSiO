@@ -97,6 +97,7 @@ import com.example.ui.components.rememberAppIsResumed
 import com.example.tiktok.TikTodFeedPolicy
 import com.example.tiktok.TikTodLocalStore
 import com.example.tiktok.TikTodComment
+import com.example.data.telegram.telegramPlaybackUrl
 import com.example.player.CS3IPlayer
 import com.example.player.VideoPlaybackRegistry
 import kotlinx.coroutines.Job
@@ -653,8 +654,19 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         when {
             MediaSourceClassifier.isGoogleDriveUrl(nextItem.url) ->
                 viewModel.player.preloadDriveMedia(nextItem.url, nextItem.id)
-            nextItem.sourceType.startsWith("TELEGRAM", true) ->
-                viewModel.player.preloadTelegramMedia(nextItem.url)
+            nextItem.sourceType.startsWith("TELEGRAM", true) -> {
+                // Match playMedia(): old catalog rows can still contain expired HTTPS
+                // URLs while their valid TDLib identity lives in extraInfo.
+                val telegramUrl = telegramPlaybackUrl(nextItem.url, nextItem.extraInfo)
+                if (telegramUrl != null) {
+                    viewModel.player.preloadTelegramMedia(telegramUrl)
+                } else {
+                    android.util.Log.d(
+                        "NSiOPlayer",
+                        "Telegram next-item preload skipped: missing chat/message/file identity (mediaId=${nextItem.id})"
+                    )
+                }
+            }
         }
     }
 
