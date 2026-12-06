@@ -511,9 +511,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     // Opening a source profile is a browsing state, not a playback state.
     // Pause the shared TikTod player and any detached assignment preview so no
     // video/audio continues behind the Drive or Telegram profile dialog.
-    LaunchedEffect(showVideoManager, showTelegramPlaylistProfile) {
-        if (showVideoManager || showTelegramPlaylistProfile) {
+    LaunchedEffect(showVideoManager, showTelegramPlaylistProfile, standaloneProfileActive) {
+        if (showVideoManager || showTelegramPlaylistProfile || standaloneProfileActive) {
+            // Every source profile (group/channel/bot/Drive/Telegram) is a
+            // browsing destination: stop playback, not merely hide its surface.
+            viewModel.pausePlaybackForBackground()
             viewModel.player.pause()
+            VideoPlaybackRegistry.pauseAllExcept()
             viewModel.player.cancelDrivePreload()
             preloadAllowedMediaId = null
             activeAssignmentPreviewId = null
