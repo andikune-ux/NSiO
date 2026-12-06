@@ -940,11 +940,18 @@ class CS3IPlayer(
     }
 
     override fun preloadTelegramMedia(url: String) {
-        val cacheKey = TelegramTdlibDataSource.cacheIdentity(url) ?: return
+        val cacheKey = TelegramTdlibDataSource.cacheIdentity(url) ?: run {
+            Log.w("NSiOPlayer", "Telegram preload rejected: URL is not a valid TDLib media identity")
+            return
+        }
         drivePreloadJob?.cancel()
         drivePreloadJob = coroutineScope.launch(Dispatchers.IO) {
-            if (!DriveMediaCache.acquireRead()) return@launch
+            if (!DriveMediaCache.acquireRead()) {
+                Log.d("NSiOPlayer", "Telegram preload deferred: cache cleanup is active")
+                return@launch
+            }
             try {
+                Log.d("NSiOPlayer", "Telegram next-item preload started: cacheKey=$cacheKey")
                 preloadHalfVideo(
                     uri = Uri.parse(url),
                     cache = DriveMediaCache.getTelegram(context),
