@@ -115,6 +115,12 @@ private data class TikTodPlaybackSession(
     val positionMs: Long
 )
 
+private data class TikTodBaseFeedState(
+    val eligible: List<com.example.data.model.MediaItem> = emptyList(),
+    val driveAssignmentItems: List<com.example.data.model.MediaItem> = emptyList(),
+    val effectiveAvatarAssignments: Map<String, String> = emptyMap()
+)
+
 private const val PRIMARY_PROFILE_AVATAR_URL = "https://raw.githubusercontent.com/andikune-ux/icon/main/1795557171709.jpg"
 private const val RUBIK_PUDDLES_FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/rubikpuddles/RubikPuddles-Regular.ttf"
 private const val POPPINS_BOLD_FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf"
@@ -252,32 +258,19 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val playerState by viewModel.player.playerState.collectAsState()
     val latestIsPlaying = rememberUpdatedState(playerState.isPlaying)
      val store = remember(context) { TikTodLocalStore(context) }
-    val driveIds = remember(playlists) {
-        playlists.filter { it.sourceType.equals("DRIVE", true) || MediaSourceClassifier.isGoogleDriveUrl(it.url) }
-            .mapTo(hashSetOf()) { it.id }
+    val driveIds by produceState(initialValue = emptySet<String>(), playlists) {
+        value = withContext(Dispatchers.Default) {
+            playlists.asSequence()
+                .filter { it.sourceType.equals("DRIVE", true) || MediaSourceClassifier.isGoogleDriveUrl(it.url) }
+                .mapTo(hashSetOf()) { it.id }
+        }
     }
     val telegramPlaylists = remember(playlists, activeProfile?.id) {
         playlists.filter { it.profileId == activeProfile?.id && it.sourceType.startsWith("TELEGRAM", true) }
     }
     val telegramIds = remember(telegramPlaylists) { telegramPlaylists.mapTo(hashSetOf()) { it.id } }
-    val eligible = remember(mediaList, activeProfile?.id, driveIds, telegramIds) {
-        activeProfile?.id?.let { TikTodFeedPolicy.eligible(mediaList, it, driveIds, telegramIds) }.orEmpty()
-    }
-    // Drive avatar assignment UI must never offer Telegram catalog rows.
-    val driveAssignmentItems = remember(eligible, driveIds) {
-        eligible.filter { TikTodFeedPolicy.isDriveMedia(it, driveIds) }
-    }
     var avatarAssignments by remember(activeProfile?.id) {
         mutableStateOf(activeProfile?.id?.let(store::avatarAssignments).orEmpty())
-    }
-    val effectiveAvatarAssignments = remember(avatarAssignments, eligible) {
-        avatarAssignments.toMutableMap().apply {
-            eligible.groupBy(TikTodFeedPolicy::assignmentKey).forEach { (canonicalKey, matchingItems) ->
-                val owner = avatarAssignments[canonicalKey]
-                    ?: matchingItems.firstNotNullOfOrNull { avatarAssignments[it.id] }
-                if (!owner.isNullOrBlank()) put(canonicalKey, owner)
-            }
-        }
     }
     var selectedAvatarId by remember(activeProfile?.id) {
         mutableStateOf(
@@ -337,6 +330,29 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             }?.id ?: savedId
         })
     }
+    val baseFeedState by produceState(
+        initialValue = TikTodBaseFeedState(),
+        mediaList, activeProfile?.id, driveIds, telegramIds, avatarAssignments
+    ) {
+        val profileId = activeProfile?.id
+        value = withContext(Dispatchers.Default) {
+            val eligibleItems = profileId?.let {
+                TikTodFeedPolicy.eligible(mediaList, it, driveIds, telegramIds)
+            }.orEmpty()
+            val driveItems = eligibleItems.filter { TikTodFeedPolicy.isDriveMedia(it, driveIds) }
+            val effectiveAssignments = avatarAssignments.toMutableMap().apply {
+                eligibleItems.groupBy(TikTodFeedPolicy::assignmentKey).forEach { (canonicalKey, matchingItems) ->
+                    val owner = avatarAssignments[canonicalKey]
+                        ?: matchingItems.firstNotNullOfOrNull { avatarAssignments[it.id] }
+                    if (!owner.isNullOrBlank()) put(canonicalKey, owner)
+                }
+            }
+            TikTodBaseFeedState(eligibleItems, driveItems, effectiveAssignments)
+        }
+    }
+    val eligible = baseFeedState.eligible
+    val driveAssignmentItems = baseFeedState.driveAssignmentItems
+    val effectiveAvatarAssignments = baseFeedState.effectiveAvatarAssignments
     var pendingTelegramMediaId by remember { mutableStateOf<String?>(null) }
     var showTelegramPlaylistProfile by remember { mutableStateOf(false) }
     var standaloneProfileActive by remember { mutableStateOf(false) }
@@ -354,23 +370,30 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val telegramSourceGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     val driveAvatarGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
     var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
-    val categorySource = remember(eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments, mediaList, selectedTelegramPlaylistId, effectiveAvatarSource, driveIds) {
-        when (selectedTikTodCategory) {
-            0 -> when (effectiveAvatarSource) {
-                "TELEGRAM" -> selectedTelegramPlaylistId?.let {
-                    TikTodFeedPolicy.forTelegramPlaylist(mediaList, it)
-                }.orEmpty()
-                else -> TikTodFeedPolicy.forAvatar(eligible, effectiveAvatarAssignments, selectedAvatarId)
+    val categorySource by produceState(
+        initialValue = emptyList<com.example.data.model.MediaItem>(),
+        eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments,
+        mediaList, selectedTelegramPlaylistId, effectiveAvatarSource, driveIds, activeProfile?.id
+    ) {
+        val profileId = activeProfile?.id.orEmpty()
+        value = withContext(Dispatchers.Default) {
+            when (selectedTikTodCategory) {
+                0 -> when (effectiveAvatarSource) {
+                    "TELEGRAM" -> selectedTelegramPlaylistId?.let {
+                        TikTodFeedPolicy.forTelegramPlaylist(mediaList, it)
+                    }.orEmpty()
+                    else -> TikTodFeedPolicy.forAvatar(eligible, effectiveAvatarAssignments, selectedAvatarId)
+                }
+                1 -> TikTodFeedPolicy.jedagJedug(
+                    items = mediaList,
+                    assignments = effectiveAvatarAssignments,
+                    avatarIds = TikTodFeedPolicy.pageTwoAvatarIds,
+                    profileId = profileId,
+                    drivePlaylistIds = driveIds
+                )
+                2 -> eligible
+                else -> emptyList()
             }
-            1 -> TikTodFeedPolicy.jedagJedug(
-                items = mediaList,
-                assignments = effectiveAvatarAssignments,
-                avatarIds = TikTodFeedPolicy.pageTwoAvatarIds,
-                profileId = activeProfile?.id.orEmpty(),
-                drivePlaylistIds = driveIds
-            )
-            2 -> eligible
-            else -> emptyList()
         }
     }
     // Avatar names and artwork are sourced from the user's icon repository.
@@ -396,12 +419,17 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
     }
     val avatarTargetLabels = remember(avatarTargets) { avatarTargets.toMap() }
-    val avatarVideoCounts = remember(eligible, effectiveAvatarAssignments, avatarTargets) {
-        TikTodFeedPolicy.avatarVideoCounts(
-            eligible,
-            effectiveAvatarAssignments,
-            avatarTargets.map { it.first }
-        )
+    val avatarVideoCounts by produceState(
+        initialValue = emptyMap<String, Int>(),
+        eligible, effectiveAvatarAssignments, avatarTargets
+    ) {
+        value = withContext(Dispatchers.Default) {
+            TikTodFeedPolicy.avatarVideoCounts(
+                eligible,
+                effectiveAvatarAssignments,
+                avatarTargets.map { it.first }
+            )
+        }
     }
     // Fixed muted highlighter/charcoal palette; colors stay with their avatar in both modes.
     val yangManaNameColors = listOf(
@@ -736,27 +764,35 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
 
         // SharedPreferences catalog reconciliation can scale with the media catalog.
         // Keep it off the main thread so opening/switching TikTod cannot stall rendering.
-        val eligibleIds = eligible.map { it.id }
+        val eligibleIds = withContext(Dispatchers.Default) { eligible.map { it.id } }
         val pendingNewIds = withContext(Dispatchers.IO) {
             store.syncEligibleVideos(profileId, eligibleIds)
         }
         if (!sessionInitialized) {
-            forYouFeed = TikTodFeedPolicy.sessionStartOrder(
-                items = eligible,
-                pendingNewIds = pendingNewIds,
-                previousVideoId = store.lastVideoId(profileId)
-            )
+            forYouFeed = withContext(Dispatchers.Default) {
+                TikTodFeedPolicy.sessionStartOrder(
+                    items = eligible,
+                    pendingNewIds = pendingNewIds,
+                    previousVideoId = store.lastVideoId(profileId)
+                )
+            }
             sessionInitialized = true
         } else {
-            val knownIds = forYouFeed.mapTo(hashSetOf()) { it.id }
-            val queuedNewItems = eligible.filter { it.id in pendingNewIds && it.id !in knownIds }
+            val currentQueue = forYouFeed
+            val queuedNewItems = withContext(Dispatchers.Default) {
+                val knownIds = currentQueue.mapTo(hashSetOf()) { it.id }
+                eligible.filter { it.id in pendingNewIds && it.id !in knownIds }
+            }
             if (queuedNewItems.isNotEmpty()) {
-                forYouFeed = forYouFeed + queuedNewItems
+                val updatedForYouFeed = currentQueue + queuedNewItems
+                forYouFeed = updatedForYouFeed
                 if (selectedTikTodCategory == 2 && !standaloneProfileActive) {
                     val currentItem = feed.getOrNull(index)
-                    feed = if (currentItem != null) {
-                        listOf(currentItem) + forYouFeed.filterNot { it.id == currentItem.id }
-                    } else forYouFeed
+                    feed = withContext(Dispatchers.Default) {
+                        if (currentItem != null) {
+                            listOf(currentItem) + updatedForYouFeed.filterNot { it.id == currentItem.id }
+                        } else updatedForYouFeed
+                    }
                     index = 0
                 }
             }
@@ -783,27 +819,26 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             return@LaunchedEffect
         }
 
-        val targetIds = targetQueue.mapTo(hashSetOf()) { it.id }
         if (activeCategorySessionKey == key) {
             val currentId = feed.getOrNull(index)?.id
-            // Build membership once. The previous filterNot + any scan was O(n²)
-            // for large feeds and ran inside this main-dispatcher LaunchedEffect.
-            val existingFeedIds = feed.mapTo(HashSet(feed.size)) { it.id }
-            val updatedQueue = buildList(feed.size + targetQueue.size) {
-                feed.forEach { item -> if (item.id in targetIds) add(item) }
-                targetQueue.forEach { item ->
-                    if (item.id !in existingFeedIds) add(item)
+            val currentFeed = feed
+            val pendingId = pendingTelegramMediaId
+            val (updatedQueue, requestedIndex, retainedIndex) = withContext(Dispatchers.Default) {
+                val targetIds = targetQueue.mapTo(hashSetOf()) { it.id }
+                val existingFeedIds = currentFeed.mapTo(HashSet(currentFeed.size)) { it.id }
+                val updated = buildList(currentFeed.size + targetQueue.size) {
+                    currentFeed.forEach { item -> if (item.id in targetIds) add(item) }
+                    targetQueue.forEach { item -> if (item.id !in existingFeedIds) add(item) }
                 }
+                val requested = pendingId?.let { id -> updated.indexOfFirst { it.id == id } } ?: -1
+                val retained = currentId?.let { id -> updated.indexOfFirst { it.id == id } } ?: -1
+                Triple(updated, requested, retained)
             }
             feed = updatedQueue
-            val requestedIndex = pendingTelegramMediaId?.let { id ->
-                updatedQueue.indexOfFirst { it.id == id }
-            } ?: -1
             if (requestedIndex >= 0) {
                 pendingTelegramMediaId = null
                 startAt(requestedIndex, updatedQueue, preloadNext = false)
             } else {
-                val retainedIndex = currentId?.let { id -> updatedQueue.indexOfFirst { it.id == id } } ?: -1
                 if (retainedIndex >= 0) index = retainedIndex
                 else if (updatedQueue.isNotEmpty()) startAt(0, updatedQueue, preloadNext = false)
             }
@@ -811,33 +846,33 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
 
         val saved = categorySessions[key]
-        val restoredQueue = if (saved != null) {
-            // Preserve saved order and append newly discovered items in source order,
-            // using constant-time membership checks instead of nested linear scans.
-            val savedQueueIds = saved.queue.mapTo(HashSet(saved.queue.size)) { it.id }
-            buildList(saved.queue.size + targetQueue.size) {
-                saved.queue.forEach { item -> if (item.id in targetIds) add(item) }
-                targetQueue.forEach { item ->
-                    if (item.id !in savedQueueIds) add(item)
+        val restoredQueue = withContext(Dispatchers.Default) {
+            val targetIds = targetQueue.mapTo(hashSetOf()) { it.id }
+            if (saved != null) {
+                // Preserve saved order and append newly discovered items in source order.
+                val savedQueueIds = saved.queue.mapTo(HashSet(saved.queue.size)) { it.id }
+                buildList(saved.queue.size + targetQueue.size) {
+                    saved.queue.forEach { item -> if (item.id in targetIds) add(item) }
+                    targetQueue.forEach { item -> if (it.id !in savedQueueIds) add(item) }
                 }
-            }
-        } else if (selectedTikTodCategory == 2) targetQueue else TikTodFeedPolicy.newCycle(targetQueue)
+            } else if (selectedTikTodCategory == 2) targetQueue else TikTodFeedPolicy.newCycle(targetQueue)
+        }
         feed = restoredQueue
-        val requestedIndex = pendingTelegramMediaId?.let { id ->
-            restoredQueue.indexOfFirst { it.id == id }
-        } ?: -1
-        val restoredIndex = saved?.mediaId?.let { id ->
-            restoredQueue.indexOfFirst { it.id == id }
-        } ?: -1
+        val pendingId = pendingTelegramMediaId
+        val savedMediaId = saved?.mediaId
         val backgroundSession = viewModel.getTikTodBackgroundSession(activeProfile?.id)?.takeIf { session ->
             session.category == selectedTikTodCategory &&
                 session.avatarId == selectedAvatarId &&
-                session.telegramPlaylistId == selectedTelegramPlaylistId &&
-                restoredQueue.any { it.id == session.mediaId }
+                session.telegramPlaylistId == selectedTelegramPlaylistId
         }
-        val backgroundIndex = backgroundSession?.let { session ->
-            restoredQueue.indexOfFirst { it.id == session.mediaId }
-        } ?: -1
+        val (requestedIndex, restoredIndex, backgroundIndex) = withContext(Dispatchers.Default) {
+            val requested = pendingId?.let { id -> restoredQueue.indexOfFirst { it.id == id } } ?: -1
+            val restored = savedMediaId?.let { id -> restoredQueue.indexOfFirst { it.id == id } } ?: -1
+            val background = backgroundSession?.let { session ->
+                restoredQueue.indexOfFirst { it.id == session.mediaId }
+            } ?: -1
+            Triple(requested, restored, background)
+        }
         index = backgroundIndex.takeIf { it >= 0 }
             ?: requestedIndex.takeIf { it >= 0 }
             ?: restoredIndex.takeIf { it >= 0 }
