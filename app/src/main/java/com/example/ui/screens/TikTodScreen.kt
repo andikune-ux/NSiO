@@ -657,7 +657,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     ) {
         viewModel.player.cancelDrivePreload()
         if (!appResumed || media == null || preloadAllowedMediaId != media.id) return@LaunchedEffect
-        preloadAllowedMediaId = null
         val nextItem = nextPreloadItem ?: return@LaunchedEffect
         android.util.Log.d(
             "NSiOPlayer",
