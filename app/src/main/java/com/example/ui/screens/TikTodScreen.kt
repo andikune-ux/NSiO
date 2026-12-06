@@ -521,6 +521,15 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var videoAspectRatio by remember { mutableFloatStateOf(0f) }
     val media = feed.getOrNull(index)
     val isPhotoMedia = media?.type?.equals("PHOTO", true) == true
+    val isTelegramPhotoMedia = media?.let { item -> item.sourceType.startsWith("TELEGRAM", true) || telegramPlaylists.any { it.id == item.playlistId } } == true
+    var fullResolutionTelegramPhotoUrl by remember(media?.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(media?.id, isPhotoMedia, isTelegramPhotoMedia) {
+        fullResolutionTelegramPhotoUrl = null
+        val current = media ?: return@LaunchedEffect
+        if (isPhotoMedia && isTelegramPhotoMedia && current.sourceType.startsWith("TELEGRAM", true)) {
+            fullResolutionTelegramPhotoUrl = viewModel.loadTelegramPhotoFullResolution(current)
+        }
+    }
     var hasRenderedFirstFrame by remember(media?.id) { mutableStateOf(false) }
     val thumbnailAlpha by animateFloatAsState(
         targetValue = if (hasRenderedFirstFrame) 0f else 1f,
@@ -1203,10 +1212,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             // Telegram media URLs use a private telegram:// scheme and cannot be decoded by Coil.
             // Prefer the durable local preview downloaded by TelegramCatalogSync; keep Drive's
             // original URL behavior unchanged.
-            val isTelegramPhoto = media.sourceType.startsWith("TELEGRAM", true) ||
-                telegramPlaylists.any { it.id == media.playlistId }
+            val isTelegramPhoto = isTelegramPhotoMedia
             val photoModel = if (isTelegramPhoto) {
-                media.thumbnailUrl.takeIf { it.isNotBlank() }
+                fullResolutionTelegramPhotoUrl ?: media.thumbnailUrl.takeIf { it.isNotBlank() }
                     ?: media.url.takeIf {
                         it.startsWith("file://") || it.startsWith("content://") || it.startsWith("https://")
                     }
@@ -1721,6 +1729,22 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                     .background(if (selected) Color.White else Color.Transparent)
                             )
                         }
+                    }
+                }
+            }
+        }
+        if (isPhotoMedia && !isCleanMode) {
+            // Keep category navigation visible for still photos as well as videos.
+            Row(
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 10.dp, end = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tikTodCategories.forEachIndexed { categoryIndex, category ->
+                    val selected = selectedTikTodCategory == categoryIndex
+                    Column(modifier = Modifier.clickable { switchTikTodCategory(categoryIndex) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(text = category, color = if (selected) Color.White else Color.White.copy(alpha = 0.68f), fontSize = if (selected) 15.sp else 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                        Box(modifier = Modifier.width(if (selected) 22.dp else 0.dp).height(2.dp).clip(CircleShape).background(if (selected) Color.White else Color.Transparent))
                     }
                 }
             }

@@ -3093,6 +3093,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Recover only the Telegram message currently needed by a visible media card.
      * No chat-history scan or video download is performed here.
      */
+    /** Load the original Telegram photo only when it becomes the active TikTod item. */
+    suspend fun loadTelegramPhotoFullResolution(item: MediaItem): String? {
+        if (!item.sourceType.startsWith("TELEGRAM", true)) return null
+        val fileId = item.extraInfo.split('&').firstOrNull { it.startsWith("fileId=") }
+            ?.substringAfter('=')?.toIntOrNull()
+            ?: item.url.substringAfterLast('/').substringBefore('.').toIntOrNull() ?: return null
+        if (fileId <= 0) return null
+        val context = getApplication<Application>().applicationContext
+        val safeId = item.id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val target = File(File(context.cacheDir, "telegram/full_photos"), "$safeId.img")
+        val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { target.takeIf { it.isFile && it.length() > 0L } }
+        if (cached != null) return Uri.fromFile(cached).toString()
+        val downloadedPath = kotlinx.coroutines.withTimeoutOrNull(90_000L) {
+            kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
+                TelegramClientManager.downloadThumbnail(fileId) { path -> if (continuation.isActive) continuation.resume(path) }
+            }
+        } ?: return null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val source = File(downloadedPath)
+            if (!source.isFile || source.length() <= 0L) {
+                TelegramClientManager.deleteDownloadedFile(fileId)
+                return@withContext null
+            }
+            runCatching { target.parentFile?.mkdirs(); source.copyTo(target, overwrite = true); Uri.fromFile(target).toString() }
+                .getOrNull().also { TelegramClientManager.deleteDownloadedFile(fileId) }
+        }
+    }
     fun ensureTelegramMediaMetadata(item: MediaItem, resumePlayback: Boolean = false) {
         if (!item.sourceType.startsWith("TELEGRAM", true)) return
 

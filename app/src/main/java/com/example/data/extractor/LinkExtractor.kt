@@ -184,7 +184,7 @@ object LinkExtractor {
             val isPhoto = metadata.first.startsWith("image/") ||
                 title.substringBefore('?').matches(Regex(".*\\.(jpg|jpeg|png|gif|webp|bmp)(?:\\s*-\\s*Google Drive)?$", RegexOption.IGNORE_CASE)) ||
                 url.substringBefore('?').matches(Regex(".*\\.(jpg|jpeg|png|gif|webp|bmp)$", RegexOption.IGNORE_CASE))
-            val previewImageUrl = "https://lh3.googleusercontent.com/d/$fileId=w2000"
+            val previewImageUrl = "https://lh3.googleusercontent.com/d/$fileId=w0"
             val mediaUrl = if (isPhoto) previewImageUrl else "https://drive.google.com/file/d/$fileId/preview"
             val item = MediaItem(
                 id = UUID.randomUUID().toString(),
@@ -253,7 +253,7 @@ object LinkExtractor {
                 }
                 MediaItem(
                     id = UUID.randomUUID().toString(), profileId = profileId, title = name,
-                    url = if (mime.startsWith("image/")) "https://lh3.googleusercontent.com/d/$id=w2000" else "https://drive.google.com/file/d/$id/preview",
+                    url = if (mime.startsWith("image/")) "https://lh3.googleusercontent.com/d/$id=w0" else "https://drive.google.com/file/d/$id/preview",
                     thumbnailUrl = "https://lh3.googleusercontent.com/d/$id=w800",
                     type = if (mime.startsWith("image/")) "PHOTO" else "VIDEO",
                     sourceType = "LINK", category = "Google Drive"
