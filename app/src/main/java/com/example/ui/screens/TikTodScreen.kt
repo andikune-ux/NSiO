@@ -619,8 +619,14 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         if (isPhotoMedia) isCleanMode = false
     }
 
-    // Keep a small progressive preload for exactly one upcoming Drive video.
-    // The shared player cache is reused when the item becomes the active video.
+    // Backgrounding TikTod cancels speculative I/O immediately. The active
+    // player lifecycle remains owned by the existing background-playback handling.
+    LaunchedEffect(appResumed) {
+        if (!appResumed) viewModel.player.cancelDrivePreload()
+    }
+
+    // Keep a small progressive preload for exactly one upcoming video.
+    // The shared player cache is reused when the item becomes active.
     LaunchedEffect(media?.id) {
         viewModel.player.cancelDrivePreload()
         if (media == null || preloadAllowedMediaId != media.id) return@LaunchedEffect
@@ -657,6 +663,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     ) {
         if (source.isEmpty()) return
         val targetIndex = target.coerceIn(0, source.lastIndex)
+        // Stop speculative reads before switching the active item. Do not cancel
+        // on a same-item retry/seek, which should preserve its next-item preload.
+        if (source.getOrNull(targetIndex)?.id != feed.getOrNull(index)?.id) {
+            viewModel.player.cancelDrivePreload()
+        }
         index = targetIndex
         retryUsed = false
         countedView = false
