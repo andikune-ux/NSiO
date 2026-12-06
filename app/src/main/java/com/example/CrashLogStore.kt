@@ -40,6 +40,7 @@ object CrashLogStore {
     private const val KEY_LAST = "last_crash"
     private const val KEY_LAST_EVENT_AT = "last_event_at"
     private const val KEY_LAST_IMPORTED_ANR_AT = "last_imported_anr_at"
+    private const val KEY_PENDING_ID = "pending_popup_id"
     private const val ANR_THRESHOLD_MS = 5_000L
     private const val TRACE_LIMIT_BYTES = 512 * 1024
     private const val MAX_ENTRIES = 30
@@ -53,8 +54,18 @@ object CrashLogStore {
 
     fun readLatest(context: Context): CrashLogEntry? {
         migrateLegacy(context)
-        val summary = readHistory(context).firstOrNull() ?: return null
-        val report = readReport(context, summary.id) ?: return null
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val pendingId = prefs.getString(KEY_PENDING_ID, null) ?: return null
+        val summary = readHistory(context).firstOrNull { it.id == pendingId }
+        if (summary == null) {
+            prefs.edit().remove(KEY_PENDING_ID).commit()
+            return null
+        }
+        val report = readReport(context, summary.id)
+        if (report == null) {
+            prefs.edit().remove(KEY_PENDING_ID).commit()
+            return null
+        }
         return CrashLogEntry(summary.id, summary.timestamp, summary.type, report)
     }
 
@@ -94,13 +105,20 @@ object CrashLogStore {
             val kept = readMetadata(prefs.getString(KEY_ENTRIES, null))
                 .filterNot { it.optString("id") == id }
             prefs.edit().putString(KEY_ENTRIES, JSONArray(kept).toString()).commit()
-            val latest = kept.firstOrNull()
-            if (latest == null) prefs.edit().remove(KEY_LAST).commit()
-            else {
-                val latestId = latest.optString("id")
-                readReport(context, latestId)?.let { prefs.edit().putString(KEY_LAST, it).commit() }
-                prefs.edit().putLong(KEY_LAST_EVENT_AT, latest.optLong("timestamp")).commit()
+            val editor = prefs.edit()
+            if (prefs.getString(KEY_PENDING_ID, null) == id) {
+                // Deleting the displayed incident must not promote an older history entry.
+                editor.remove(KEY_PENDING_ID)
             }
+            val latest = kept.maxByOrNull { it.optLong("timestamp") }
+            if (latest == null) {
+                editor.remove(KEY_LAST).remove(KEY_LAST_EVENT_AT)
+            } else {
+                val latestId = latest.optString("id")
+                readReport(context, latestId)?.let { editor.putString(KEY_LAST, it) }
+                editor.putLong(KEY_LAST_EVENT_AT, latest.optLong("timestamp"))
+            }
+            editor.commit()
         }
     }
 
@@ -108,7 +126,7 @@ object CrashLogStore {
         synchronized(lock) {
             directory(context).listFiles()?.forEach { it.delete() }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_ENTRIES).remove(KEY_LAST).commit()
+                .remove(KEY_ENTRIES).remove(KEY_LAST).remove(KEY_LAST_EVENT_AT).remove(KEY_PENDING_ID).commit()
         }
     }
 
@@ -278,11 +296,22 @@ object CrashLogStore {
             val next = listOf(JSONObject().put("id", id).put("timestamp", eventTime).put("type", type)) +
                 entries.filterNot { it.optString("id") == id }
             val retained = next.take(MAX_ENTRIES)
-            prefs.edit()
+            val pendingId = prefs.getString(KEY_PENDING_ID, null)
+            val pendingTimestamp = entries.firstOrNull { it.optString("id") == pendingId }
+                ?.optLong("timestamp") ?: 0L
+            val lastEventAt = prefs.getLong(KEY_LAST_EVENT_AT, 0L)
+            val editor = prefs.edit()
                 .putString(KEY_ENTRIES, JSONArray(retained).toString())
-                .putString(KEY_LAST, report)
-                .putLong(KEY_LAST_EVENT_AT, maxOf(eventTime, prefs.getLong(KEY_LAST_EVENT_AT, 0L)))
-                .commit()
+            if (eventTime >= lastEventAt) {
+                editor.putString(KEY_LAST, report)
+                    .putLong(KEY_LAST_EVENT_AT, eventTime)
+            }
+            // Only a genuinely new, chronologically newer incident becomes the popup.
+            // Older imported ANR records remain in history without resurfacing as alerts.
+            if (eventTime >= pendingTimestamp) {
+                editor.putString(KEY_PENDING_ID, id)
+            }
+            editor.commit()
             next.drop(MAX_ENTRIES).forEach { old -> File(directory(context), "${old.optString("id")}.txt").delete() }
         }
     }

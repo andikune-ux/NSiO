@@ -153,6 +153,8 @@ class MainActivity : ComponentActivity() {
                 if (!appResumed) return@LaunchedEffect
                 pendingCrashLog = withContext(Dispatchers.IO) { CrashLogStore.readLatest(context) }
                 crashHistory = withContext(Dispatchers.IO) { CrashLogStore.readHistory(context) }
+                // Retry briefly for startup migration / asynchronous ANR import.
+                // readLatest only returns the explicitly pending incident ID, never old history.
                 repeat(30) {
                     if (!isActive || pendingCrashLog != null) return@LaunchedEffect
                     kotlinx.coroutines.delay(500L)
