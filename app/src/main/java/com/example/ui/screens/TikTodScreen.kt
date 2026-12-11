@@ -473,7 +473,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         mutableStateOf<Map<String, TikTodPlaybackSession>>(emptyMap())
     }
     var activeCategorySessionKey by remember(activeProfile?.id) { mutableStateOf<String?>(null) }
-    var preloadAllowedMediaId by remember { mutableStateOf<String?>(null) }
 
     fun categorySessionKey(category: Int, avatarId: String = selectedAvatarId): String =
         if (category == 0) "0:${selectedTelegramPlaylistId ?: avatarId}" else category.toString()
@@ -494,7 +493,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         saveCurrentCategorySession()
         viewModel.player.pause()
         viewModel.player.cancelDrivePreload()
-        preloadAllowedMediaId = null
         selectedTikTodCategory = target.coerceIn(0, 3)
     }
     var previewJumpIndex by remember { mutableIntStateOf(0) }
@@ -521,8 +519,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             viewModel.player.pause()
             VideoPlaybackRegistry.pauseAllExcept()
             viewModel.player.cancelDrivePreload()
-            preloadAllowedMediaId = null
-            activeAssignmentPreviewId = null
+                activeAssignmentPreviewId = null
             assignmentPreviewPlayer.stop()
         }
     }
@@ -724,7 +721,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         target: Int,
         source: List<com.example.data.model.MediaItem> = feed,
         startPositionMs: Long = 0L,
-        preloadNext: Boolean = true,
         resumePlayback: Boolean? = null
     ) {
         if (source.isEmpty()) return
@@ -740,7 +736,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         isSeeking = false
         val item = source[targetIndex]
         val isPhotoItem = item.type.equals("PHOTO", true)
-        preloadAllowedMediaId = item.id.takeIf { preloadNext && !isPhotoItem }
         if (isPhotoItem) {
             // A photo is a still feed item: stop video/audio and never ask ExoPlayer to open it.
             viewModel.player.cancelDrivePreload()
@@ -784,7 +779,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         showVideoManager = false
         showTelegramPlaylistProfile = false
         feed = queue
-        startAt(queue.indexOfFirst { it.id == mediaId }.coerceAtLeast(0), queue, preloadNext = false)
+        startAt(queue.indexOfFirst { it.id == mediaId }.coerceAtLeast(0), queue)
     }
 
     fun returnToStandaloneProfile() {
@@ -792,7 +787,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         // unrelated video that was playing underneath the profile.
         viewModel.player.pause()
         viewModel.player.cancelDrivePreload()
-        preloadAllowedMediaId = null
         standaloneProfileActive = false
         standaloneProfileReturnSession = null
         when (standaloneProfileKind) {
@@ -814,7 +808,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         standaloneProfileKind = null
         viewModel.player.pause()
         viewModel.player.cancelDrivePreload()
-        preloadAllowedMediaId = null
         if (saved != null) {
             feed = saved.queue
             val restoredIndex = saved.queue.indexOfFirst { it.id == saved.mediaId }.takeIf { it >= 0 } ?: 0
@@ -914,10 +907,10 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             feed = updatedQueue
             if (requestedIndex >= 0) {
                 pendingTelegramMediaId = null
-                startAt(requestedIndex, updatedQueue, preloadNext = false)
+                startAt(requestedIndex, updatedQueue)
             } else {
                 if (retainedIndex >= 0) index = retainedIndex
-                else if (updatedQueue.isNotEmpty()) startAt(0, updatedQueue, preloadNext = false)
+                else if (updatedQueue.isNotEmpty()) startAt(0, updatedQueue)
             }
             return@LaunchedEffect
         }
@@ -965,13 +958,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     index,
                     restoredQueue,
                     backgroundSession.positionMs,
-                    preloadNext = false,
                     resumePlayback = false
                 )
                 viewModel.clearTikTodBackgroundSession(backgroundSession.mediaId)
             } else {
                 val position = if (restoredIndex >= 0) saved?.positionMs ?: 0L else 0L
-                startAt(index, restoredQueue, position, preloadNext = false)
+                startAt(index, restoredQueue, position)
             }
         }
     }
@@ -1548,8 +1540,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             }
                             viewModel.player.pause()
                             viewModel.player.cancelDrivePreload()
-                            preloadAllowedMediaId = null
-                            if (isTelegramIdentity) {
+                                                if (isTelegramIdentity) {
                                 profileTelegramPlaylistId = telegramOwner!!.id
                                 showTelegramPlaylistProfile = true
                             } else {
