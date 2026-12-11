@@ -643,42 +643,67 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         if (!appResumed) viewModel.player.cancelDrivePreload()
     }
 
-    // Keep a progressive preload for exactly one upcoming video. Key the
-    // effect by the actual next item too: Telegram catalog refreshes can replace
-    // the next row without changing the currently visible media ID.
+    // TikTok-style prefetch: while the current video plays, preload N+1 fully
+    // from the start (no 2MB/50% cap) so next swipe is instant. Warm N+2 and the
+    // previous item at lower priority so fast swipes/back-swipes reuse cache bytes.
     val nextPreloadItem = feed.getOrNull(index + 1)
+    val next2PreloadItem = feed.getOrNull(index + 2)
+    val prevPreloadItem = feed.getOrNull(index - 1)
     LaunchedEffect(
         appResumed,
         media?.id,
+        playerState.isPlaying,
+        selectedTikTodCategory,
         nextPreloadItem?.id,
         nextPreloadItem?.url,
         nextPreloadItem?.extraInfo,
-        nextPreloadItem?.sourceType
+        nextPreloadItem?.sourceType,
+        next2PreloadItem?.id,
+        next2PreloadItem?.url,
+        next2PreloadItem?.extraInfo,
+        next2PreloadItem?.sourceType,
+        prevPreloadItem?.id,
+        prevPreloadItem?.url,
+        prevPreloadItem?.extraInfo,
+        prevPreloadItem?.sourceType
     ) {
         viewModel.player.cancelDrivePreload()
-        if (!appResumed || media == null || preloadAllowedMediaId != media.id) return@LaunchedEffect
-        val nextItem = nextPreloadItem ?: return@LaunchedEffect
-        android.util.Log.d(
-            "NSiOPlayer",
-            "TikTod preload target selected: current=${media.id}; next=${nextItem.id}; source=${nextItem.sourceType}; type=${nextItem.type}"
-        )
-        if (nextItem.type.equals("PHOTO", true)) return@LaunchedEffect
-        when {
-            MediaSourceClassifier.isGoogleDriveUrl(nextItem.url) ->
-                viewModel.player.preloadDriveMedia(nextItem.url, nextItem.id)
-            nextItem.sourceType.startsWith("TELEGRAM", true) -> {
-                // Match playMedia(): old catalog rows can still contain expired HTTPS
-                // URLs while their valid TDLib identity lives in extraInfo.
-                val telegramUrl = telegramPlaybackUrl(nextItem.url, nextItem.extraInfo)
-                if (telegramUrl != null) {
-                    viewModel.player.preloadTelegramMedia(telegramUrl)
-                } else {
-                    android.util.Log.d(
-                        "NSiOPlayer",
-                        "Telegram next-item preload skipped: missing chat/message/file identity (mediaId=${nextItem.id})"
-                    )
-                }
+        val current = media ?: return@LaunchedEffect
+        if (!appResumed || selectedTikTodCategory == 3 || current.type.equals("PHOTO", true) || !playerState.isPlaying) return@LaunchedEffect
+
+        fun toRequest(item: com.example.data.model.MediaItem, full: Boolean): com.example.player.MediaPreloadRequest? {
+            if (item.type.equals("PHOTO", true)) return null
+            val isTelegram = item.sourceType.startsWith("TELEGRAM", true)
+            val url = if (isTelegram) {
+                telegramPlaybackUrl(item.url, item.extraInfo)
+            } else {
+                com.example.player.normalizePlaybackUrl(item.url.trim()).takeIf { it.isNotBlank() }
+            } ?: run {
+                if (isTelegram) android.util.Log.d("NSiOPlayer", "TikTod preload skipped: missing Telegram identity (mediaId=${item.id})")
+                return null
             }
+            val headers = if (isTelegram) emptyMap() else item.extraInfo.split('&').mapNotNull { entry ->
+                val sep = entry.indexOf('=')
+                if (sep <= 0) null else entry.substring(0, sep).trim() to entry.substring(sep + 1).trim()
+            }.filter { it.first.isNotBlank() && it.second.isNotBlank() }.toMap().let { base ->
+                if (item.sourceUrl.startsWith("http", true)) base + ("Referer" to item.sourceUrl) else base
+            }
+            return com.example.player.MediaPreloadRequest(
+                url = url,
+                mediaCacheKey = item.sourceType + ":" + item.id,
+                requestHeaders = headers,
+                full = full
+            )
+        }
+
+        val requests = buildList {
+            nextPreloadItem?.let { toRequest(it, full = true)?.let(::add) }      // N+1: full, highest priority
+            next2PreloadItem?.let { toRequest(it, full = false)?.let(::add) }    // N+2: warmup
+            prevPreloadItem?.let { toRequest(it, full = false)?.let(::add) }     // previous: warm for instant back
+        }.distinctBy { it.mediaCacheKey ?: it.url }
+        if (requests.isNotEmpty()) {
+            android.util.Log.d("NSiOPlayer", "TikTod preload plan: current=${current.id}; targets=${requests.map { (if (it.full) "FULL:" else "WARM:") + it.mediaCacheKey }}")
+            viewModel.player.preloadMedia(requests)
         }
     }
 

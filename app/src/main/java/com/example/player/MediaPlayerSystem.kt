@@ -100,6 +100,7 @@ interface IPlayer {
     fun play(url: String, title: String, startPositionMs: Long = 0L, requestHeaders: Map<String, String> = emptyMap(), mediaCacheKey: String? = null)
     fun preloadDriveMedia(url: String, mediaId: String)
     fun preloadTelegramMedia(url: String)
+    fun preloadMedia(requests: List<MediaPreloadRequest>)
     fun cancelDrivePreload()
     /** Enables repeat-one only while TikTod owns the player. */
     fun setTikTodLoopEnabled(enabled: Boolean)
@@ -138,6 +139,15 @@ internal fun halfVideoPreloadBytes(totalBytes: Long): Long? {
     if (totalBytes <= 0L || totalBytes == C.LENGTH_UNSET.toLong()) return null
     return (totalBytes / 2L).coerceAtLeast(1L)
 }
+
+data class MediaPreloadRequest(
+    val url: String,
+    val mediaCacheKey: String? = null,
+    val requestHeaders: Map<String, String> = emptyMap(),
+    val mimeType: String? = null,
+    /** When true, preload the whole stream progressively (used for the next TikTod video). */
+    val full: Boolean = false
+)
 
 /**
  * Resolve common CloudStream subtitle MIME aliases without relying on Android Uri,
@@ -878,15 +888,17 @@ class CS3IPlayer(
         drivePreloadJob = null
     }
 
-    private suspend fun preloadHalfVideo(
+    private suspend fun preloadVideo(
         uri: Uri,
         cache: androidx.media3.datasource.cache.Cache,
         upstreamFactory: DataSource.Factory,
         cacheKey: String,
-        sourceLabel: String
+        sourceLabel: String,
+        full: Boolean
     ) {
         // Probe the real upstream length first. Do not guess when a provider omits
-        // Content-Length; an unknown size must not accidentally trigger a full download.
+        // Content-Length; an unknown size must not accidentally trigger a full download
+        // for non-priority warmups.
         val probe = upstreamFactory.createDataSource()
         val totalBytes = try {
             runInterruptible {
@@ -902,12 +914,17 @@ class CS3IPlayer(
             throw cancelled
         } catch (error: Exception) {
             Log.d("NSiOPlayer", "$sourceLabel preload size probe failed: ${error.message}")
-            return
+            if (!full) return
+            C.LENGTH_UNSET.toLong()
         } finally {
             runCatching { probe.close() }
         }
 
-        val preloadBytes = halfVideoPreloadBytes(totalBytes)
+        val preloadBytes = when {
+            full && totalBytes != null && totalBytes > 0L && totalBytes != C.LENGTH_UNSET.toLong() -> totalBytes
+            full -> C.LENGTH_UNSET.toLong() // N+1 (TikTok-style): preload progressively to EOF even if size unknown
+            else -> halfVideoPreloadBytes(totalBytes ?: C.LENGTH_UNSET.toLong())
+        }
         if (preloadBytes == null) {
             Log.d("NSiOPlayer", "$sourceLabel preload skipped: total video size is unknown")
             return
@@ -928,21 +945,18 @@ class CS3IPlayer(
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             .createDataSource()
         try {
-            val request = androidx.media3.datasource.DataSpec.Builder()
+            val requestBuilder = androidx.media3.datasource.DataSpec.Builder()
                 .setUri(uri)
                 .setKey(cacheKey)
                 .setPosition(0L)
-                .setLength(preloadBytes)
-                .build()
-            runInterruptible { CacheWriter(source, request, ByteArray(128 * 1024), null).cache() }
-            Log.d(
-                "NSiOPlayer",
-                "$sourceLabel next-item preload completed: ${preloadBytes}/${totalBytes} bytes (50%); cacheKey=$cacheKey"
-            )
+            if (preloadBytes != C.LENGTH_UNSET.toLong()) requestBuilder.setLength(preloadBytes)
+            runInterruptible { CacheWriter(source, requestBuilder.build(), ByteArray(256 * 1024), null).cache() }
+            val label = if (preloadBytes == C.LENGTH_UNSET.toLong()) "full(unknown-size)" else preloadBytes.toString()
+            Log.d("NSiOPlayer", "$sourceLabel preload completed: $label bytes; cacheKey=$cacheKey")
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.d("NSiOPlayer", "$sourceLabel next-item preload stopped: ${error.message}")
+            Log.d("NSiOPlayer", "$sourceLabel preload stopped: ${error.message}")
         } finally {
             runCatching { source.close() }
         }
@@ -961,15 +975,71 @@ class CS3IPlayer(
             }
             try {
                 Log.d("NSiOPlayer", "Telegram next-item preload started: cacheKey=$cacheKey; url=$url")
-                preloadHalfVideo(
+                preloadVideo(
                     uri = Uri.parse(url),
                     cache = DriveMediaCache.getTelegram(context),
                     upstreamFactory = TelegramTdlibDataSource.Factory(),
                     cacheKey = cacheKey,
-                    sourceLabel = "Telegram"
+                    sourceLabel = "Telegram",
+                    full = false
                 )
             } finally {
                 DriveMediaCache.releaseRead()
+            }
+        }
+    }
+
+    override fun preloadMedia(requests: List<MediaPreloadRequest>) {
+        val sanitized = requests.mapNotNull { request ->
+            val url = request.url.trim()
+            if (url.isBlank()) return@mapNotNull null
+            val cacheKey = MediaCacheIdentity.forPlayback(url, request.mediaCacheKey) ?: return@mapNotNull null
+            Triple(request.copy(url = url, mediaCacheKey = request.mediaCacheKey?.trim()?.takeIf { it.isNotEmpty() }), cacheKey, request.full)
+        }
+        if (sanitized.isEmpty()) {
+            cancelDrivePreload()
+            return
+        }
+        drivePreloadJob?.cancel()
+        drivePreloadJob = coroutineScope.launch(Dispatchers.IO) {
+            for ((index, triple) in sanitized.withIndex()) {
+                val (request, cacheKey, forceFull) = triple
+                if (!isActive) return@launch
+                if (!DriveMediaCache.acquireRead()) {
+                    Log.d("NSiOPlayer", "TikTod preload deferred: cache cleanup is active; cacheKey=$cacheKey")
+                    return@launch
+                }
+                try {
+                    val isTelegram = cacheKey.startsWith("telegram:")
+                    val full = forceFull || index == 0 // N+1 full like TikTok
+                    val uri = Uri.parse(if (isTelegram) request.url else normalizePlaybackUrl(request.url))
+                    val upstream = if (isTelegram) {
+                        TelegramTdlibDataSource.Factory()
+                    } else {
+                        val httpFactory = createHttpDataSourceFactory(null, emptyList(), request.requestHeaders).apply {
+                            setDefaultRequestProperties(
+                                mapOf("Accept" to "*/*", "User-Agent" to STANDARD_USER_AGENT) + request.requestHeaders
+                            )
+                        }
+                        DefaultDataSource.Factory(context, httpFactory)
+                    }
+                    val cache = if (isTelegram) DriveMediaCache.getTelegram(context) else DriveMediaCache.get(context)
+                    Log.d("NSiOPlayer", "TikTod preload start: idx=$index full=$full key=$cacheKey url=${request.url}")
+                    preloadVideo(
+                        uri = uri,
+                        cache = cache,
+                        upstreamFactory = upstream,
+                        cacheKey = cacheKey,
+                        sourceLabel = if (isTelegram) "Telegram" else "Drive/HTTP",
+                        full = full
+                    )
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.d("NSiOPlayer", "TikTod preload stopped ($cacheKey): ${error.message}")
+                } finally {
+                    DriveMediaCache.releaseRead()
+                }
             }
         }
     }
@@ -992,12 +1062,13 @@ class CS3IPlayer(
         drivePreloadJob = coroutineScope.launch(Dispatchers.IO) {
             if (!DriveMediaCache.acquireRead()) return@launch
             try {
-                preloadHalfVideo(
+                preloadVideo(
                     uri = Uri.parse(normalizePlaybackUrl(url.trim())),
                     cache = DriveMediaCache.get(context),
                     upstreamFactory = DefaultDataSource.Factory(context, createHttpDataSourceFactory(null)),
                     cacheKey = canonicalCacheKey,
-                    sourceLabel = "Drive"
+                    sourceLabel = "Drive",
+                    full = false
                 )
             } finally {
                 DriveMediaCache.releaseRead()

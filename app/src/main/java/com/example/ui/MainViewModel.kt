@@ -3502,15 +3502,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (item.sourceType.startsWith("TELEGRAM", true) && !skipTelegramMetadataRefresh) {
-            syncPlaybackQueue(item)
-            player.clearError()
-            player.stop()
-            _currentlyPlaying.value = item
-            _playbackPreparationMessage.value = "Memeriksa identitas pesan dan menyiapkan sumber Telegram..."
-            _telegramPlaybackPreparationFailed.value = false
-            _telegramPlaybackPreparationError.value = null
-            ensureTelegramMediaMetadata(item, resumePlayback = true)
-            return
+            // Fast path: identity already valid -> play immediately and reuse Telegram cache bytes.
+            // This avoids "reload/download again" feeling when swiping back to a watched TikTod item.
+            val hasValidTelegramIdentity = telegramPlaybackUrl(item.url, item.extraInfo) != null
+            if (!hasValidTelegramIdentity) {
+                syncPlaybackQueue(item)
+                player.clearError()
+                player.stop()
+                _currentlyPlaying.value = item
+                _playbackPreparationMessage.value = "Memeriksa identitas pesan dan menyiapkan sumber Telegram..."
+                _telegramPlaybackPreparationFailed.value = false
+                _telegramPlaybackPreparationError.value = null
+                ensureTelegramMediaMetadata(item, resumePlayback = true)
+                return
+            }
+            // Identity valid: skip blocking metadata refresh so cached playback starts instantly.
         }
         _telegramPlaybackPreparationFailed.value = false
         syncPlaybackQueue(item)
