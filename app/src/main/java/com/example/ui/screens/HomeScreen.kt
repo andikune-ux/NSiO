@@ -1912,7 +1912,7 @@ fun HomeScreen(
                                         .testTag("quick_action_extension"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.PlaylistPlay, contentDescription = "Daftar Playlist", tint = accentColor, modifier = Modifier.size(25.dp))
+                                    HomeQuickActionGlyph(HomeQuickActionKind.PLAYLIST, Modifier.size(39.dp))
                                 }
                                 Box(
                                     modifier = Modifier
@@ -1934,7 +1934,7 @@ fun HomeScreen(
                                         .testTag("quick_action_ddtv"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.Tv, contentDescription = "DDTV", tint = accentColor, modifier = Modifier.size(25.dp))
+                                    HomeQuickActionGlyph(HomeQuickActionKind.DDTV, Modifier.size(39.dp))
                                 }
                                 Box(
                                     modifier = Modifier
@@ -1950,7 +1950,7 @@ fun HomeScreen(
                                         .testTag("quick_action_multiview"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.GridView, contentDescription = "Multiview", tint = accentColor, modifier = Modifier.size(25.dp))
+                                    HomeQuickActionGlyph(HomeQuickActionKind.MULTIVIEW, Modifier.size(39.dp))
                                 }
                                 Box(
                                     modifier = Modifier.weight(1f)
@@ -1962,7 +1962,7 @@ fun HomeScreen(
                                         .testTag("quick_action_tiktod"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.VideoLibrary, contentDescription = "TikTod", tint = accentColor, modifier = Modifier.size(25.dp))
+                                    HomeQuickActionGlyph(HomeQuickActionKind.TIKTOD, Modifier.size(39.dp))
                                 }
                                 Box(
                                     modifier = Modifier.weight(1f)
@@ -1974,7 +1974,7 @@ fun HomeScreen(
                                         .testTag("quick_action_iomus"),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    IOMusVinylIcon(Modifier.size(25.dp))
+                                    HomeQuickActionGlyph(HomeQuickActionKind.IOMUS, Modifier.size(39.dp))
                                 }
                             }
                         }
@@ -2738,4 +2738,75 @@ fun HomeScreen(
         )
     }
 
+}
+
+
+private enum class HomeQuickActionKind { PLAYLIST, DDTV, MULTIVIEW, TIKTOD, IOMUS }
+
+/** Lightweight Compose-drawn shortcut artwork; no bitmap assets or added libraries. */
+@Composable
+private fun HomeQuickActionGlyph(kind: HomeQuickActionKind, modifier: Modifier = Modifier) {
+    val cyan = Color(0xFF22D3EE)
+    val blue = Color(0xFF2878FF)
+    val violet = Color(0xFF9B5CFF)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        when (kind) {
+            HomeQuickActionKind.PLAYLIST -> {
+                Box(Modifier.align(Alignment.Center).padding(end = 9.dp, bottom = 7.dp).size(25.dp, 29.dp).clip(RoundedCornerShape(6.dp)).background(Brush.linearGradient(listOf(Color(0xFF19D5E8), Color(0xFF2677FF)))))
+                Box(Modifier.align(Alignment.Center).padding(start = 4.dp, bottom = 3.dp).size(27.dp, 30.dp).clip(RoundedCornerShape(6.dp)).background(Brush.linearGradient(listOf(Color(0xFF36C9F2), Color(0xFF4C5CFF)))))
+                Box(
+                    Modifier.align(Alignment.Center).padding(start = 9.dp, top = 5.dp).size(27.dp, 30.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF168CFF), Color(0xFF5838E8))))
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.PlaylistPlay, contentDescription = null, tint = Color.White, modifier = Modifier.size(23.dp))
+                }
+            }
+            HomeQuickActionKind.DDTV -> {
+                Box(
+                    Modifier.size(37.dp, 29.dp).clip(RoundedCornerShape(7.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF12CBEA), Color(0xFF1269D9))))
+                        .border(1.5.dp, cyan, RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Tv, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                }
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 1.dp).size(12.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(cyan))
+            }
+            HomeQuickActionKind.MULTIVIEW -> {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOf(cyan, Color(0xFF168DFF)).forEach { color ->
+                            Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(color, blue))))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOf(Color(0xFF168DFF), violet).forEach { color ->
+                            Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(color, blue))))
+                        }
+                    }
+                }
+            }
+            HomeQuickActionKind.TIKTOD -> {
+                Box(
+                    Modifier.size(25.dp, 37.dp).clip(RoundedCornerShape(7.dp))
+                        .background(Brush.linearGradient(listOf(violet, Color(0xFF572BD4))))
+                        .border(1.5.dp, Color(0xFFC59BFF), RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.padding(3.dp).fillMaxSize().clip(RoundedCornerShape(4.dp)).background(Color(0xFF11152B)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = Color(0xFFE7D7FF), modifier = Modifier.size(17.dp))
+                    }
+                }
+            }
+            HomeQuickActionKind.IOMUS -> {
+                IOMusVinylIcon(Modifier.size(36.dp))
+                Box(Modifier.align(Alignment.BottomEnd).size(15.dp).clip(CircleShape).background(Color(0xFF123B59)).border(1.dp, cyan, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Movie, contentDescription = null, tint = cyan, modifier = Modifier.size(10.dp))
+                }
+            }
+        }
+    }
 }
