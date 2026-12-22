@@ -96,9 +96,9 @@ fun ProfileLoginScreen(
         }
     }
 
-    fun selectProfile(profile: Profile) {
+    fun selectProfile(profile: Profile, enteredPin: String? = null) {
         pendingLoginProfileId = profile.id
-        viewModel.switchProfile(profile, pinVerified = true)
+        viewModel.switchProfile(profile, enteredPin = enteredPin)
     }
 
     Box(
@@ -341,10 +341,11 @@ fun ProfileLoginScreen(
             confirmButton = {
                 Button(enabled = pinValue.length == profile.pin.length, onClick = {
                     if (pinValue == profile.pin) {
+                        val verifiedPin = pinValue
                         pinProfile = null
                         pinValue = ""
                         pinError = null
-                        selectProfile(profile)
+                        selectProfile(profile, verifiedPin)
                     } else {
                         pinValue = ""
                         pinError = "PIN tidak sesuai. Coba lagi."
