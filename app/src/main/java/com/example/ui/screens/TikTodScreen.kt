@@ -990,6 +990,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 val position = if (restoredIndex >= 0) saved?.positionMs ?: persisted?.positionMs ?: 0L else 0L
                 startAt(index, restoredQueue, position, resumePlayback = if (persisted != null) false else null)
             }
+            if (persisted != null) activeProfile?.id?.let(store::clearPlaybackSession)
         }
     }
 
