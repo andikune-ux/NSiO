@@ -245,7 +245,7 @@ fun ProfileLoginScreen(
             title = { Text("PIN Backup") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Masukkan PIN backup. PIN ini akan menjadi PIN profil baru.")
-                OutlinedTextField(value = restorePin, onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) restorePin = it }, label = { Text("PIN ${profile.pin.length} digit") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                OutlinedTextField(value = restorePin, onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) restorePin = it }, label = { Text("PIN backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             } },
             confirmButton = { Button(enabled = restorePin.length == 4, onClick = {
                 val json = restoreJson ?: return@Button
@@ -329,7 +329,7 @@ fun ProfileLoginScreen(
                                 pinError = null
                             }
                         },
-                        label = { Text("PIN 4 digit") },
+                        label = { Text("PIN ${profile.pin.length} digit") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -388,7 +388,7 @@ fun ProfileLoginScreen(
                         OutlinedTextField(
                             value = newProfilePin,
                             onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) newProfilePin = it },
-                            label = { Text("PIN 4 digit") },
+                            label = { Text("PIN 4 atau 6 digit") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
