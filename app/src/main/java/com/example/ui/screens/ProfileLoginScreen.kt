@@ -98,7 +98,7 @@ fun ProfileLoginScreen(
 
     fun selectProfile(profile: Profile) {
         pendingLoginProfileId = profile.id
-        viewModel.switchProfile(profile)
+        viewModel.switchProfile(profile, pinVerified = true)
     }
 
     Box(
@@ -245,7 +245,7 @@ fun ProfileLoginScreen(
             title = { Text("PIN Backup") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Masukkan PIN backup. PIN ini akan menjadi PIN profil baru.")
-                OutlinedTextField(value = restorePin, onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) restorePin = it }, label = { Text("PIN 4 digit") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                OutlinedTextField(value = restorePin, onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) restorePin = it }, label = { Text("PIN ${profile.pin.length} digit") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             } },
             confirmButton = { Button(enabled = restorePin.length == 4, onClick = {
                 val json = restoreJson ?: return@Button
@@ -282,7 +282,7 @@ fun ProfileLoginScreen(
                     if (profile.isPinEnabled) {
                         OutlinedTextField(
                             value = existingTargetPin,
-                            onValueChange = { value -> if (value.length <= 4 && value.all(Char::isDigit)) { existingTargetPin = value; existingTargetPinError = null } },
+                            onValueChange = { value -> if (value.length <= profile.pin.length && value.all(Char::isDigit)) { existingTargetPin = value; existingTargetPinError = null } },
                             label = { Text("PIN profil penerima") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
@@ -339,7 +339,7 @@ fun ProfileLoginScreen(
                 }
             },
             confirmButton = {
-                Button(enabled = pinValue.length == 4, onClick = {
+                Button(enabled = pinValue.length == profile.pin.length, onClick = {
                     if (pinValue == profile.pin) {
                         pinProfile = null
                         pinValue = ""
@@ -387,7 +387,7 @@ fun ProfileLoginScreen(
                     if (newProfilePinEnabled) {
                         OutlinedTextField(
                             value = newProfilePin,
-                            onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) newProfilePin = it },
+                            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) newProfilePin = it },
                             label = { Text("PIN 4 digit") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
@@ -399,7 +399,7 @@ fun ProfileLoginScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = newProfileName.isNotBlank() && (!newProfilePinEnabled || newProfilePin.length == 4),
+                    enabled = newProfileName.isNotBlank() && (!newProfilePinEnabled || newProfilePin.matches(Regex("\\d{4}|\\d{6}"))),
                     onClick = {
                         viewModel.addProfile(newProfileName.trim(), newProfileAvatar, newProfilePin, newProfilePinEnabled, switchToNewProfile = false)
                         newProfileName = ""
