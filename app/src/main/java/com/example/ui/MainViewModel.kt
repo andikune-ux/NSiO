@@ -1013,7 +1013,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun switchProfile(profile: Profile, pinVerified: Boolean = false) {
         if (profile.isPinEnabled && !pinVerified) {
-            showStatus("Verifikasi PIN wajib dilakukan sebelum beralih ke profil '\${profile.name}'.")
+            showStatus("Verifikasi PIN wajib dilakukan sebelum beralih ke profil '${profile.name}'.")
             return
         }
         if (profile.isPinEnabled && !profile.pin.matches(Regex("\\d{4}|\\d{6}"))) {
