@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -367,7 +368,7 @@ fun ProfileScreen(
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                                 modifier = Modifier.size(54.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Beralih akun", modifier = Modifier.size(24.dp))
+                                Icon(Icons.Default.SwapHoriz, contentDescription = "Beralih akun", modifier = Modifier.size(24.dp))
                             }
                             Text("Beralih Akun", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
