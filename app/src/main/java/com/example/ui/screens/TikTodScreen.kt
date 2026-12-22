@@ -839,12 +839,20 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             store.syncEligibleVideos(profileId, eligibleIds)
         }
         if (!sessionInitialized) {
+            val persisted = store.playbackSession(profileId)?.takeIf { it.category == 2 }
             forYouFeed = withContext(Dispatchers.Default) {
-                TikTodFeedPolicy.sessionStartOrder(
-                    items = eligible,
-                    pendingNewIds = pendingNewIds,
-                    previousVideoId = store.lastVideoId(profileId)
-                )
+                val byId = eligible.associateBy { it.id }
+                val restored = persisted?.queueIds.orEmpty().mapNotNull(byId::get)
+                if (restored.isNotEmpty()) {
+                    val restoredIds = restored.mapTo(hashSetOf()) { it.id }
+                    restored + eligible.filterNot { it.id in restoredIds }
+                } else {
+                    TikTodFeedPolicy.sessionStartOrder(
+                        items = eligible,
+                        pendingNewIds = pendingNewIds,
+                        previousVideoId = store.lastVideoId(profileId)
+                    )
+                }
             }
             sessionInitialized = true
         } else {
@@ -916,9 +924,20 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
 
         val saved = categorySessions[key]
+        val persisted = activeProfile?.id?.let(store::playbackSession)?.takeIf { session ->
+            session.category == selectedTikTodCategory &&
+                session.avatarId == selectedAvatarId &&
+                session.telegramPlaylistId == selectedTelegramPlaylistId
+        }
         val restoredQueue = withContext(Dispatchers.Default) {
             val targetIds = targetQueue.mapTo(hashSetOf()) { it.id }
-            if (saved != null) {
+            val persistedItems = persisted?.queueIds.orEmpty().mapNotNull { id ->
+                targetQueue.firstOrNull { it.id == id }
+            }
+            if (persistedItems.isNotEmpty()) {
+                val orderedIds = persistedItems.mapTo(hashSetOf()) { it.id }
+                persistedItems + targetQueue.filterNot { it.id in orderedIds }
+            } else if (saved != null) {
                 // Preserve saved order and append newly discovered items in source order.
                 val savedQueueIds = saved.queue.mapTo(HashSet(saved.queue.size)) { it.id }
                 buildList(saved.queue.size + targetQueue.size) {
@@ -929,7 +948,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
         feed = restoredQueue
         val pendingId = pendingTelegramMediaId
-        val savedMediaId = saved?.mediaId
+        val savedMediaId = saved?.mediaId ?: persisted?.mediaId
         val backgroundSession = viewModel.getTikTodBackgroundSession(activeProfile?.id)?.takeIf { session ->
             session.category == selectedTikTodCategory &&
                 session.avatarId == selectedAvatarId &&
@@ -962,8 +981,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 )
                 viewModel.clearTikTodBackgroundSession(backgroundSession.mediaId)
             } else {
-                val position = if (restoredIndex >= 0) saved?.positionMs ?: 0L else 0L
-                startAt(index, restoredQueue, position)
+                val position = if (restoredIndex >= 0) saved?.positionMs ?: persisted?.positionMs ?: 0L else 0L
+                startAt(index, restoredQueue, position, resumePlayback = if (persisted != null) false else null)
             }
         }
     }
@@ -975,7 +994,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     LaunchedEffect(
         playerState.isPlaying, media?.id, activeProfile?.id,
         selectedTikTodCategory, selectedAvatarId, effectiveAvatarSource, selectedTelegramPlaylistId,
-        standaloneProfileActive, standaloneProfileKind, managerTargetAvatarId
+        standaloneProfileActive, standaloneProfileKind, showVideoManager, managerTargetAvatarId
     ) {
         val profileId = activeProfile?.id
         if (media != null && profileId != null) {
@@ -983,6 +1002,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 standaloneProfileActive && standaloneProfileKind == "TELEGRAM" ->
                     profileTelegramPlaylistId?.let { "telegram:$it" }
                 standaloneProfileActive && standaloneProfileKind == "DRIVE" -> managerTargetAvatarId
+                showVideoManager -> managerTargetAvatarId
                 effectiveAvatarSource == "TELEGRAM" -> selectedTelegramPlaylistId?.let { "telegram:$it" }
                 else -> selectedAvatarId
             }
@@ -1025,29 +1045,44 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     DisposableEffect(hostActivity) {
         onDispose { hostActivity?.requestedOrientation = originalOrientation }
     }
+    val latestBackgroundFeed by rememberUpdatedState(feed)
+    val latestBackgroundIndex by rememberUpdatedState(index)
+    val latestBackgroundProfileId by rememberUpdatedState(activeProfile?.id)
+    val latestBackgroundCategory by rememberUpdatedState(selectedTikTodCategory)
+    val latestBackgroundAvatarId by rememberUpdatedState(selectedAvatarId)
+    val latestBackgroundPlaylistId by rememberUpdatedState(selectedTelegramPlaylistId)
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
-                    // The assignment preview is never the PiP surface, so always stop it.
                     assignmentPreviewPlayer.pause()
                     if (hostActivity?.isInPictureInPictureMode != true) {
-                        val currentMedia = feed.getOrNull(index)
+                        val currentMedia = latestBackgroundFeed.getOrNull(latestBackgroundIndex)
                         val state = viewModel.player.playerState.value
-                        val profileId = activeProfile?.id
-                        if (profileId != null && currentMedia != null && selectedTikTodCategory != 3) {
+                        val profileId = latestBackgroundProfileId
+                        if (profileId != null && currentMedia != null && latestBackgroundCategory != 3) {
+                            val positionMs = if (currentMedia.type.equals("PHOTO", true)) 0L else state.currentPositionMs.coerceAtLeast(0L)
                             viewModel.saveTikTodBackgroundSession(
                                 com.example.ui.TikTodBackgroundSession(
                                     profileId = profileId,
-                                    category = selectedTikTodCategory,
-                                    avatarId = selectedAvatarId,
-                                    telegramPlaylistId = selectedTelegramPlaylistId,
+                                    category = latestBackgroundCategory,
+                                    avatarId = latestBackgroundAvatarId,
+                                    telegramPlaylistId = latestBackgroundPlaylistId,
                                     mediaId = currentMedia.id,
-                                    positionMs = if (currentMedia.type.equals("PHOTO", true)) 0L else state.currentPositionMs.coerceAtLeast(0L),
+                                    positionMs = positionMs,
                                     wasPlaying = !currentMedia.type.equals("PHOTO", true) &&
                                         state.isPlaying &&
                                         viewModel.currentlyPlaying.value?.id == currentMedia.id
                                 )
+                            )
+                            store.savePlaybackSession(
+                                profileId = profileId,
+                                category = latestBackgroundCategory,
+                                avatarId = latestBackgroundAvatarId,
+                                telegramPlaylistId = latestBackgroundPlaylistId,
+                                mediaId = currentMedia.id,
+                                positionMs = positionMs,
+                                queueIds = latestBackgroundFeed.map { it.id }
                             )
                         }
                         viewModel.player.cancelDrivePreload()
