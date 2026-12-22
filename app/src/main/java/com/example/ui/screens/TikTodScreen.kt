@@ -277,6 +277,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var selectedAvatarId by remember(activeProfile?.id) {
         mutableStateOf(
             viewModel.getTikTodBackgroundSession(activeProfile?.id)?.avatarId
+                ?: activeProfile?.id?.let { store.playbackSession(it)?.avatarId }
                 ?: activeProfile?.id?.let(store::selectedAvatar)
                 ?: "p1:balqyz"
         )
@@ -313,7 +314,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var backAt by remember { mutableLongStateOf(0L) }
     // Restore the last active TikTod category after the session lock temporarily removes the screen.
     var selectedTikTodCategory by remember(activeProfile?.id) {
-        mutableIntStateOf(viewModel.getTikTodBackgroundSession(activeProfile?.id)?.category ?: 2)
+        mutableIntStateOf(
+            viewModel.getTikTodBackgroundSession(activeProfile?.id)?.category
+                ?: activeProfile?.id?.let { store.playbackSession(it)?.category }
+                ?: 2
+        )
     }
     // This state controls the source-picker screen only; the actual feed source
     // comes from the persistent per-Avatar preference below.
@@ -324,6 +329,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var selectedTelegramPlaylistId by remember(telegramPlaylists, activeProfile?.id, selectedAvatarId) {
         mutableStateOf(activeProfile?.id?.let { profileId ->
             val backgroundPlaylistId = viewModel.getTikTodBackgroundSession(profileId)?.telegramPlaylistId
+                ?: store.playbackSession(profileId)?.telegramPlaylistId
             val savedId = backgroundPlaylistId
                 ?: store.selectedAvatarTelegramPlaylistId(profileId, selectedAvatarId)
             val savedUrl = store.selectedAvatarTelegramPlaylistUrl(profileId, selectedAvatarId)
