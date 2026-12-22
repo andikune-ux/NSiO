@@ -324,7 +324,7 @@ fun ProfileLoginScreen(
                     OutlinedTextField(
                         value = pinValue,
                         onValueChange = { value ->
-                            if (value.length <= 4 && value.all(Char::isDigit)) {
+                            if (value.length <= profile.pin.length && value.all(Char::isDigit)) {
                                 pinValue = value
                                 pinError = null
                             }
