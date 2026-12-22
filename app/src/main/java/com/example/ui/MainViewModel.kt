@@ -1011,7 +1011,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun switchProfile(profile: Profile) {
+    fun switchProfile(profile: Profile, pinVerified: Boolean = false) {
+        if (profile.isPinEnabled && !pinVerified) {
+            showStatus("Verifikasi PIN wajib dilakukan sebelum beralih ke profil '\${profile.name}'.")
+            return
+        }
+        if (profile.isPinEnabled && !profile.pin.matches(Regex("\\d{4}|\\d{6}"))) {
+            showStatus("PIN profil tidak valid. Akses ditolak.")
+            return
+        }
         viewModelScope.launch {
             if (_activeProfile.value?.id == profile.id) return@launch
             _activeProfile.value = profile
@@ -1045,8 +1053,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isPinEnabled: Boolean,
         switchToNewProfile: Boolean = true
     ) {
-        if (name.isBlank() || (isPinEnabled && !pin.matches(Regex("\\d{4}")))) {
-            showStatus(if (name.isBlank()) "Nama profil wajib diisi" else "PIN profil harus tepat 4 digit")
+        if (name.isBlank() || (isPinEnabled && !pin.matches(Regex("\\d{4}|\\d{6}")))) {
+            showStatus(if (name.isBlank()) "Nama profil wajib diisi" else "PIN profil harus tepat 4 atau 6 digit")
             return
         }
         viewModelScope.launch {
@@ -1062,7 +1070,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val newSettings = ProfileSettings(profileId = newProfile.id)
             profileDao.insertSettings(newSettings.copy(serverPin = PinVault.encrypt(getApplication(), newSettings.serverPin)))
             _profiles.value = profileDao.getAllProfilesList().map { it.copy(pin = PinVault.decrypt(getApplication(), it.pin)) }
-            if (switchToNewProfile) switchProfile(newProfile)
+            if (switchToNewProfile) switchProfile(newProfile, pinVerified = true)
         }
     }
 
@@ -1089,8 +1097,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun updateProfilePin(profile: Profile, newPin: String) {
-        if (!newPin.matches(Regex("\\d{4}"))) {
-            showStatus("PIN harus tepat 4 digit angka")
+        if (!newPin.matches(Regex("\\d{4}|\\d{6}"))) {
+            showStatus("PIN harus tepat 4 atau 6 digit angka")
             return
         }
         viewModelScope.launch {
