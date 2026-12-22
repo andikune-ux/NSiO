@@ -8,12 +8,6 @@ on:
 permissions:
   contents: write
   actions: write
-# Keep every pushed main commit's validation intact; do not cancel earlier runs.
-# GitHub queues the next run while jobs in the current run continue in parallel.
-concurrency:
-  group: nsio-main-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   lint:
     name: 🧹 Lint Check
