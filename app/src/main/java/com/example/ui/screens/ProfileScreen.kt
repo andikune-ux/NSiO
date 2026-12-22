@@ -303,7 +303,7 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .width(76.dp)
                                 .clickable {
-                                    if (p.isPinEnabled && activeProfile?.id != p.id && p.pin.matches(Regex("\\d{4}"))) {
+                                    if (p.isPinEnabled && activeProfile?.id != p.id && p.pin.matches(Regex("\\d{4}|\\d{6}"))) {
                                         pendingSettingsProfile = p
                                         showPinDialogForSettings = true
                                     } else if (p.isPinEnabled && activeProfile?.id != p.id) {
@@ -367,9 +367,9 @@ fun ProfileScreen(
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                                 modifier = Modifier.size(54.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Tambah atau beralih akun", modifier = Modifier.size(24.dp))
+                                Icon(Icons.Default.Add, contentDescription = "Beralih akun", modifier = Modifier.size(24.dp))
                             }
-                            Text("Tambah", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Beralih Akun", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -860,7 +860,7 @@ fun ProfileScreen(
                 Text("Keamanan Profil", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 Button(
                     onClick = {
-                        if (target.isPinEnabled && target.pin.matches(Regex("\\d{4}"))) {
+                        if (target.isPinEnabled && target.pin.matches(Regex("\\d{4}|\\d{6}"))) {
                             pinManagementProfile = target
                             pinManagementAction = "CHANGE"
                         } else if (target.isPinEnabled) {
@@ -872,7 +872,7 @@ fun ProfileScreen(
                 if (target.isPinEnabled) {
                     Button(
                         onClick = {
-                            if (target.pin.matches(Regex("\\d{4}"))) {
+                            if (target.pin.matches(Regex("\\d{4}|\\d{6}"))) {
                                 pinManagementProfile = target
                                 pinManagementAction = "DISABLE"
                             } else viewModel.showStatus("PIN profil tidak dapat diverifikasi.")
@@ -994,7 +994,7 @@ fun ProfileScreen(
             subtitle = "Masukkan PIN untuk beralih ke profil '${pendingSwitchProfile?.name}'",
             expectedPin = pendingSwitchProfile?.pin ?: "",
             onSuccess = {
-                pendingSwitchProfile?.let { viewModel.switchProfile(it) }
+                pendingSwitchProfile?.let { viewModel.switchProfile(it, pinVerified = true) }
                 pendingSwitchProfile = null
                 showPinDialogForSwitch = false
             },
@@ -1106,14 +1106,14 @@ private fun AddProfileDialog(
 
                 if (isPinEnabled) {
                     Text(
-                        text = "PIN wajib tepat 4 digit angka.",
+                        text = "PIN harus 4 atau 6 digit angka.",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = pin,
-                        onValueChange = { value -> if (value.length <= 4 && value.all(Char::isDigit)) pin = value },
-                        placeholder = { Text("PIN 4 Digit", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onValueChange = { value -> if (value.length <= 6 && value.all(Char::isDigit)) pin = value },
+                        placeholder = { Text("PIN 4 atau 6 Digit", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
@@ -1198,7 +1198,7 @@ private fun PinResetDialog(
                 )
                 OutlinedTextField(
                     value = pin,
-                    onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pin = it },
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
                     label = { Text("PIN baru") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -1208,7 +1208,7 @@ private fun PinResetDialog(
                 )
                 OutlinedTextField(
                     value = confirmation,
-                    onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) confirmation = it },
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) confirmation = it },
                     label = { Text("Ulangi PIN baru") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -1224,7 +1224,7 @@ private fun PinResetDialog(
                     ) { Text("Batal", color = MaterialTheme.colorScheme.onSurface) }
                     Button(
                         onClick = { onSave(pin) },
-                        enabled = pin.matches(Regex("\\d{4}")) && pin == confirmation,
+                        enabled = pin.matches(Regex("\\d{4}|\\d{6}")) && pin == confirmation,
                         modifier = Modifier.weight(1f).height(42.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) { Text("Simpan", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold) }
