@@ -56,8 +56,34 @@ fun PinDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
  ) {
-    if (!expectedPin.matches(Regex("\\d{4,8}"))) {
-        LaunchedEffect(expectedPin) { onSuccess() }
+    if (!expectedPin.matches(Regex("\\d{4}|\\d{6}"))) {
+        Dialog(onDismissRequest = onDismiss) {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(min = 280.dp, max = 340.dp)
+                    .liquidGlass(
+                        shape = RoundedCornerShape(24.dp),
+                        alpha = 0.16f,
+                        borderAlpha = 0.45f,
+                        elevation = 20.dp
+                    )
+                    .padding(20.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        "PIN profil tidak valid atau tidak dapat dibaca. Akses ditolak. Atur ulang PIN melalui pengaturan profil.",
+                        fontSize = 11.sp,
+                        color = AccentRed,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(onClick = onDismiss) { Text("Tutup") }
+                }
+            }
+        }
         return
     }
     var enteredPin by remember { mutableStateOf("") }
