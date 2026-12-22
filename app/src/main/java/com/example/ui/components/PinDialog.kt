@@ -52,7 +52,7 @@ fun PinDialog(
     title: String,
     subtitle: String,
     expectedPin: String,
-    onSuccess: () -> Unit,
+    onSuccess: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
  ) {
@@ -209,7 +209,7 @@ fun PinDialog(
                                                     enteredPin = next
                                                     if (next.length == pinLength) {
                                                         if (expectedPin.length == pinLength && next == expectedPin) {
-                                                            onSuccess()
+                                                            onSuccess(next)
                                                         } else {
                                                             errorMessage = "PIN salah! Silakan coba lagi."
                                                             enteredPin = ""
