@@ -1011,8 +1011,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun switchProfile(profile: Profile, pinVerified: Boolean = false) {
-        if (profile.isPinEnabled && !pinVerified) {
+    fun switchProfile(profile: Profile, enteredPin: String? = null) {
+        if (profile.isPinEnabled && enteredPin != profile.pin) {
             showStatus("Verifikasi PIN wajib dilakukan sebelum beralih ke profil '${profile.name}'.")
             return
         }
@@ -1070,7 +1070,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val newSettings = ProfileSettings(profileId = newProfile.id)
             profileDao.insertSettings(newSettings.copy(serverPin = PinVault.encrypt(getApplication(), newSettings.serverPin)))
             _profiles.value = profileDao.getAllProfilesList().map { it.copy(pin = PinVault.decrypt(getApplication(), it.pin)) }
-            if (switchToNewProfile) switchProfile(newProfile, pinVerified = true)
+            if (switchToNewProfile) switchProfile(newProfile, enteredPin = newProfile.pin)
         }
     }
 
