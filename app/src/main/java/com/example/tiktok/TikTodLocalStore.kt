@@ -12,6 +12,15 @@ internal data class TikTodComment(
     val authorAvatar: String
 )
 
+internal data class TikTodStoredPlaybackSession(
+    val category: Int,
+    val avatarId: String,
+    val telegramPlaylistId: String?,
+    val mediaId: String,
+    val positionMs: Long,
+    val queueIds: List<String>
+)
+
 /** TikTod engagement and preferences are deliberately device-local. */
 internal class TikTodLocalStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
@@ -355,6 +364,53 @@ internal class TikTodLocalStore(context: Context) {
             .putStringSet(pendingKey, pending)
             .putString("last_video:$profileId", mediaId)
             .apply()
+    }
+
+    /** Persist the exact feed order and active media so Android process recreation cannot reshuffle TikTod. */
+    fun savePlaybackSession(
+        profileId: String,
+        category: Int,
+        avatarId: String,
+        telegramPlaylistId: String?,
+        mediaId: String,
+        positionMs: Long,
+        queueIds: List<String>
+    ) {
+        if (profileId.isBlank() || avatarId.isBlank() || mediaId.isBlank()) return
+        val snapshot = JSONObject().apply {
+            put("category", category)
+            put("avatarId", avatarId)
+            put("telegramPlaylistId", telegramPlaylistId.orEmpty())
+            put("mediaId", mediaId)
+            put("positionMs", positionMs.coerceAtLeast(0L))
+            put("queueIds", JSONArray().apply {
+                queueIds.asSequence().filter(String::isNotBlank).distinct().take(5000).forEach(::put)
+            })
+            put("savedAt", System.currentTimeMillis())
+        }
+        prefs.edit().putString("playback_session:$profileId", snapshot.toString()).commit()
+    }
+
+    fun playbackSession(profileId: String): TikTodStoredPlaybackSession? {
+        if (profileId.isBlank()) return null
+        return runCatching {
+            val json = JSONObject(prefs.getString("playback_session:$profileId", null) ?: return null)
+            val ids = json.optJSONArray("queueIds") ?: JSONArray()
+            TikTodStoredPlaybackSession(
+                category = json.optInt("category", -1),
+                avatarId = json.optString("avatarId"),
+                telegramPlaylistId = json.optString("telegramPlaylistId").takeIf(String::isNotBlank),
+                mediaId = json.optString("mediaId"),
+                positionMs = json.optLong("positionMs", 0L).coerceAtLeast(0L),
+                queueIds = buildList {
+                    for (i in 0 until ids.length()) ids.optString(i).takeIf(String::isNotBlank)?.let(::add)
+                }
+            ).takeIf { it.mediaId.isNotBlank() && it.avatarId.isNotBlank() }
+        }.getOrNull()
+    }
+
+    fun clearPlaybackSession(profileId: String) {
+        if (profileId.isNotBlank()) prefs.edit().remove("playback_session:$profileId").apply()
     }
 
     fun speed(): Float = prefs.getFloat("speed", 1f).coerceIn(0.5f, 8f)
