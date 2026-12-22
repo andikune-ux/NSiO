@@ -920,7 +920,7 @@ fun ProfileScreen(
             title = "Verifikasi PIN",
             subtitle = "Masukkan PIN saat ini untuk profil '${target.name}'.",
             expectedPin = target.pin,
-            onSuccess = {
+            onSuccess = { _ ->
                 if (pinManagementAction == "CHANGE") pinResetProfile = target
                 else pinDisableProfile = target
                 pinManagementProfile = null
@@ -972,7 +972,7 @@ fun ProfileScreen(
             title = "Buka Pengaturan Profil",
             subtitle = "Masukkan PIN untuk mengubah profil '${pendingSettingsProfile?.name}'.",
             expectedPin = pendingSettingsProfile?.pin ?: "",
-            onSuccess = {
+            onSuccess = { _ ->
                 pendingSettingsProfile?.let { p ->
                     profileSettingsTarget = p
                     editingProfileName = p.name
@@ -994,8 +994,8 @@ fun ProfileScreen(
             title = "Verifikasi PIN Profil",
             subtitle = "Masukkan PIN untuk beralih ke profil '${pendingSwitchProfile?.name}'",
             expectedPin = pendingSwitchProfile?.pin ?: "",
-            onSuccess = {
-                pendingSwitchProfile?.let { viewModel.switchProfile(it, pinVerified = true) }
+            onSuccess = { enteredPin ->
+                pendingSwitchProfile?.let { viewModel.switchProfile(it, enteredPin = enteredPin) }
                 pendingSwitchProfile = null
                 showPinDialogForSwitch = false
             },
