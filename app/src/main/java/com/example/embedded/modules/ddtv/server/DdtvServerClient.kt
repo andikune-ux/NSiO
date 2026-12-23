@@ -84,12 +84,29 @@ class DdtvServerClient(context: Context) {
             .put("lang", "id")
             .put("device_id", deviceId)
             .put("data", data)
-        return post(resolveApiBase(), "/player/methods", request, encryptRequest = true)
+        val firstBase = resolveApiBase()
+        try {
+            return post(firstBase, "/player/methods", request, encryptRequest = true)
+        } catch (firstFailure: IOException) {
+            synchronized(this) {
+                if (cachedApiBase == firstBase) cachedApiBase = null
+            }
+            return try {
+                val retryBase = resolveApiBase(excluded = setOf(firstBase))
+                post(retryBase, "/player/methods", request, encryptRequest = true)
+            } catch (retryFailure: Exception) {
+                retryFailure.addSuppressed(firstFailure)
+                throw IOException(
+                    "Server DDTV utama gagal dan server alternatif tidak dapat digunakan: ${retryFailure.message ?: "koneksi gagal"}",
+                    retryFailure
+                )
+            }
+        }
     }
 
     @Synchronized
-    private fun resolveApiBase(): String {
-        cachedApiBase?.let { return it }
+    private fun resolveApiBase(excluded: Set<String> = emptySet()): String {
+        cachedApiBase?.takeIf { it !in excluded }?.let { return it }
         val bootstrapBase = firstHealthy(profile.bootstrap)
         val bootstrapRequest = JSONObject()
             .put("agent", "DDTV")
@@ -114,11 +131,11 @@ class DdtvServerClient(context: Context) {
         }.distinct()
         if (candidates.isEmpty()) throw IOException("Konfigurasi layanan DDTV belum tersedia.")
 
-        return firstHealthy(candidates).also { cachedApiBase = it }
+        return firstHealthy(candidates, excluded).also { cachedApiBase = it }
     }
 
-    private fun firstHealthy(urls: List<String>): String {
-        val candidates = urls.distinct().take(5)
+    private fun firstHealthy(urls: List<String>, excluded: Set<String> = emptySet()): String {
+        val candidates = urls.distinct().filterNot { it in excluded }.take(5)
         if (candidates.isEmpty()) throw IOException("Server DDTV belum dapat dihubungi.")
         val executor = Executors.newFixedThreadPool(candidates.size)
         val completion: CompletionService<String> = ExecutorCompletionService(executor)
@@ -189,7 +206,12 @@ class DdtvServerClient(context: Context) {
             val responseJson = runCatching {
                 JSONObject(String(responseBytes, StandardCharsets.UTF_8))
             }.getOrElse { throw IOException("Respons server DDTV bukan JSON yang valid.", it) }
-            return DdtvProtocolCodec.decodeResponse(responseJson, profile.key, profile.publicKey)
+            return DdtvProtocolCodec.decodeResponse(
+                responseJson,
+                profile.key,
+                profile.publicKey,
+                requireSignature = encryptRequest
+            )
         } finally {
             connection.disconnect()
         }
