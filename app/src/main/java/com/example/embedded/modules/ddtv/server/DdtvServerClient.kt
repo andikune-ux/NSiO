@@ -43,6 +43,9 @@ class DdtvServerClient(context: Context) {
 
     suspend fun fetchCategories(): List<DdtvCategory> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // A catalog reload is also a connection refresh: do not keep using
+            // an API host that may have become unavailable since the last visit.
+            cachedApiBase = null
             val response = invokeMethod("categories", JSONObject()) as? JSONArray
                 ?: throw IOException("Respons kategori DDTV tidak valid.")
             (0 until response.length()).mapNotNull { response.optJSONObject(it)?.let(DdtvCategory::fromJson) }
