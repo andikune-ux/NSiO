@@ -251,7 +251,11 @@ fun MultiviewScreen(
 
     fun startResolvedSource(index: Int, source: MultiviewResolvedSource) {
         slots[index] = MultiviewSlotUi(source = source, status = MultiviewSlotStatus.READY)
-        players[index].playResolvedMultiviewSource(source)
+        if (source.isImage) {
+            players[index].stop()
+        } else {
+            players[index].playResolvedMultiviewSource(source)
+        }
         setAudioFocus(audioSlot)
     }
 
@@ -322,12 +326,24 @@ fun MultiviewScreen(
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             scope.launch {
+                val mimeType = context.contentResolver.getType(uri).orEmpty()
+                val displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "File lokal"
+                val localItem = MediaItem(
+                    id = "multiview-local:${uri}",
+                    profileId = activeProfile?.id ?: "multiview",
+                    title = displayName,
+                    url = uri.toString(),
+                    type = if (mimeType.startsWith("image/", ignoreCase = true)) "PHOTO" else "VIDEO",
+                    sourceType = "FILE",
+                    extraInfo = mimeType
+                )
                 resolveAndPlay(
                     index,
                     MultiviewSourceRequest(
                         kind = MultiviewSourceKind.LOCAL_FILE,
                         uri = uri,
-                        displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "File lokal"
+                        mediaItem = localItem,
+                        displayName = displayName
                     )
                 )
             }
@@ -370,7 +386,7 @@ fun MultiviewScreen(
                 Spacer(Modifier.width(9.dp))
                 Column {
                     Text("MULTIVIEW", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Empat sumber, satu layar", color = Color(0xFF9AAABD), style = MaterialTheme.typography.labelSmall)
+                    Text("Empat media, satu layar", color = Color(0xFF9AAABD), style = MaterialTheme.typography.labelSmall)
                 }
             }
             IconButton(onClick = onClose) {
@@ -498,10 +514,10 @@ fun MultiviewScreen(
                         Text("Playlist Telegram terkunci. Buka Daftar Playlist dan verifikasi PIN NSiO terlebih dahulu.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     if (pickerKind == MultiviewSourceKind.LOCAL_FILE) {
-                        TextButton(onClick = { localPicker.launch(arrayOf("video/*", "audio/*")) }) {
+                        TextButton(onClick = { localPicker.launch(arrayOf("image/*", "video/*", "audio/*")) }) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Pilih file dari File Manager")
+                            Text("Pilih foto, video, atau audio")
                         }
                     }
                     if (pickerKind == MultiviewSourceKind.CLOUDSTREAM) {
@@ -696,14 +712,14 @@ private fun MultiviewPanel(
             Text("P${index + 1}", color = Color(0xFF8DE7FF), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.width(6.dp))
             Text(
-                slot.source?.title ?: "Pilih video",
+                slot.source?.title ?: "Pilih media",
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (slot.source != null) {
+            if (slot.source != null && !slot.source.isImage) {
                 IconButton(onClick = onAudio, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.VolumeUp, contentDescription = "Pilih audio panel ${index + 1}", tint = if (isAudioActive) Color(0xFF8DE7FF) else Color(0xFF9AAABD), modifier = Modifier.size(17.dp))
                 }
@@ -727,7 +743,14 @@ private fun MultiviewPanel(
                 .clickable(onClick = onChoose),
             contentAlignment = Alignment.Center
         ) {
-            if (slot.source != null) {
+            if (slot.source?.isImage == true) {
+                AsyncImage(
+                    model = slot.source.uri.toString(),
+                    contentDescription = slot.source.title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+            } else if (slot.source != null) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { viewContext ->
@@ -740,10 +763,10 @@ private fun MultiviewPanel(
                     },
                     update = { view -> view.player = runtime.exoPlayer }
                 )
-                if (playerState.isBuffering || slot.status == MultiviewSlotStatus.RESOLVING) {
+                if (!slot.source.isImage && (playerState.isBuffering || slot.status == MultiviewSlotStatus.RESOLVING)) {
                     CircularProgressIndicator(color = Color(0xFF8DE7FF), modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                 }
-                if (playerState.error != null || slot.error != null) {
+                if (!slot.source.isImage && (playerState.error != null || slot.error != null)) {
                     Text(
                         slot.error ?: playerState.error ?: "Gagal memutar",
                         color = Color(0xFFFFA6A6),
@@ -762,7 +785,8 @@ private fun MultiviewPanel(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text(
                 when {
-                    slot.status == MultiviewSlotStatus.ERROR || playerState.error != null -> "Error"
+                    slot.status == MultiviewSlotStatus.ERROR || (slot.source?.isImage != true && playerState.error != null) -> "Error"
+                    slot.source?.isImage == true -> "Foto"
                     playerState.isBuffering -> "Buffering"
                     playerState.isPlaying -> "Memutar"
                     slot.source != null -> "Siap / dijeda"
@@ -772,7 +796,7 @@ private fun MultiviewPanel(
                 style = MaterialTheme.typography.labelSmall
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (slot.source != null) {
+                if (slot.source != null && !slot.source.isImage) {
                     IconButton(
                         onClick = { runtime.togglePlayPause() },
                         modifier = Modifier.size(30.dp)
