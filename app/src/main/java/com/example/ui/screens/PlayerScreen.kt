@@ -121,11 +121,13 @@ import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaLoadRequestData
+import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.common.images.WebImage
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
@@ -528,6 +530,44 @@ fun PlayerScreen(
         val activeUrl = latestCastPlayerState.selectedPluginStreamUrl
             ?.takeIf { it.isNotBlank() }
             ?: latestCastMedia.url
+        var callbackClient: RemoteMediaClient? = null
+        var mediaCallback: RemoteMediaClient.Callback? = null
+        var loadRequestedForCurrentMedia = false
+
+        fun attachPlaybackCallback(remoteClient: RemoteMediaClient) {
+            if (callbackClient === remoteClient && mediaCallback != null) return
+            callbackClient?.let { previousClient ->
+                mediaCallback?.let(previousClient::unregisterCallback)
+            }
+            val callback = object : RemoteMediaClient.Callback() {
+                override fun onStatusUpdated() {
+                    if (!loadRequestedForCurrentMedia) return
+                    val isRequestedMedia = remoteClient.mediaInfo?.contentId == activeUrl
+                    if (
+                        isRequestedMedia &&
+                        remoteClient.playerState == MediaStatus.PLAYER_STATE_PLAYING &&
+                        viewModel.currentlyPlaying.value?.id == media.id
+                    ) {
+                        // A successful LOAD command is not proof of playback.
+                        // Pause the phone only after the receiver reports PLAYING.
+                        viewModel.player.pause()
+                    }
+                }
+
+                override fun onMediaError(mediaError: com.google.android.gms.cast.MediaError) {
+                    if (!loadRequestedForCurrentMedia) return
+                    Toast.makeText(
+                        context,
+                        "TV gagal memutar media. Pemutaran di perangkat tetap berjalan.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            callbackClient = remoteClient
+            mediaCallback = callback
+            remoteClient.registerCallback(callback)
+        }
+
         fun sendCurrentMedia(session: CastSession?): Boolean {
             if (session == null || activeUrl.isBlank()) return false
             val selectedStream = latestCastPlayerState.pluginStreams.firstOrNull { it.url == activeUrl }
@@ -575,15 +615,13 @@ fun PlayerScreen(
                 .setCurrentTime(latestCastPlayerState.currentPositionMs.coerceAtLeast(0L))
                 .build()
             val remoteClient = session.remoteMediaClient ?: return false
-            val castMediaId = media.id
-            // Keep local playback running until the receiver confirms that the load
-            // command was accepted. A rejected request must not strand the player paused.
+            attachPlaybackCallback(remoteClient)
+            loadRequestedForCurrentMedia = true
+            // Keep local playback running during receiver loading/buffering.
+            // The registered status callback pauses it only after PLAYING is confirmed.
             remoteClient.load(request).setResultCallback { result ->
-                if (result.status.isSuccess) {
-                    if (viewModel.currentlyPlaying.value?.id == castMediaId) {
-                        viewModel.player.pause()
-                    }
-                } else {
+                if (!result.status.isSuccess) {
+                    loadRequestedForCurrentMedia = false
                     Toast.makeText(
                         context,
                         "TV gagal menerima media (kode ${result.status.statusCode}). Pemutaran di perangkat tetap berjalan.",
@@ -614,7 +652,14 @@ fun PlayerScreen(
         sessionManager?.currentCastSession?.takeIf { it.isConnected }?.let { session ->
             sendCurrentMedia(session)
         }
-        onDispose { sessionManager?.removeSessionManagerListener(listener, CastSession::class.java) }
+        onDispose {
+            sessionManager?.removeSessionManagerListener(listener, CastSession::class.java)
+            callbackClient?.let { client ->
+                mediaCallback?.let(client::unregisterCallback)
+            }
+            mediaCallback = null
+            callbackClient = null
+        }
     }
 
 
