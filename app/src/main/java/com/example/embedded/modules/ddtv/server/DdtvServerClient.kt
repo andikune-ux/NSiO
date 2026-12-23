@@ -111,17 +111,29 @@ class DdtvServerClient(context: Context) {
     private fun resolveApiBase(excluded: Set<String> = emptySet()): String {
         cachedApiBase?.takeIf { it !in excluded }?.let { return it }
         val bootstrapBase = firstHealthy(profile.bootstrap)
+        val bootstrapOrder = listOf(bootstrapBase) + profile.bootstrap.filterNot { it == bootstrapBase }
         val bootstrapRequest = JSONObject()
             .put("agent", "DDTV")
             .put("channel", "DDTV")
-        val configuration = post(
-            bootstrapBase,
-            "/player/config",
-            bootstrapRequest,
-            encryptRequest = false
-        ) as? JSONObject ?: throw IOException("Konfigurasi layanan DDTV belum tersedia.")
+        var configuration: JSONObject? = null
+        var bootstrapFailure: IOException? = null
+        for (base in bootstrapOrder) {
+            try {
+                configuration = post(
+                    base,
+                    "/player/config",
+                    bootstrapRequest,
+                    encryptRequest = false
+                ) as? JSONObject ?: throw IOException("Konfigurasi layanan DDTV belum tersedia.")
+                break
+            } catch (failure: IOException) {
+                bootstrapFailure = failure
+            }
+        }
+        val resolvedConfiguration = configuration
+            ?: throw IOException("Seluruh server bootstrap DDTV gagal memberikan konfigurasi.", bootstrapFailure)
 
-        val rawUrls = configuration.optJSONArray("api_urls")
+        val rawUrls = resolvedConfiguration.optJSONArray("api_urls")
             ?: throw IOException("Daftar server API DDTV tidak tersedia.")
         val candidates = (0 until minOf(rawUrls.length(), 8)).mapNotNull { index ->
             val raw = rawUrls.optString(index, "").trim()
