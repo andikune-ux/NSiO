@@ -575,7 +575,22 @@ fun PlayerScreen(
                 .setCurrentTime(latestCastPlayerState.currentPositionMs.coerceAtLeast(0L))
                 .build()
             val remoteClient = session.remoteMediaClient ?: return false
-            remoteClient.load(request)
+            val castMediaId = media.id
+            // Keep local playback running until the receiver confirms that the load
+            // command was accepted. A rejected request must not strand the player paused.
+            remoteClient.load(request).setResultCallback { result ->
+                if (result.status.isSuccess) {
+                    if (viewModel.currentlyPlaying.value?.id == castMediaId) {
+                        viewModel.player.pause()
+                    }
+                } else {
+                    Toast.makeText(
+                        context,
+                        "TV gagal menerima media (kode ${result.status.statusCode}). Pemutaran di perangkat tetap berjalan.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
             return true
         }
         val listener = object : SessionManagerListener<CastSession> {
@@ -583,14 +598,14 @@ fun PlayerScreen(
             override fun onSessionStarted(session: CastSession, sessionId: String) {
                 // A Cast session now owns audio/video output. Stop local playback
                 // after loading the current item to avoid duplicate sound on the phone/TV.
-                if (sendCurrentMedia(session)) viewModel.player.pause()
+                sendCurrentMedia(session)
             }
             override fun onSessionStartFailed(session: CastSession, error: Int) {}
             override fun onSessionEnding(session: CastSession) {}
             override fun onSessionEnded(session: CastSession, error: Int) {}
             override fun onSessionResuming(session: CastSession, sessionId: String) {}
             override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
-                if (sendCurrentMedia(session)) viewModel.player.pause()
+                sendCurrentMedia(session)
             }
             override fun onSessionResumeFailed(session: CastSession, error: Int) {}
             override fun onSessionSuspended(session: CastSession, reason: Int) {}

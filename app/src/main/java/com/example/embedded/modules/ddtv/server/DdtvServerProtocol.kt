@@ -86,7 +86,7 @@ data class DdtvCategory(
                             }.firstOrNull()
                         else -> ""
                     }
-                    if (text.isNotBlank() && text != "null") return text
+                    if (!text.isNullOrBlank() && text != "null") return text
                 }
                 val keys = source.keys()
                 while (keys.hasNext()) {

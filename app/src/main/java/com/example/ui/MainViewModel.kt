@@ -2955,6 +2955,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun playCloudStreamMedia(item: MediaItem) {
         viewModelScope.launch {
             runCatching {
+                kotlinx.coroutines.withTimeout(45_000L) {
                 val entry = pluginManager.findCloudStreamPlugin(item.pluginId)
                     ?: throw IllegalStateException("Plugin asal tidak ditemukan atau belum terpasang.")
                 val metadata = runCatching { org.json.JSONObject(item.extraInfo) }.getOrNull()
@@ -3005,12 +3006,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 startPlaybackProgressPersistence(item)
                 "Memutar ${item.title} melalui ${entry.name}."
+                }
             }.onSuccess { message ->
                 if (_currentlyPlaying.value?.id == item.id) showStatus(message)
             }.onFailure { error ->
+                // Do not convert normal ViewModel cancellation into a playback error.
+                if (error is kotlinx.coroutines.CancellationException &&
+                    error !is kotlinx.coroutines.TimeoutCancellationException
+                ) throw error
                 // A slower provider result must never replace the state of a newer selection.
                 if (_currentlyPlaying.value?.id == item.id) {
-                    val message = "CloudStream gagal memutar '${item.title}': ${error.localizedMessage ?: "sumber tidak tersedia"}"
+                    val detail = if (error is kotlinx.coroutines.TimeoutCancellationException) {
+                        "provider tidak merespons dalam 45 detik"
+                    } else {
+                        error.localizedMessage ?: "sumber tidak tersedia"
+                    }
+                    val message = "CloudStream gagal memutar '${item.title}': $detail"
                     _playbackPreparationMessage.value = null
                     player.reportError(message)
                     showStatus(message)
