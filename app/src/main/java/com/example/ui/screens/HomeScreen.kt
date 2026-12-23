@@ -2390,7 +2390,7 @@ fun HomeScreen(
                                             )
                                     ) {
                                         Material3Text(
-                                            (if (selected) "✓ " else "${(index + 1).toString().padStart(2, '0')} · ") + categoryLabel,
+                                            (if (selected) "✓ " else "") + "${(index + 1).toString().padStart(2, '0')} · " + categoryLabel,
                                             color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                                             else MaterialTheme.colorScheme.onSurface
                                         )
