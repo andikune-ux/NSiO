@@ -17,10 +17,10 @@ import org.robolectric.annotation.Config
 class MultiviewSourceContractTest {
     @Test
     fun registryReportsOnlyRegisteredSourceKinds() {
-        val registry = MultiviewSourceRegistry(listOf(GoogleDriveMultiviewAdapter(), LocalFileMultiviewAdapter()))
+        val registry = MultiviewSourceRegistry(listOf(GoogleDriveMultiviewAdapter(), LocalFileMultiviewAdapter(), TelegramMultiviewAdapter()))
         assertTrue(registry.supports(MultiviewSourceKind.GOOGLE_DRIVE))
         assertTrue(registry.supports(MultiviewSourceKind.LOCAL_FILE))
-        assertFalse(registry.supports(MultiviewSourceKind.TELEGRAM))
+        assertTrue(registry.supports(MultiviewSourceKind.TELEGRAM))
     }
 
     @Test
