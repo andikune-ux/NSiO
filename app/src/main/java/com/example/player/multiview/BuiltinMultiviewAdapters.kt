@@ -27,7 +27,8 @@ class GoogleDriveMultiviewAdapter : MultiviewSourceAdapter {
                 title = request.displayName.ifBlank { request.mediaItem?.title ?: "Google Drive" },
                 requestHeaders = parseSourceHeaders(request.mediaItem),
                 sourceKind = kind,
-                mediaItem = request.mediaItem
+                mediaItem = request.mediaItem,
+                isImage = request.mediaItem?.type.equals("PHOTO", ignoreCase = true)
             )
         )
     }
@@ -58,8 +59,11 @@ class LocalFileMultiviewAdapter : MultiviewSourceAdapter {
             MultiviewResolvedSource(
                 uri = resolvedUri,
                 title = request.displayName.ifBlank { request.mediaItem?.title ?: "File lokal" },
+                mimeType = request.mediaItem?.extraInfo?.takeIf { it.startsWith("image/", ignoreCase = true) },
                 sourceKind = kind,
-                mediaItem = request.mediaItem
+                mediaItem = request.mediaItem,
+                isImage = request.mediaItem?.type.equals("PHOTO", ignoreCase = true) ||
+                    request.mediaItem?.extraInfo?.startsWith("image/", ignoreCase = true) == true
             )
         )
     }
