@@ -2207,7 +2207,7 @@ fun HomeScreen(
                                 DdtvContentFields.id(item).takeIf { it > 0L }
                             }.toHashSet()
                             val uniqueNextVideos = nextVideos.filter { item ->
-                                val id = item.optLong("id", item.optLong("video_id", 0L))
+                                val id = DdtvContentFields.id(item)
                                 id <= 0L || knownIds.add(id)
                             }
                             ddtvServerVideos = ddtvServerVideos + uniqueNextVideos
@@ -2251,7 +2251,7 @@ fun HomeScreen(
         }
         val playDdtvVideo: (JSONObject) -> Unit = { video ->
             val category = ddtvSelectedCategory
-            val videoId = video.optLong("id", video.optLong("video_id", 0L))
+            val videoId = DdtvContentFields.id(video)
             if (category == null || videoId <= 0L) {
                 ddtvLaunchError = "Identitas video DDTV tidak valid."
             } else if (!ddtvServerLoading) {
@@ -2319,15 +2319,10 @@ fun HomeScreen(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
-                            runCatching {
-                                embeddedModuleManager.stop("dev.andikune.nsio.ddtv")
-                                embeddedModuleManager.start("dev.andikune.nsio.ddtv")
-                            }.onFailure {
-                                ddtvLaunchError = it.localizedMessage ?: "DDTV gagal dimulai ulang."
-                                showDdtvPrototypeDialog = false
-                            }
-                        }) { Material3Text("Muat Ulang") }
+                        TextButton(
+                            enabled = !ddtvServerLoading,
+                            onClick = { connectDdtvServer() }
+                        ) { Material3Text("Muat Ulang") }
                         TextButton(onClick = {
                             showDdtvPrototypeDialog = false
                             embeddedModuleManager.stop("dev.andikune.nsio.ddtv")
@@ -2371,20 +2366,31 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                ddtvServerCategories.forEach { category ->
+                                ddtvServerCategories.forEachIndexed { index, category ->
                                     val selected = ddtvSelectedCategory == category
+                                    val duplicateName = ddtvServerCategories.count {
+                                        it.name.equals(category.name, ignoreCase = true)
+                                    } > 1
+                                    val categoryIdentity = category.id.takeIf { it.isNotBlank() }
+                                        ?: category.videoType.takeIf { it != 0 }?.toString()
+                                        ?: (index + 1).toString()
+                                    val categoryLabel = if (duplicateName) {
+                                        "${category.name} · $categoryIdentity"
+                                    } else {
+                                        category.name
+                                    }
                                     TextButton(
                                         enabled = !ddtvServerLoading,
                                         onClick = { loadDdtvCategory(category) },
                                         modifier = Modifier
-                                            .clip(CircleShape)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .background(
                                                 if (selected) MaterialTheme.colorScheme.primaryContainer
                                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                                             )
                                     ) {
                                         Material3Text(
-                                            (if (selected) "✓ " else "") + category.name,
+                                            (if (selected) "✓ " else "${(index + 1).toString().padStart(2, '0')} · ") + categoryLabel,
                                             color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                                             else MaterialTheme.colorScheme.onSurface
                                         )
