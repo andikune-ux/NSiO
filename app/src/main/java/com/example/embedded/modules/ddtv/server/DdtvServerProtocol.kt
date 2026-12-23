@@ -38,13 +38,59 @@ data class DdtvCategory(
                     val categoryId = sequenceOf("category_id", "type_id", "id").mapNotNull { key -> value.opt(key)?.takeUnless { it == JSONObject.NULL } }.firstOrNull()
                     if (categoryId != null) put(categoryId)
                 }
-            val name = sequenceOf("name", "title", "category_name", "type_name", "type_title", "label")
-                .map { value.optString(it, "").trim() }
-                .firstOrNull { it.isNotBlank() }
-                ?: "Kategori"
-            val id = sequenceOf("id", "category", "category_id", "type_id").map { value.optString(it, "").trim() }.firstOrNull { it.isNotBlank() } ?: ""
-            val videoType = value.optInt("video_type", value.optInt("type", 0))
+            val videoType = value.optInt("video_type", value.optInt("type", value.optInt("vod_type", 0)))
+            val id = sequenceOf("id", "category", "category_id", "type_id", "class_id", "cate_id")
+                .map { value.opt(it)?.takeUnless { item -> item == JSONObject.NULL }?.toString()?.trim().orEmpty() }
+                .firstOrNull { it.isNotBlank() && it != "[]" && it != "{}" }
+                ?: ""
+            val name = categoryDisplayName(value)
+                ?: when {
+                    id.isNotBlank() -> "Kategori $id"
+                    videoType != 0 -> "Kategori tipe $videoType"
+                    else -> "Kategori tanpa nama"
+                }
             return DdtvCategory(id, name, videoType, ids.toString(), ids.length() > 0)
+        }
+
+        private val categoryNameKeys = listOf(
+            "name", "title", "category_name", "categoryName", "type_name", "typeName",
+            "type_title", "typeTitle", "class_name", "className", "vod_class_name",
+            "vod_type_name", "cate_name", "cateName", "display_name", "displayName",
+            "name_id", "name_en", "name_ja", "name_cn", "label", "text"
+        )
+
+        private val categoryContainerKeys = listOf(
+            "category", "type", "class", "info", "data", "meta", "attributes"
+        )
+
+        private fun categoryDisplayName(value: JSONObject): String? {
+            fun find(source: JSONObject, depth: Int): String? {
+                if (depth > 3) return null
+                for (key in categoryNameKeys) {
+                    val candidate = source.opt(key) ?: continue
+                    val text = when (candidate) {
+                        is String -> candidate.trim()
+                        is Number -> ""
+                        is JSONObject -> categoryDisplayName(candidate)
+                        is JSONArray -> (0 until minOf(candidate.length(), 8))
+                            .mapNotNull { index -> candidate.optJSONObject(index)?.let(::categoryDisplayName) }
+                            .firstOrNull()
+                        else -> ""
+                    }
+                    if (text.isNotBlank() && text != "null") return text
+                }
+                for (key in categoryContainerKeys) {
+                    when (val nested = source.opt(key)) {
+                        is JSONObject -> find(nested, depth + 1)?.let { return it }
+                        is JSONArray -> for (index in 0 until minOf(nested.length(), 8)) {
+                            nested.optJSONObject(index)?.let { find(it, depth + 1) }?.let { return it }
+                        }
+                    }
+                }
+                return null
+            }
+            return find(value, 0)
+        }
         }
     }
 }
@@ -247,7 +293,8 @@ internal object DdtvProtocolCodec {
     fun decodeResponse(
         response: JSONObject,
         key: ByteArray,
-        publicKey: PublicKey
+        publicKey: PublicKey,
+        requireSignature: Boolean = false
     ): Any {
         val code = response.optInt("code", 15)
         if (code != 0 && code != 200) {
@@ -255,7 +302,10 @@ internal object DdtvProtocolCodec {
         }
 
         val plainText = decryptPayload(response.getString("data"), key)
-        val signatureText = response.optString("s", "")
+        val signatureText = response.optString("s", "").trim()
+        if (requireSignature && signatureText.isEmpty()) {
+            throw IOException("Tanda tangan respons DDTV tidak tersedia.")
+        }
         if (signatureText.isNotEmpty()) {
             val signatureBytes = runCatching { DdtvBase64.decode(signatureText) }
                 .getOrElse { throw IOException("Tanda tangan respons DDTV bukan Base64 yang valid.", it) }
