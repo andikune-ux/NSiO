@@ -3006,11 +3006,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 startPlaybackProgressPersistence(item)
                 "Memutar ${item.title} melalui ${entry.name}."
             }.onSuccess { message ->
-                showStatus(message)
+                if (_currentlyPlaying.value?.id == item.id) showStatus(message)
             }.onFailure { error ->
-                if (_currentlyPlaying.value?.id == item.id) _currentlyPlaying.value = null
-                _playbackPreparationMessage.value = null
-                showStatus("CloudStream gagal memutar '${item.title}': ${error.localizedMessage ?: "sumber tidak tersedia"}")
+                // A slower provider result must never replace the state of a newer selection.
+                if (_currentlyPlaying.value?.id == item.id) {
+                    val message = "CloudStream gagal memutar '${item.title}': ${error.localizedMessage ?: "sumber tidak tersedia"}"
+                    _playbackPreparationMessage.value = null
+                    player.reportError(message)
+                    showStatus(message)
+                }
             }
         }
     }
