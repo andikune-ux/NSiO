@@ -148,6 +148,24 @@ class DdtvProtocolTest {
     }
 
     @Test
+    fun streamResolverAddsSignedMirrorsAfterTheExactServerUrl() {
+        val signature = fakeSig("movie_123")
+        val streams = DdtvStreamResolver.resolve(
+            JSONObject()
+                .put("code", "movie_123")
+                .put("domain", "v8.ddtvhd.com"),
+            JSONObject()
+                .put("sig", signature)
+                .put("data", JSONObject().put("play_url", "https://v8.ddtvhd.com/movie_123/index.m3u8"))
+        )
+
+        assertEquals("https://v8.ddtvhd.com/movie_123/index.m3u8", streams.first().url)
+        assertTrue(streams.size > 1)
+        assertTrue(streams.all { it.manifestType == "hls" })
+        assertTrue(streams.all { it.headers["Authorization"] == signature })
+    }
+
+    @Test
     fun streamResolverSupportsNestedUrlArraysAndProgressiveMedia() {
         val streams = DdtvStreamResolver.resolve(
             JSONObject(),
