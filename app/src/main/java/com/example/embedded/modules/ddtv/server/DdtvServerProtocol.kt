@@ -60,7 +60,7 @@ data class DdtvCategory(
             "name", "title", "category_name", "categoryName", "type_name", "typeName",
             "type_title", "typeTitle", "class_name", "className", "vod_class_name",
             "vod_type_name", "cate_name", "cateName", "display_name", "displayName",
-            "name_id", "name_en", "name_ja", "name_cn", "label", "text"
+            "name_id", "name_en", "name_ja", "name_cn", "label", "text", "value", "description", "desc"
         )
 
         private val categoryContainerKeys = listOf(
@@ -77,8 +77,13 @@ data class DdtvCategory(
                         is Number -> ""
                         is JSONObject -> find(candidate, depth + 1)
                         is JSONArray -> (0 until minOf(candidate.length(), 8))
-                            .mapNotNull { index -> candidate.optJSONObject(index)?.let { find(it, depth + 1) } }
-                            .firstOrNull()
+                            .mapNotNull { index ->
+                                when (val entry = candidate.opt(index)) {
+                                    is JSONObject -> find(entry, depth + 1)
+                                    is String -> entry.trim().takeIf { it.isNotBlank() && it != "null" }
+                                    else -> null
+                                }
+                            }.firstOrNull()
                         else -> ""
                     }
                     if (text.isNotBlank() && text != "null") return text
