@@ -36,7 +36,9 @@ data class MultiviewResolvedSource(
     val isLive: Boolean = false,
     val cloudStream: CloudStreamStream? = null,
     val pluginStreams: List<CloudStreamStream> = emptyList(),
-    val mediaItem: MediaItem? = null
+    val mediaItem: MediaItem? = null,
+    /** Image sources are rendered by Compose/Coil, never sent to the video decoder. */
+    val isImage: Boolean = false
 )
 
 sealed interface MultiviewResolveResult {
