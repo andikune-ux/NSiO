@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,8 +82,8 @@ import com.example.data.plugin.CloudStreamSearchItem
 import com.example.player.CS3IPlayer
 import com.example.player.multiview.CloudStreamMultiviewAdapter
 import com.example.player.multiview.GoogleDriveMultiviewAdapter
-import com.example.player.multiview.HttpFileServerMultiviewAdapter
 import com.example.player.multiview.LocalFileMultiviewAdapter
+import com.example.player.multiview.TelegramMultiviewAdapter
 import com.example.player.multiview.MultiviewResolveResult
 import com.example.player.multiview.MultiviewResolvedSource
 import com.example.player.multiview.MultiviewSlotStatus
@@ -116,6 +117,7 @@ fun MultiviewScreen(
     val scope = rememberCoroutineScope()
     val mediaItems by viewModel.mediaList.collectAsState()
     val activeProfile by viewModel.activeProfile.collectAsState()
+    val isTelegramUnlocked by viewModel.isTelegramUnlocked.collectAsState()
     val pluginRepositories by viewModel.pluginManager.repositories.collectAsState()
     val players = remember {
         mutableStateListOf<CS3IPlayer>().apply { repeat(4) { add(CS3IPlayer(context.applicationContext, scope, manageMediaSessionService = false)) } }
@@ -137,7 +139,7 @@ fun MultiviewScreen(
             listOf(
                 GoogleDriveMultiviewAdapter(),
                 LocalFileMultiviewAdapter(),
-                HttpFileServerMultiviewAdapter(),
+                TelegramMultiviewAdapter(),
                 CloudStreamMultiviewAdapter { item ->
                     val streams = viewModel.resolveCloudStreamForMultiview(item)
                     val selected = streams.maxByOrNull { it.quality }
@@ -473,7 +475,7 @@ fun MultiviewScreen(
             MultiviewSourceKind.GOOGLE_DRIVE -> mediaItems.filter { MediaSourceClassifier.isDriveMedia(it) }
             MultiviewSourceKind.CLOUDSTREAM -> mediaItems.filter { it.sourceType == "CLOUDSTREAM" && it.pluginId.isNotBlank() }
             MultiviewSourceKind.LOCAL_FILE -> mediaItems.filter { it.sourceType == "FILE" || it.url.startsWith("content://") || it.url.startsWith("file://") }
-            MultiviewSourceKind.FILE_SERVER -> emptyList()
+            MultiviewSourceKind.TELEGRAM -> if (isTelegramUnlocked) mediaItems.filter { it.sourceType.startsWith("TELEGRAM", true) && it.type.equals("VIDEO", true) } else emptyList()
         }
         AlertDialog(
             onDismissRequest = { pickerSlot = null },
@@ -483,14 +485,17 @@ fun MultiviewScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(
                             MultiviewSourceKind.GOOGLE_DRIVE to "Drive",
+                            MultiviewSourceKind.TELEGRAM to "Telegram",
                             MultiviewSourceKind.CLOUDSTREAM to "Plugin",
-                            MultiviewSourceKind.LOCAL_FILE to "Lokal",
-                            MultiviewSourceKind.FILE_SERVER to "Server"
+                            MultiviewSourceKind.LOCAL_FILE to "Lokal"
                         ).forEach { (kind, label) ->
                             TextButton(onClick = { pickerKind = kind }) {
                                 Text(label, color = if (pickerKind == kind) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                    }
+                    if (pickerKind == MultiviewSourceKind.TELEGRAM && !isTelegramUnlocked) {
+                        Text("Playlist Telegram terkunci. Buka Daftar Playlist dan verifikasi PIN NSiO terlebih dahulu.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     if (pickerKind == MultiviewSourceKind.LOCAL_FILE) {
                         TextButton(onClick = { localPicker.launch(arrayOf("video/*", "audio/*")) }) {
@@ -572,7 +577,7 @@ fun MultiviewScreen(
                                 MultiviewSourceKind.GOOGLE_DRIVE -> "Belum ada media Google Drive di koleksi NSiO."
                                 MultiviewSourceKind.CLOUDSTREAM -> "Belum ada riwayat atau item CloudStream tersimpan. Pilih konten plugin terlebih dahulu dari katalog NSiO."
                                 MultiviewSourceKind.LOCAL_FILE -> "Pilih file dari File Manager di atas."
-                                MultiviewSourceKind.FILE_SERVER -> "Sumber server HTTP/HTTPS untuk MultiView belum diaktifkan."
+                                MultiviewSourceKind.TELEGRAM -> if (isTelegramUnlocked) "Belum ada video Telegram di playlist NSiO." else "Verifikasi PIN Telegram untuk membuka koleksi video."
                             },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
@@ -619,7 +624,7 @@ fun MultiviewScreen(
                                                         MultiviewSourceKind.GOOGLE_DRIVE -> Icons.Default.Cloud
                                                         MultiviewSourceKind.CLOUDSTREAM -> Icons.Default.Extension
                                                         MultiviewSourceKind.LOCAL_FILE -> Icons.Default.FolderOpen
-                                                        MultiviewSourceKind.FILE_SERVER -> Icons.Default.Cloud
+                                                        MultiviewSourceKind.TELEGRAM -> Icons.Default.Send
                                                     },
                                                     contentDescription = null,
                                                     tint = Color(0xFF8DE7FF)
