@@ -83,6 +83,24 @@ data class DdtvCategory(
                     }
                     if (text.isNotBlank() && text != "null") return text
                 }
+                val keys = source.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val normalizedKey = key.lowercase(Locale.ROOT)
+                    val isNameLike = normalizedKey.contains("name") ||
+                        normalizedKey.contains("title") ||
+                        normalizedKey.contains("label") ||
+                        normalizedKey.contains("text") ||
+                        normalizedKey in setOf("category", "type", "class", "cate")
+                    if (!isNameLike || key in categoryNameKeys) continue
+                    val candidate = source.opt(key)
+                    if (candidate is String) {
+                        val text = candidate.trim()
+                        if (text.isNotBlank() && text != "null" && !text.matches(Regex("\\d+"))) {
+                            return text
+                        }
+                    }
+                }
                 for (key in categoryContainerKeys) {
                     when (val nested = source.opt(key)) {
                         is JSONObject -> find(nested, depth + 1)?.let { return it }
@@ -94,7 +112,6 @@ data class DdtvCategory(
                 return null
             }
             return find(value, 0)
-        }
         }
     }
 }
