@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_lint }}
     concurrency:
-      group: nsio-ci-${{ github.job }}-${{ github.ref }}
+      group: nsio-ci-lint-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_unit_tests }}
     concurrency:
-      group: nsio-ci-${{ github.job }}-${{ github.ref }}
+      group: nsio-ci-unit_tests-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -106,7 +106,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_dependency_report }}
     concurrency:
-      group: nsio-ci-${{ github.job }}-${{ github.ref }}
+      group: nsio-ci-dependency_report-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -132,7 +132,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_build }}
     concurrency:
-      group: nsio-ci-${{ github.job }}-${{ github.ref }}
+      group: nsio-ci-build-${{ github.ref }}
       cancel-in-progress: true
     outputs:
       version_tag: ${{ steps.version.outputs.version_tag }}
@@ -262,7 +262,7 @@ jobs:
     needs: [build]
     if: ${{ always() && needs.build.result == 'success' }}
     concurrency:
-      group: nsio-ci-${{ github.job }}-${{ github.ref }}
+      group: nsio-ci-apk_validation-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/download-artifact@v4
@@ -284,7 +284,7 @@ jobs:
     needs: [build]
     if: ${{ always() && needs.build.result == 'success' }}
     concurrency:
-      group: nsio-ci-${{ github.job }}-${{ github.ref }}
+      group: nsio-ci-size_report-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/download-artifact@v4
