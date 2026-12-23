@@ -3,6 +3,8 @@ package com.example.player.multiview
 import android.net.Uri
 import com.example.data.model.MediaItem
 import com.example.player.normalizePlaybackUrl
+import com.example.data.telegram.telegramPlaybackMimeType
+import com.example.data.telegram.telegramPlaybackUrl
 
 /** Public Google Drive links reuse NSiO's existing URL normalization policy. */
 class GoogleDriveMultiviewAdapter : MultiviewSourceAdapter {
@@ -84,26 +86,37 @@ class CloudStreamMultiviewAdapter(
 }
 
 /**
- * HTTP/HTTPS server adapter is a forward-compatible entry point. SMB and WebDAV
- * require dedicated protocol clients and are deliberately not treated as HTTP URLs.
+ * Telegram catalog rows are resolved through the canonical TDLib media URI.
+ * Never fall back to an old CDN URL: Telegram playback must use message identity.
  */
-class HttpFileServerMultiviewAdapter : MultiviewSourceAdapter {
-    override val kind = MultiviewSourceKind.FILE_SERVER
+class TelegramMultiviewAdapter : MultiviewSourceAdapter {
+    override val kind = MultiviewSourceKind.TELEGRAM
 
     override suspend fun resolve(request: MultiviewSourceRequest): MultiviewResolveResult {
-        val raw = request.uri?.toString() ?: request.mediaItem?.url.orEmpty()
-        val uri = runCatching { Uri.parse(raw) }.getOrNull()
-        if (uri == null || (uri.scheme != "http" && uri.scheme != "https") || uri.host.isNullOrBlank()) {
-            return MultiviewResolveResult.Failure(
-                "File Server belum dikonfigurasi. Adapter HTTP/HTTPS disiapkan; SMB dan WebDAV memerlukan konektor tersendiri."
+        val item = request.mediaItem
+            ?: return MultiviewResolveResult.Failure("Pilih video dari koleksi Telegram NSiO.")
+        if (!item.sourceType.startsWith("TELEGRAM", ignoreCase = true)) {
+            return MultiviewResolveResult.Failure("Item yang dipilih bukan media Telegram.")
+        }
+        if (!item.type.equals("VIDEO", ignoreCase = true)) {
+            return MultiviewResolveResult.Failure("MultiView Telegram hanya mendukung video.")
+        }
+        val telegramUrl = telegramPlaybackUrl(item.url, item.extraInfo)
+            ?: return MultiviewResolveResult.Failure(
+                "Identitas pesan Telegram belum lengkap. Sinkronkan ulang playlist Telegram terlebih dahulu."
             )
+        val declaredMimeType = item.extraInfo.split('&').firstNotNullOfOrNull { part ->
+            part.takeIf { it.startsWith("mimeType=", ignoreCase = true) }
+                ?.substringAfter('=')
+                ?.takeIf { it.isNotBlank() }
         }
         return MultiviewResolveResult.Success(
             MultiviewResolvedSource(
-                uri = uri,
-                title = request.displayName.ifBlank { request.mediaItem?.title ?: uri.lastPathSegment ?: "File Server" },
-                requestHeaders = parseSourceHeaders(request.mediaItem),
-                sourceKind = kind
+                uri = Uri.parse(telegramUrl),
+                title = request.displayName.ifBlank { item.title.ifBlank { "Video Telegram" } },
+                mimeType = telegramPlaybackMimeType(declaredMimeType, telegramUrl),
+                sourceKind = kind,
+                mediaItem = item
             )
         )
     }
