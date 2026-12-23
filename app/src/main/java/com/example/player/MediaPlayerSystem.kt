@@ -133,6 +133,7 @@ interface IPlayer {
     fun retry()
     fun playFallback(customTitle: String? = null)
     fun clearError()
+    fun reportError(message: String)
     fun release()
 }
 
@@ -249,7 +250,7 @@ class CS3IPlayer(
     init {
         val preferences = context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
         // Keep audio synchronization preference across app launches and player recreation.
-        audioDelayMs = preferences.getInt("audio_delay_ms", 0).coerceIn(-2000, 2000)
+        audioDelayMs = preferences.getInt("audio_delay_ms", 0).coerceIn(-500, 500)
         subtitleDelayMs = preferences.getInt("subtitle_delay_ms", 0).coerceIn(-5000, 5000)
         audioCompressorEnabled = preferences.getBoolean("audio_compressor_enabled", false)
         equalizerGainsDb = preferences.getString("equalizer_gains_db", null)
@@ -1377,6 +1378,17 @@ class CS3IPlayer(
         _playerState.value = _playerState.value.copy(error = null)
     }
 
+    override fun reportError(message: String) {
+        val safeMessage = message.trim().ifBlank { "Sumber media tidak dapat diputar." }
+        exoPlayer?.pause()
+        _playerState.value = _playerState.value.copy(
+            isPlaying = false,
+            isBuffering = false,
+            playbackEnded = false,
+            error = safeMessage
+        )
+    }
+
     override fun togglePlayPause() {
         exoPlayer?.let { player ->
             if (player.isPlaying) {
@@ -1541,7 +1553,7 @@ class CS3IPlayer(
     }
 
     override fun setAudioDelay(delayMs: Int) {
-        val safeDelay = delayMs.coerceIn(-2000, 2000)
+        val safeDelay = delayMs.coerceIn(-500, 500)
         if (safeDelay == audioDelayMs) return
         audioDelayMs = safeDelay
         context.getSharedPreferences("nsio_player_preferences", Context.MODE_PRIVATE)
@@ -1570,7 +1582,8 @@ class CS3IPlayer(
             mimeType = lastMimeType,
             externalSubtitles = lastExternalSubtitles,
             videoInterceptor = lastVideoInterceptor,
-            pluginStreams = lastPluginStreams
+            pluginStreams = lastPluginStreams,
+            mediaCacheKey = lastMediaCacheKey
         )
         exoPlayer?.setPlaybackSpeed(speed)
         exoPlayer?.volume = volume
