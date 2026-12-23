@@ -88,9 +88,13 @@ class DdtvProtocolTest {
         val nested = DdtvCategory.fromJson(
             JSONObject().put("id", "series").put("category", JSONObject().put("display_name", "Serial"))
         )
+        val dynamic = DdtvCategory.fromJson(
+            JSONObject().put("id", "documentary").put("category_title", "Dokumenter")
+        )
 
         assertEquals("Film", camelCase.name)
         assertEquals("Serial", nested.name)
+        assertEquals("Dokumenter", dynamic.name)
     }
 
     @Test
