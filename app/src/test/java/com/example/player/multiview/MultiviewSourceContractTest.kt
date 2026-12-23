@@ -68,6 +68,17 @@ class MultiviewSourceContractTest {
             resolved.uri.toString()
         )
         assertTrue(invalid is MultiviewResolveResult.Failure)
+
+        val photo = adapter.resolve(MultiviewSourceRequest(
+            kind = MultiviewSourceKind.GOOGLE_DRIVE,
+            mediaItem = MediaItem(
+                id = "drive-photo", profileId = "profile", title = "Foto NSiO",
+                url = "https://drive.google.com/file/d/photo-id/view",
+                type = "PHOTO", sourceType = "DRIVE"
+            )
+        ))
+        assertTrue(photo is MultiviewResolveResult.Success)
+        assertTrue((photo as MultiviewResolveResult.Success).source.isImage)
     }
 
     @Test
@@ -78,6 +89,16 @@ class MultiviewSourceContractTest {
         )
         assertTrue(result is MultiviewResolveResult.Success)
         assertEquals(uri, (result as MultiviewResolveResult.Success).source.uri)
+
+        val photoItem = MediaItem(
+            id = "local-photo", profileId = "profile", title = "Foto lokal",
+            url = uri.toString(), type = "PHOTO", sourceType = "FILE"
+        )
+        val photo = LocalFileMultiviewAdapter().resolve(MultiviewSourceRequest(
+            kind = MultiviewSourceKind.LOCAL_FILE, uri = uri, mediaItem = photoItem
+        ))
+        assertTrue(photo is MultiviewResolveResult.Success)
+        assertTrue((photo as MultiviewResolveResult.Success).source.isImage)
     }
 
     @Test
