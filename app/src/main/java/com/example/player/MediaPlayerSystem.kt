@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.io.IOException
 import com.example.player.multiview.MultiviewResolvedSource
+import com.example.player.multiview.MultiviewSourceKind
 
 data class PlayerTrackOption(
     val id: String,
@@ -1099,7 +1100,10 @@ class CS3IPlayer(
      */
     fun playResolvedMultiviewSource(source: MultiviewResolvedSource) {
         val plugin = source.cloudStream
-        val cacheKey = source.mediaItem?.let { it.sourceType + ":" + it.id }
+        val cacheKey = source.mediaItem?.let { item ->
+            if (source.sourceKind == MultiviewSourceKind.TELEGRAM) "telegram:${item.id}"
+            else item.sourceType + ":" + item.id
+        }
         playWithMimeType(
             url = source.uri.toString(),
             title = source.title,
