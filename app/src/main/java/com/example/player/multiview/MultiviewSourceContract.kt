@@ -16,7 +16,7 @@ enum class MultiviewSourceKind {
     GOOGLE_DRIVE,
     CLOUDSTREAM,
     LOCAL_FILE,
-    FILE_SERVER
+    TELEGRAM
 }
 
 data class MultiviewSourceRequest(
