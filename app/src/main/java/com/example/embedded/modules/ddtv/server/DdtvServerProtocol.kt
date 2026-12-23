@@ -488,6 +488,10 @@ internal object DdtvStreamResolver {
         }
         if (resolved.isEmpty()) {
             resolved.addAll(buildServerPlaybackUrls(video, detail, signature, bases))
+        } else if (signaturePath(signature) != null) {
+            // Keep the exact server URL first, then add signed DDTV mirrors.
+            // The player can automatically try these if the primary CDN is stale.
+            resolved.addAll(buildServerPlaybackUrls(video, detail, signature, bases))
         }
         if (resolved.isEmpty()) {
             throw IOException("Respons detail DDTV tidak memuat URL streaming yang valid. Server tidak memberikan link pemutaran.")
