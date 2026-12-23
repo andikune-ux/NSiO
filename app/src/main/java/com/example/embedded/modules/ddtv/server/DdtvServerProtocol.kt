@@ -60,7 +60,7 @@ data class DdtvCategory(
             "name", "title", "category_name", "categoryName", "type_name", "typeName",
             "type_title", "typeTitle", "class_name", "className", "vod_class_name",
             "vod_type_name", "cate_name", "cateName", "display_name", "displayName",
-            "name_id", "name_en", "name_ja", "name_cn", "label", "text", "value", "description", "desc"
+            "name_id", "name_en", "name_ja", "name_cn", "label", "text", "value"
         )
 
         private val categoryContainerKeys = listOf(
