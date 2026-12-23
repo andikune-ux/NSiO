@@ -20,13 +20,13 @@ class MultiviewSourceContractTest {
         val registry = MultiviewSourceRegistry(listOf(GoogleDriveMultiviewAdapter(), LocalFileMultiviewAdapter()))
         assertTrue(registry.supports(MultiviewSourceKind.GOOGLE_DRIVE))
         assertTrue(registry.supports(MultiviewSourceKind.LOCAL_FILE))
-        assertFalse(registry.supports(MultiviewSourceKind.FILE_SERVER))
+        assertFalse(registry.supports(MultiviewSourceKind.TELEGRAM))
     }
 
     @Test
     fun registryReturnsFailureForAnUnregisteredAdapter() = runBlocking {
         val result = MultiviewSourceRegistry(emptyList()).resolve(
-            MultiviewSourceRequest(kind = MultiviewSourceKind.FILE_SERVER)
+            MultiviewSourceRequest(kind = MultiviewSourceKind.TELEGRAM)
         )
         assertTrue(result is MultiviewResolveResult.Failure)
         assertTrue((result as MultiviewResolveResult.Failure).reason.contains("belum tersedia"))
@@ -82,18 +82,33 @@ class MultiviewSourceContractTest {
     }
 
     @Test
-    fun fileServerAdapterAcceptsHttpAndRejectsUnsupportedProtocols() = runBlocking {
-        val adapter = HttpFileServerMultiviewAdapter()
-        val http = adapter.resolve(MultiviewSourceRequest(
-            kind = MultiviewSourceKind.FILE_SERVER,
-            uri = Uri.parse("https://media.example.com/movie.mp4")
-        ))
-        val smb = adapter.resolve(MultiviewSourceRequest(
-            kind = MultiviewSourceKind.FILE_SERVER,
-            uri = Uri.parse("smb://nas.example.com/movie.mp4")
-        ))
-        assertTrue(http is MultiviewResolveResult.Success)
-        assertTrue(smb is MultiviewResolveResult.Failure)
+    fun telegramAdapterUsesCanonicalTdlibMediaUriAndRejectsNonVideoItems() = runBlocking {
+        val adapter = TelegramMultiviewAdapter()
+        val video = MediaItem(
+            id = "telegram-video",
+            profileId = "profile",
+            title = "Video Telegram",
+            url = "https://expired-cdn.example/video.mp4",
+            type = "VIDEO",
+            sourceType = "TELEGRAM",
+            extraInfo = "chatId=-100123&messageId=456&fileId=789&mimeType=video/mp4"
+        )
+        val resolved = adapter.resolve(
+            MultiviewSourceRequest(kind = MultiviewSourceKind.TELEGRAM, mediaItem = video)
+        )
+        assertTrue(resolved is MultiviewResolveResult.Success)
+        val source = (resolved as MultiviewResolveResult.Success).source
+        assertEquals(MultiviewSourceKind.TELEGRAM, source.sourceKind)
+        assertEquals("telegram://media/-100123/456/789.mp4", source.uri.toString())
+        assertEquals("video/mp4", source.mimeType)
+
+        val photo = adapter.resolve(
+            MultiviewSourceRequest(
+                kind = MultiviewSourceKind.TELEGRAM,
+                mediaItem = video.copy(type = "PHOTO")
+            )
+        )
+        assertTrue(photo is MultiviewResolveResult.Failure)
     }
 
     @Test
