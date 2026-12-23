@@ -40,8 +40,12 @@ data class DdtvCategory(
                 }
             val videoType = value.optInt("video_type", value.optInt("type", value.optInt("vod_type", 0)))
             val id = sequenceOf("id", "category", "category_id", "type_id", "class_id", "cate_id")
-                .map { value.opt(it)?.takeUnless { item -> item == JSONObject.NULL }?.toString()?.trim().orEmpty() }
-                .firstOrNull { it.isNotBlank() && it != "[]" && it != "{}" }
+                .mapNotNull { key ->
+                    value.opt(key)?.takeUnless { item ->
+                        item == JSONObject.NULL || item is JSONObject || item is JSONArray
+                    }?.toString()?.trim()
+                }
+                .firstOrNull { it.isNotBlank() && it != "null" }
                 ?: ""
             val name = categoryDisplayName(value)
                 ?: when {
@@ -71,9 +75,9 @@ data class DdtvCategory(
                     val text = when (candidate) {
                         is String -> candidate.trim()
                         is Number -> ""
-                        is JSONObject -> categoryDisplayName(candidate)
+                        is JSONObject -> find(candidate, depth + 1)
                         is JSONArray -> (0 until minOf(candidate.length(), 8))
-                            .mapNotNull { index -> candidate.optJSONObject(index)?.let(::categoryDisplayName) }
+                            .mapNotNull { index -> candidate.optJSONObject(index)?.let { find(it, depth + 1) } }
                             .firstOrNull()
                         else -> ""
                     }
