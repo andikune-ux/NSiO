@@ -81,6 +81,57 @@ class DdtvProtocolTest {
     }
 
     @Test
+    fun categoryParserSupportsAlternateAndNestedDisplayNames() {
+        val camelCase = DdtvCategory.fromJson(
+            JSONObject().put("id", "movies").put("typeName", "Film")
+        )
+        val nested = DdtvCategory.fromJson(
+            JSONObject().put("id", "series").put("category", JSONObject().put("display_name", "Serial"))
+        )
+
+        assertEquals("Film", camelCase.name)
+        assertEquals("Serial", nested.name)
+    }
+
+    @Test
+    fun categoryParserUsesDistinctFallbackWhenServerOmitsName() {
+        val first = DdtvCategory.fromJson(
+            JSONObject().put("id", "12").put("video_type", 1)
+        )
+        val second = DdtvCategory.fromJson(
+            JSONObject().put("id", "18").put("video_type", 1)
+        )
+
+        assertEquals("Kategori 12", first.name)
+        assertEquals("Kategori 18", second.name)
+        assertFalse(first.name == second.name)
+    }
+
+    @Test
+    fun encryptedApiResponseRequiresRsaSignature() {
+        val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val encrypted = DdtvProtocolCodec.encryptPayload(
+            """{"ok":true}""",
+            aesKey,
+            ByteArray(16) { it.toByte() }
+        )
+        val response = JSONObject().put("code", 200).put("data", encrypted)
+
+        var rejected = false
+        try {
+            DdtvProtocolCodec.decodeResponse(
+                response,
+                aesKey,
+                pair.public,
+                requireSignature = true
+            )
+        } catch (_: IOException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+    }
+
+    @Test
     fun streamResolverUsesExactPlaybackUrlReturnedByServer() {
         val streams = DdtvStreamResolver.resolve(
             JSONObject().put("code", "movie_123"),
