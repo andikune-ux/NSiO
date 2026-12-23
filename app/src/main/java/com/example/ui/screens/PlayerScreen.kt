@@ -2241,10 +2241,12 @@ fun PlayerScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = {
-                                        if (media.sourceType.startsWith("TELEGRAM", ignoreCase = true)) {
-                                            viewModel.refreshTelegramSourceAndResume(media)
-                                        } else {
-                                            viewModel.player.retry()
+                                        when {
+                                            media.sourceType.startsWith("TELEGRAM", ignoreCase = true) ->
+                                                viewModel.refreshTelegramSourceAndResume(media)
+                                            media.sourceType.equals("CLOUDSTREAM", ignoreCase = true) ->
+                                                viewModel.playMedia(media)
+                                            else -> viewModel.player.retry()
                                         }
                                     },
                                     modifier = Modifier
