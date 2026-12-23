@@ -792,7 +792,7 @@ private fun MultiviewPanel(
                     slot.source != null -> "Siap / dijeda"
                     else -> "Kosong"
                 },
-                color = if (slot.status == MultiviewSlotStatus.ERROR || playerState.error != null) Color(0xFFFF9A9A) else Color(0xFF9AAABD),
+                color = if (slot.status == MultiviewSlotStatus.ERROR || (slot.source?.isImage != true && playerState.error != null)) Color(0xFFFF9A9A) else Color(0xFF9AAABD),
                 style = MaterialTheme.typography.labelSmall
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
