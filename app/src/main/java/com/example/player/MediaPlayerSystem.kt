@@ -1095,8 +1095,8 @@ class CS3IPlayer(
     }
 
     /**
-     * Keeps Multiview's CloudStream metadata and cache identity conversion next to
-     * the player API, avoiding a fragile cross-screen call with plugin class types.
+     * Keeps Multiview's source-specific cache identity conversion next to the player API,
+     * including Telegram's dedicated TDLib data source.
      */
     fun playResolvedMultiviewSource(source: MultiviewResolvedSource) {
         val plugin = source.cloudStream
