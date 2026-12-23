@@ -612,7 +612,7 @@ fun PlayerScreen(
         }
         sessionManager?.addSessionManagerListener(listener, CastSession::class.java)
         sessionManager?.currentCastSession?.takeIf { it.isConnected }?.let { session ->
-            if (sendCurrentMedia(session)) viewModel.player.pause()
+            sendCurrentMedia(session)
         }
         onDispose { sessionManager?.removeSessionManagerListener(listener, CastSession::class.java) }
     }
