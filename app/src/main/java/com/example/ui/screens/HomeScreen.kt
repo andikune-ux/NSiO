@@ -2335,6 +2335,41 @@ fun HomeScreen(
                         .verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // Keep the DDTV server catalog separate from NSiO's quick media playlist.
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            "SERVER" to "Server DDTV",
+                            "ALL" to "Playlist Cepat",
+                            "DRIVE" to "Google Drive",
+                            "CLOUDSTREAM" to "CloudStream",
+                            "FILE" to "File Lokal"
+                        ).forEach { (source, label) ->
+                            val selected = ddtvSourceFilter == source
+                            TextButton(
+                                onClick = {
+                                    ddtvSourceFilter = source
+                                    ddtvDetailVideo = null
+                                    ddtvDetailPayload = null
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    )
+                            ) {
+                                Material3Text(
+                                    label,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
                     if (ddtvSourceFilter == "SERVER") {
                         Material3Text(
                             "Jelajahi katalog DDTV dan pilih konten untuk melihat detail atau memutarnya.",
