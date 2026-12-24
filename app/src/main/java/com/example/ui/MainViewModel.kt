@@ -82,6 +82,11 @@ data class CloudStreamDetailState(
     val error: String? = null
 )
 
+data class CloudStreamPlayerCatalog(
+    val entry: com.example.data.plugin.CloudStreamPluginEntry,
+    val content: com.example.data.plugin.CloudStreamContent
+)
+
 data class TikTodBackgroundSession(
     val profileId: String,
     val category: Int,
@@ -417,6 +422,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val cloudStreamDetailRequestId: StateFlow<Long> = _cloudStreamDetailRequestId.asStateFlow()
     private var cloudStreamDetailJob: Job? = null
     private var cloudStreamDetailRetryAction: (() -> Unit)? = null
+
+    private val _cloudStreamPlayerCatalog = MutableStateFlow<CloudStreamPlayerCatalog?>(null)
+    val cloudStreamPlayerCatalog: StateFlow<CloudStreamPlayerCatalog?> = _cloudStreamPlayerCatalog.asStateFlow()
+
+    fun setCloudStreamPlayerCatalog(
+        entry: com.example.data.plugin.CloudStreamPluginEntry?,
+        content: com.example.data.plugin.CloudStreamContent?
+    ) {
+        _cloudStreamPlayerCatalog.value = if (entry != null && content != null && content.episodes.isNotEmpty()) {
+            CloudStreamPlayerCatalog(entry, content)
+        } else null
+    }
+
+    fun playCloudStreamCatalogEpisode(episode: com.example.data.plugin.CloudStreamEpisodeItem) {
+        val catalog = _cloudStreamPlayerCatalog.value ?: return
+        val content = catalog.content
+        if (episode !in content.episodes || episode.data.isBlank()) {
+            showStatus("Data episode tidak tersedia.")
+            return
+        }
+        val label = listOfNotNull(
+            episode.season?.let { "S$it" },
+            episode.episode?.let { "E$it" },
+            episode.name.takeIf { it.isNotBlank() }
+        ).joinToString(" • ").ifBlank { "Episode" }
+        val poster = episode.posterUrl?.takeIf { it.isNotBlank() } ?: content.posterUrl
+        val metadata = content.externalIds + buildMap {
+            episode.season?.let { put("season", it.toString()) }
+            episode.episode?.let { put("episode", it.toString()) }
+        }
+        beginCloudStreamPlaybackPreparation(content.url, label, poster, "CloudStream • Episode")
+        viewModelScope.launch {
+            runCatching {
+                val streams = pluginManager.loadCloudStreamLinks(catalog.entry, content.providerName, episode.data)
+                    .filter { it.url.isNotBlank() }
+                val stream = streams.maxByOrNull { it.quality }
+                    ?: throw IllegalStateException("Provider tidak menemukan sumber episode yang dapat diputar.")
+                val headers = stream.headers.toMutableMap().apply {
+                    if (stream.referer.isNotBlank() && keys.none { it.equals("Referer", true) }) put("Referer", stream.referer)
+                }
+                val streamType = stream.streamType.substringAfterLast('.').uppercase()
+                val extension = runCatching { java.net.URI(stream.url).path.substringAfterLast('.', "").uppercase() }.getOrDefault("")
+                val mimeType = when {
+                    streamType in setOf("M3U8", "HLS") || extension == "M3U8" -> "application/x-mpegURL"
+                    streamType in setOf("DASH", "MPD") || extension == "MPD" -> "application/dash+xml"
+                    streamType == "MP4" || extension == "MP4" -> "video/mp4"
+                    streamType == "WEBM" || extension == "WEBM" -> "video/webm"
+                    streamType in setOf("MKV", "MATROSKA") || extension == "MKV" -> "video/x-matroska"
+                    else -> null
+                }
+                playCloudStreamEpisode(
+                    entry = catalog.entry,
+                    contentUrl = content.url,
+                    providerName = content.providerName,
+                    playbackData = episode.data,
+                    title = label,
+                    posterUrl = poster,
+                    durationMs = (episode.runtimeSeconds?.toLong() ?: 0L) * 1_000L,
+                    streamUrl = stream.url,
+                    requestHeaders = headers,
+                    mimeType = mimeType,
+                    externalSubtitles = stream.subtitles,
+                    extractorData = stream.extractorData,
+                    videoInterceptor = stream.videoInterceptor,
+                    availablePluginStreams = streams,
+                    skipMetadata = metadata
+                )
+            }.onFailure { error ->
+                cancelCloudStreamPlaybackPreparation("Gagal memutar episode: ${error.localizedMessage ?: "sumber tidak tersedia"}")
+            }
+        }
+    }
 
     /** Runs work that must survive a composable leaving the composition. */
     fun launchPersistent(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job =
