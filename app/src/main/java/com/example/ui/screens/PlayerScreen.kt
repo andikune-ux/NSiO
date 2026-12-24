@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.PaddingValues
@@ -223,6 +224,7 @@ fun PlayerScreen(
     var showIOMusPanel by remember { mutableStateOf(false) }
     var showTrackMenu by remember { mutableStateOf(false) }
     var selectedPlayerSetting by remember { mutableStateOf<String?>(null) }
+    var selectedPlayerCategory by remember { mutableStateOf("Video") }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var selectedResizeMode by remember { mutableStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var isFullscreen by remember { mutableStateOf(false) }
@@ -1320,6 +1322,26 @@ fun PlayerScreen(
                     ) {
                         if (selectedPlayerSetting == null) {
                             Text("PENGATURAN PEMUTARAN", color = controlAccentColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            val settingCategories = listOf("Video", "Audio", "Subtitle", "Pemutaran", "Kontrol", "Tampilan", "Info")
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                settingCategories.forEach { category ->
+                                    val selected = selectedPlayerCategory == category
+                                    Text(
+                                        text = category,
+                                        color = if (selected) Color(0xFF07131C) else controlTextColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.clip(RoundedCornerShape(50))
+                                            .background(if (selected) controlAccentColor else Color.White.copy(alpha = 0.10f))
+                                            .clickable { selectedPlayerCategory = category }
+                                            .padding(horizontal = 11.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
                             listOf(
                                 "Kecepatan pemutaran" to "${playerState.playbackSpeed}×",
                                 "Rasio layar" to when (selectedResizeMode) {
@@ -1373,7 +1395,18 @@ fun PlayerScreen(
                                 "Timer tidur" to (if (sleepTimerRemainingSeconds > 0L) "${sleepTimerRemainingSeconds / 60}:${(sleepTimerRemainingSeconds % 60).toString().padStart(2, '0')}" else "Mati"),
                                 "Orientasi layar" to selectedOrientation,
                                 "Kunci kontrol" to if (controlsLocked) "Aktif" else "Mati"
-                            ).forEach { (label, current) ->
+                            ).filter { (label, _) ->
+                                when (selectedPlayerCategory) {
+                                    "Video" -> label in setOf("Kualitas video", "Sumber")
+                                    "Audio" -> label in setOf("Audio", "Audio eksternal", "Bahasa audio", "Audio Delay", "Equalizer 10-band", "Kompresor audio")
+                                    "Subtitle" -> label in setOf("Subtitle", "Bahasa subtitle", "Ukuran subtitle", "Warna subtitle", "Latar subtitle", "Posisi subtitle", "Efek tepi subtitle", "Subtitle Delay")
+                                    "Pemutaran" -> label in setOf("Kecepatan pemutaran", "A-B Repeat", "Timer tidur")
+                                    "Kontrol" -> label in setOf("Kontrol gesture", "Kunci kontrol")
+                                    "Tampilan" -> label in setOf("Rasio layar", "Orientasi layar")
+                                    "Info" -> label == "Info Pemutaran"
+                                    else -> false
+                                }
+                            }.forEach { (label, current) ->
                                 Text(
                                     text = "$label  ·  $current  ›",
                                     color = controlTextColor,
