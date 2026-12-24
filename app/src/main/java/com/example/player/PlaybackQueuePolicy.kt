@@ -53,6 +53,28 @@ internal object PlaybackQueuePolicy {
         return if (shuffle) listOf(current) + videos.filterNot { it.id == currentId }.shuffled(random) else videos
     }
 
+    /** Refreshes metadata while preserving an existing shuffle order. */
+    fun reconcile(
+        items: List<MediaItem>,
+        currentId: String,
+        shuffle: Boolean,
+        previousOrder: List<MediaItem>,
+        random: Random = Random.Default
+    ): List<MediaItem> {
+        val videos = items.asSequence()
+            .filterNot { it.type.equals("PHOTO", ignoreCase = true) }
+            .distinctBy { it.id }
+            .toList()
+        if (!shuffle) return videos
+        val current = videos.firstOrNull { it.id == currentId } ?: return videos
+        val byId = videos.associateBy { it.id }
+        val previousIds = previousOrder.mapTo(mutableSetOf()) { it.id }
+        val retained = previousOrder.mapNotNull { byId[it.id] }
+            .filterNot { it.id == currentId }
+        val added = videos.filter { it.id != currentId && it.id !in previousIds }.shuffled(random)
+        return listOf(current) + retained + added
+    }
+
     fun adjacentIndex(itemCount: Int, currentIndex: Int, direction: Int, repeatAll: Boolean): Int? {
         if (itemCount <= 0 || currentIndex !in 0 until itemCount || direction == 0) return null
         val target = currentIndex + if (direction > 0) 1 else -1
