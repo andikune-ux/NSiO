@@ -1506,6 +1506,11 @@ fun CloudStreamSearchPanel(
     ) {
         resolvingLinks = true
         linkTarget = target
+        if (target == "Film") {
+            viewModel.setCloudStreamPlayerCatalog(null, null)
+        } else {
+            viewModel.setCloudStreamPlayerCatalog(selectedContent?.first, selectedContent?.second)
+        }
         resolvedPlaybackEntry = entry
         resolvedPlaybackProvider = providerName
         resolvedPlaybackData = data
