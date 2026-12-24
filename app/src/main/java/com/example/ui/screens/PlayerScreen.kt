@@ -227,6 +227,7 @@ fun PlayerScreen(
     var seekPreviewMs by remember { mutableStateOf(media.progressMs.coerceAtLeast(0L)) }
     var previewFrame by remember(media.id) { mutableStateOf<Bitmap?>(null) }
     var activeGesture by remember { mutableStateOf<String?>(null) }
+    var isVerticalAdjustmentActive by remember { mutableStateOf(false) }
     var gestureOverlayRevision by remember { mutableStateOf(0) }
     var isRewindingHeld by remember { mutableStateOf(false) }
     var isFastForwardHeld by remember { mutableStateOf(false) }
@@ -678,9 +679,10 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls after 4 seconds of playback
-    LaunchedEffect(showControls, playerState.isPlaying, controlsInteraction) {
-        if (showControls && playerState.isPlaying && playerState.error == null) {
-            delay(4000)
+    LaunchedEffect(showControls, playerState.isPlaying, playerState.error, controlsInteraction, showQueue, isVerticalAdjustmentActive) {
+        // Keep controls visible while the playlist is open or a vertical gesture is active.
+        if (showControls && playerState.isPlaying && playerState.error == null && !showQueue && !isVerticalAdjustmentActive) {
+            delay(4000L)
             showControls = false
         }
     }
@@ -831,6 +833,10 @@ fun PlayerScreen(
                         if (swipeBrightnessEnabled) {
                             var currentBrightness = brightnessLevel
                             detectVerticalDragGestures(
+                                onDragStart = {
+                                    isVerticalAdjustmentActive = true
+                                    revealControls()
+                                },
                                 onVerticalDrag = { change, dragAmount ->
                                     change.consume()
                                     currentBrightness = (currentBrightness - dragAmount / size.height.toFloat()).coerceIn(0.05f, 1f)
@@ -844,8 +850,16 @@ fun PlayerScreen(
                                     gestureOverlayRevision++
                                     showControls = true
                                 },
-                                onDragEnd = { gestureOverlayRevision++ },
-                                onDragCancel = { gestureOverlayRevision++ }
+                                onDragEnd = {
+                                    isVerticalAdjustmentActive = false
+                                    gestureOverlayRevision++
+                                    revealControls()
+                                },
+                                onDragCancel = {
+                                    isVerticalAdjustmentActive = false
+                                    gestureOverlayRevision++
+                                    revealControls()
+                                }
                             )
                         }
                     }
@@ -868,6 +882,10 @@ fun PlayerScreen(
                         if (swipeVolumeEnabled) {
                             var currentVolume = viewModel.player.exoPlayer?.volume ?: playerState.volume
                             detectVerticalDragGestures(
+                                onDragStart = {
+                                    isVerticalAdjustmentActive = true
+                                    revealControls()
+                                },
                                 onVerticalDrag = { change, dragAmount ->
                                     change.consume()
                                     currentVolume = (currentVolume - dragAmount / size.height.toFloat()).coerceIn(0f, 1f)
@@ -877,8 +895,16 @@ fun PlayerScreen(
                                     showControls = true
                                     onShowDualVolumePanel()
                                 },
-                                onDragEnd = { gestureOverlayRevision++ },
-                                onDragCancel = { gestureOverlayRevision++ }
+                                onDragEnd = {
+                                    isVerticalAdjustmentActive = false
+                                    gestureOverlayRevision++
+                                    revealControls()
+                                },
+                                onDragCancel = {
+                                    isVerticalAdjustmentActive = false
+                                    gestureOverlayRevision++
+                                    revealControls()
+                                }
                             )
                         }
                     }
@@ -1234,7 +1260,11 @@ fun PlayerScreen(
                                 Icon(Icons.Default.Settings, contentDescription = "Pengaturan pemutaran", tint = if (showTrackMenu) controlAccentColor else controlTextColor, modifier = Modifier.size(20.dp))
                             }
                             IconButton(
-                                onClick = { showQueue = !showQueue; showTrackMenu = false },
+                                onClick = {
+                                    showQueue = !showQueue
+                                    showTrackMenu = false
+                                    revealControls()
+                                },
                                 modifier = Modifier
                                     .size(44.dp)
                                     .liquidGlassTvFocusable(shape = CircleShape)
