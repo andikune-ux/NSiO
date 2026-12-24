@@ -214,6 +214,12 @@ fun PlayerScreen(
     val latestCastMedia by rememberUpdatedState(media)
     val mediaList by viewModel.mediaList.collectAsState()
     val playbackQueue by viewModel.playbackQueue.collectAsState()
+    val cloudStreamPlayerCatalog by viewModel.cloudStreamPlayerCatalog.collectAsState()
+    val hasEpisodeCatalog = media.sourceType.equals("CLOUDSTREAM", ignoreCase = true) &&
+        cloudStreamPlayerCatalog?.content?.episodes?.isNotEmpty() == true
+    var showEpisodeCatalog by remember { mutableStateOf(false) }
+    var selectedEpisodeSeason by remember(media.id) { mutableStateOf<Int?>(null) }
+    var selectedEpisodeDub by remember(media.id) { mutableStateOf<String?>(null) }
     var showControls by remember { mutableStateOf(true) }
     var controlsInteraction by remember { mutableStateOf(0) }
     fun revealControls() {
@@ -362,6 +368,7 @@ fun PlayerScreen(
     LaunchedEffect(media.id) {
         showControls = true
         showQueue = false
+        showEpisodeCatalog = false
         showTrackMenu = false
         controlsLocked = false
         isSeeking = false
@@ -684,10 +691,10 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls after 4 seconds of playback
-    LaunchedEffect(showControls, playerState.isPlaying, playerState.error, controlsInteraction, showQueue, showTrackMenu, isVerticalAdjustmentActive) {
-        // Keep controls visible while either overlay panel is open or a vertical gesture is active.
+    LaunchedEffect(showControls, playerState.isPlaying, playerState.error, controlsInteraction, showQueue, showEpisodeCatalog, showTrackMenu, isVerticalAdjustmentActive) {
+        // Keep controls visible while an overlay panel is open or a vertical gesture is active.
         if (showControls && playerState.isPlaying && playerState.error == null &&
-            !showQueue && !showTrackMenu && !isVerticalAdjustmentActive
+            !showQueue && !showEpisodeCatalog && !showTrackMenu && !isVerticalAdjustmentActive
         ) {
             delay(4000L)
             showControls = false
@@ -1265,15 +1272,35 @@ fun PlayerScreen(
                                     val openingSettings = !showTrackMenu
                                     showTrackMenu = openingSettings
                                     showQueue = false
+                                    showEpisodeCatalog = false
                                     if (openingSettings) revealControls()
                                 },
                                 modifier = Modifier.size(40.dp).liquidGlassTvFocusable(shape = CircleShape)
                             ) {
                                 Icon(Icons.Default.Settings, contentDescription = "Pengaturan pemutaran", tint = if (showTrackMenu) controlAccentColor else controlTextColor, modifier = Modifier.size(20.dp))
                             }
+                            if (hasEpisodeCatalog) {
+                                IconButton(
+                                    onClick = {
+                                        showEpisodeCatalog = !showEpisodeCatalog
+                                        showQueue = false
+                                        showTrackMenu = false
+                                        revealControls()
+                                    },
+                                    modifier = Modifier.size(40.dp).liquidGlassTvFocusable(shape = CircleShape)
+                                ) {
+                                    Icon(
+                                        Icons.Default.PlayCircle,
+                                        contentDescription = "Daftar episode",
+                                        tint = if (showEpisodeCatalog) controlAccentColor else controlTextColor,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     showQueue = !showQueue
+                                    showEpisodeCatalog = false
                                     showTrackMenu = false
                                     revealControls()
                                 },
@@ -1955,6 +1982,113 @@ fun PlayerScreen(
                                             subtitleEdgeType = edgeType
                                         }.padding(horizontal = 10.dp, vertical = 9.dp)
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+
+                if (showEpisodeCatalog && hasEpisodeCatalog) {
+                    val catalogContent = cloudStreamPlayerCatalog?.content
+                    if (catalogContent != null) {
+                        val dubStatuses = catalogContent.episodes.mapNotNull { it.dubStatus }.distinct()
+                            .sortedBy { if (it.equals("Subbed", true)) 0 else 1 }
+                        val dubEpisodes = if (selectedEpisodeDub == null) catalogContent.episodes
+                            else catalogContent.episodes.filter { it.dubStatus == selectedEpisodeDub }
+                        val groupedEpisodes = dubEpisodes.groupBy { it.season ?: 0 }.toSortedMap()
+                        val seasons = groupedEpisodes.keys.toList()
+                        val selectedSeason = selectedEpisodeSeason?.takeIf { it in seasons } ?: seasons.firstOrNull()
+                        LazyColumn(
+                            modifier = Modifier.align(Alignment.TopEnd)
+                                .padding(top = 76.dp).width(320.dp).heightIn(max = 390.dp)
+                                .playerLiquidGlass(shape = RoundedCornerShape(20.dp), alpha = 0.32f, borderAlpha = 0.55f, elevation = 18.dp),
+                            contentPadding = PaddingValues(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            item(key = "episode_catalog_header") {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text("Daftar Episode", color = controlTextColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text(catalogContent.title, color = controlMutedColor, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    IconButton(onClick = { showEpisodeCatalog = false }, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Default.Close, contentDescription = "Tutup daftar episode", tint = controlMutedColor, modifier = Modifier.size(17.dp))
+                                    }
+                                }
+                            }
+                            if (dubStatuses.size > 1) {
+                                item(key = "episode_dub_tabs") {
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        dubStatuses.forEach { status ->
+                                            val selected = selectedEpisodeDub == status
+                                            Text(
+                                                text = status,
+                                                color = if (selected) controlAccentColor else controlMutedColor,
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                                    .background(if (selected) controlAccentColor.copy(alpha = 0.13f) else Color.Transparent)
+                                                    .clickable { selectedEpisodeDub = status; selectedEpisodeSeason = null }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (seasons.size > 1) {
+                                item(key = "episode_season_tabs") {
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        seasons.forEach { season ->
+                                            val selected = season == selectedSeason
+                                            val label = catalogContent.seasonNames[season] ?: if (season > 0) "Season $season" else "Lainnya"
+                                            Text(
+                                                text = label,
+                                                color = if (selected) controlAccentColor else controlMutedColor,
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                                    .background(if (selected) controlAccentColor.copy(alpha = 0.13f) else Color.Transparent)
+                                                    .clickable { selectedEpisodeSeason = season }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val episodes = groupedEpisodes[selectedSeason].orEmpty().sortedWith(
+                                compareBy<com.example.data.plugin.CloudStreamEpisodeItem> { it.episode ?: Int.MAX_VALUE }
+                                    .thenBy { it.name.lowercase() }
+                            )
+                            itemsIndexed(episodes, key = { index, episode -> "${episode.season}:${episode.episode}:${episode.data.hashCode()}:$index" }) { index, episode ->
+                                val episodeTitle = listOfNotNull(
+                                    episode.season?.let { "S$it" },
+                                    episode.episode?.let { "E$it" },
+                                    episode.name.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ").ifBlank { "Episode ${index + 1}" }
+                                val isCurrent = media.title == episodeTitle
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                        .background(if (isCurrent) controlAccentColor.copy(alpha = 0.13f) else Color.Transparent)
+                                        .clickable {
+                                            showEpisodeCatalog = false
+                                            viewModel.playCloudStreamCatalogEpisode(episode)
+                                        }.padding(7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
+                                    Box(Modifier.size(width = 66.dp, height = 46.dp).clip(RoundedCornerShape(7.dp)).background(Color.Black.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
+                                        val thumbnail = episode.posterUrl?.takeIf { it.isNotBlank() } ?: catalogContent.posterUrl
+                                        if (!thumbnail.isNullOrBlank()) {
+                                            AsyncImage(model = thumbnail, contentDescription = episode.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                        } else {
+                                            Icon(Icons.Default.PlayCircle, contentDescription = null, tint = controlMutedColor, modifier = Modifier.size(22.dp))
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                                        Text(episodeTitle, color = if (isCurrent) controlAccentColor else controlTextColor, fontSize = 10.sp, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        episode.runtimeSeconds?.takeIf { it > 0 }?.let { Text("${it / 60} menit", color = controlMutedColor, fontSize = 8.sp) }
+                                        if (isCurrent) Text("Sedang diputar", color = controlAccentColor, fontSize = 8.sp)
+                                    }
+                                    if (isCurrent) Icon(Icons.Default.PlayArrow, contentDescription = "Sedang diputar", tint = controlAccentColor, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
