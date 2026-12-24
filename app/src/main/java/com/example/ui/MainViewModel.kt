@@ -832,12 +832,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .mapTo(mutableSetOf()) { it.id }
         val base = com.example.player.PlaybackQueuePolicy
             .filterForCurrentSource(_mediaList.value, current, drivePlaylistIds)
-        val baseChanged = base.map { it.id } != playbackQueueBase.map { it.id }
-        if (forceRebuild || baseChanged || playbackQueueOrder.none { it.id == current.id }) {
+        // Compare complete media values so refreshed titles/thumbnails are reflected
+        // even when an item's stable ID has not changed.
+        val baseChanged = base != playbackQueueBase
+        if (forceRebuild || playbackQueueOrder.none { it.id == current.id }) {
             playbackQueueBase = base
             playbackQueueOrder = com.example.player.PlaybackQueuePolicy.build(
                 base, current.id, player.playerState.value.shuffleEnabled
             )
+        } else if (baseChanged) {
+            playbackQueueOrder = com.example.player.PlaybackQueuePolicy.reconcile(
+                base,
+                current.id,
+                player.playerState.value.shuffleEnabled,
+                playbackQueueOrder
+            )
+            playbackQueueBase = base
         }
         playbackQueueIndex = playbackQueueOrder.indexOfFirst { it.id == current.id }
         _playbackQueue.value = playbackQueueOrder
