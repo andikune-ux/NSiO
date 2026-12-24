@@ -2343,10 +2343,7 @@ fun HomeScreen(
                     ) {
                         listOf(
                             "SERVER" to "Server DDTV",
-                            "ALL" to "Playlist Cepat",
-                            "DRIVE" to "Google Drive",
-                            "CLOUDSTREAM" to "CloudStream",
-                            "FILE" to "File Lokal"
+                            "ALL" to "Playlist Cepat"
                         ).forEach { (source, label) ->
                             val selected = ddtvSourceFilter == source
                             TextButton(
