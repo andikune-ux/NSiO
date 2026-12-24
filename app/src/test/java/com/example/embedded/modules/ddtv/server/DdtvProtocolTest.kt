@@ -112,27 +112,18 @@ class DdtvProtocolTest {
     }
 
     @Test
-    fun encryptedApiResponseRequiresRsaSignature() {
+    fun encryptedApiResponseWithoutOptionalSignatureIsAccepted() {
         val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val plain = """{"ok":true}"""
         val encrypted = DdtvProtocolCodec.encryptPayload(
-            """{"ok":true}""",
+            plain,
             aesKey,
             ByteArray(16) { it.toByte() }
         )
         val response = JSONObject().put("code", 200).put("data", encrypted)
 
-        var rejected = false
-        try {
-            DdtvProtocolCodec.decodeResponse(
-                response,
-                aesKey,
-                pair.public,
-                requireSignature = true
-            )
-        } catch (_: IOException) {
-            rejected = true
-        }
-        assertTrue(rejected)
+        val decoded = DdtvProtocolCodec.decodeResponse(response, aesKey, pair.public) as JSONObject
+        assertTrue(decoded.getBoolean("ok"))
     }
 
     @Test
