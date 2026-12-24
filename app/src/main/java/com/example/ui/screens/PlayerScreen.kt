@@ -48,6 +48,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -1919,7 +1922,8 @@ fun PlayerScreen(
                 }
 
                 if (showQueue) {
-                    Column(
+                    val queueItems = playbackQueue
+                    LazyColumn(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = 76.dp)
@@ -1930,31 +1934,84 @@ fun PlayerScreen(
                                 alpha = 0.3f,
                                 borderAlpha = 0.55f,
                                 elevation = 18.dp
-                            )
-                            .verticalScroll(rememberScrollState())
-                            .padding(10.dp)
+                            ),
+                        contentPadding = PaddingValues(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        val queueItems = playbackQueue
-                        if (queueItems.isEmpty()) {
-                            Text("Belum ada video di antrean", color = controlMutedColor, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
+                        item(key = "queue_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Daftar Putar", color = controlTextColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("${queueItems.size} video", color = controlMutedColor, fontSize = 10.sp)
+                            }
                         }
-                        queueItems.forEach { next ->
-                            Text(
-                                text = next.title,
-                                color = if (next.id == media.id) controlAccentColor else controlTextColor,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .liquidGlassTvFocusable(shape = RoundedCornerShape(10.dp))
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        showQueue = false
-                                        viewModel.playMedia(next)
+                        if (queueItems.isEmpty()) {
+                            item(key = "queue_empty") {
+                                Text("Belum ada video di antrean", color = controlMutedColor, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
+                            }
+                        } else {
+                            itemsIndexed(queueItems, key = { _, next -> next.id }) { index, next ->
+                                val isCurrent = next.id == media.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .liquidGlassTvFocusable(shape = RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isCurrent) controlAccentColor.copy(alpha = 0.12f) else Color.Transparent)
+                                        .clickable {
+                                            showQueue = false
+                                            viewModel.playMedia(next)
+                                        }
+                                        .padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(width = 64.dp, height = 44.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(Color.Black.copy(alpha = 0.28f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (next.thumbnailUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = next.thumbnailUrl,
+                                                contentDescription = "Thumbnail ${next.title}",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(Icons.Default.PlayCircle, contentDescription = null, tint = controlMutedColor, modifier = Modifier.size(23.dp))
+                                        }
+                                        if (isCurrent) {
+                                            Box(
+                                                modifier = Modifier.align(Alignment.BottomEnd)
+                                                    .padding(3.dp)
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(controlAccentColor)
+                                            )
+                                        }
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 11.dp)
-                            )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                                        Text(
+                                            text = next.title,
+                                            color = if (isCurrent) controlAccentColor else controlTextColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isCurrent) {
+                                            Text("Sedang diputar", color = controlAccentColor, fontSize = 9.sp, maxLines = 1)
+                                        } else {
+                                            Text("Video ${index + 1}", color = controlMutedColor, fontSize = 9.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
