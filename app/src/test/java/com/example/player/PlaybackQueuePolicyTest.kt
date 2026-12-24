@@ -48,6 +48,33 @@ class PlaybackQueuePolicyTest {
         assertEquals(4, queue.map { it.id }.distinct().size)
     }
 
+    @Test fun reconcileRefreshesMetadataWithoutChangingShuffleOrder() {
+        val oldA = item("a")
+        val oldB = item("b")
+        val oldC = item("c")
+        val updatedA = oldA.copy(title = "Judul baru", thumbnailUrl = "https://example.com/a-thumb.jpg")
+        val updatedB = oldB.copy(title = "B diperbarui")
+        val reconciled = PlaybackQueuePolicy.reconcile(
+            listOf(updatedA, updatedB, oldC), "b", true, listOf(oldA, oldB, oldC), Random(42)
+        )
+        assertEquals(listOf("b", "a", "c"), reconciled.map { it.id })
+        assertEquals("B diperbarui", reconciled.first().title)
+        assertEquals("https://example.com/a-thumb.jpg", reconciled[1].thumbnailUrl)
+    }
+
+    @Test fun reconcileRemovesDeletedItemsAndAddsNewItemsOnce() {
+        val oldA = item("a")
+        val oldB = item("b")
+        val updatedA = oldA.copy(title = "A baru")
+        val newC = item("c")
+        val reconciled = PlaybackQueuePolicy.reconcile(
+            listOf(updatedA, newC), "a", true, listOf(oldA, oldB)
+        )
+        assertEquals(setOf("a", "c"), reconciled.map { it.id }.toSet())
+        assertEquals(2, reconciled.size)
+        assertEquals("A baru", reconciled.first().title)
+    }
+
     @Test fun nextAndPreviousRespectRepeatAllBoundaries() {
         assertEquals(1, PlaybackQueuePolicy.adjacentIndex(3, 0, 1, false))
         assertEquals(2, PlaybackQueuePolicy.adjacentIndex(3, 0, -1, true))
