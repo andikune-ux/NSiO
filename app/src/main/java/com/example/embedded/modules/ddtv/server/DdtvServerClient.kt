@@ -225,7 +225,7 @@ class DdtvServerClient(context: Context) {
                 responseJson,
                 profile.key,
                 profile.publicKey,
-                requireSignature = encryptRequest
+                requireSignature = false
             )
         } finally {
             connection.disconnect()
