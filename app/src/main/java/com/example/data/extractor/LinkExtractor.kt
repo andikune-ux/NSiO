@@ -83,7 +83,7 @@ object LinkExtractor {
                     profileId = profileId,
                     title = extractFilename(trimmed, "Video Langsung"),
                     url = trimmed,
-                    thumbnailUrl = "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500",
+                    thumbnailUrl = "",
                     type = "VIDEO",
                     sourceType = "LINK",
                     category = "Video Link"
@@ -110,7 +110,7 @@ object LinkExtractor {
                         MediaItem(
                             id = UUID.randomUUID().toString(), profileId = profileId,
                             title = extractFilename(trimmed, "HLS Live Stream"), url = trimmed,
-                            thumbnailUrl = "https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?w=500",
+                            thumbnailUrl = "",
                             type = "STREAM", sourceType = "LINK", category = "Live Stream"
                         )
                     )
@@ -360,7 +360,7 @@ object LinkExtractor {
                         profileId = profileId,
                         title = currentTitle,
                         url = resolvedUrl,
-                        thumbnailUrl = resolvedLogo.ifEmpty { "https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?w=500" },
+                        thumbnailUrl = resolvedLogo,
                         type = if (resolvedUrl.substringBefore('?').contains(".m3u8", ignoreCase = true)) "STREAM" else "VIDEO",
                         sourceType = "LINK",
                         category = currentGroup,
@@ -424,7 +424,7 @@ object LinkExtractor {
             profileId = profileId,
             title = if (title.isNotEmpty()) title else "Media Konten",
             url = url,
-            thumbnailUrl = thumb.ifEmpty { "https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?w=500" },
+            thumbnailUrl = thumb,
             type = type,
             sourceType = "LINK",
             category = category
