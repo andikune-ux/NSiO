@@ -216,7 +216,9 @@ fun PlayerScreen(
     val playbackQueue by viewModel.playbackQueue.collectAsState()
     val cloudStreamPlayerCatalog by viewModel.cloudStreamPlayerCatalog.collectAsState()
     val hasEpisodeCatalog = media.sourceType.equals("CLOUDSTREAM", ignoreCase = true) &&
-        cloudStreamPlayerCatalog?.content?.episodes?.isNotEmpty() == true
+        cloudStreamPlayerCatalog?.content?.episodes?.isNotEmpty() == true &&
+        cloudStreamPlayerCatalog.entry.internalName.let { it.isBlank() || media.pluginId == viewModel.pluginManager.cloudStreamPluginId(cloudStreamPlayerCatalog.entry) } &&
+        cloudStreamPlayerCatalog.content.url == media.url
     var showEpisodeCatalog by remember { mutableStateOf(false) }
     var selectedEpisodeSeason by remember(media.id) { mutableStateOf<Int?>(null) }
     var selectedEpisodeDub by remember(media.id) { mutableStateOf<String?>(null) }
