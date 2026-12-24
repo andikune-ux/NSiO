@@ -1998,8 +1998,9 @@ fun PlayerScreen(
                     if (catalogContent != null) {
                         val dubStatuses = catalogContent.episodes.mapNotNull { it.dubStatus }.distinct()
                             .sortedBy { if (it.equals("Subbed", true)) 0 else 1 }
-                        val dubEpisodes = if (selectedEpisodeDub == null) catalogContent.episodes
-                            else catalogContent.episodes.filter { it.dubStatus == selectedEpisodeDub }
+                        val activeDubStatus = selectedEpisodeDub ?: dubStatuses.firstOrNull()
+                        val dubEpisodes = if (activeDubStatus == null) catalogContent.episodes
+                            else catalogContent.episodes.filter { it.dubStatus == activeDubStatus }
                         val groupedEpisodes = dubEpisodes.groupBy { it.season ?: 0 }.toSortedMap()
                         val seasons = groupedEpisodes.keys.toList()
                         val selectedSeason = selectedEpisodeSeason?.takeIf { it in seasons } ?: seasons.firstOrNull()
@@ -2025,7 +2026,7 @@ fun PlayerScreen(
                                 item(key = "episode_dub_tabs") {
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         dubStatuses.forEach { status ->
-                                            val selected = selectedEpisodeDub == status
+                                            val selected = activeDubStatus == status
                                             Text(
                                                 text = status,
                                                 color = if (selected) controlAccentColor else controlMutedColor,
@@ -2068,7 +2069,7 @@ fun PlayerScreen(
                                     episode.episode?.let { "E$it" },
                                     episode.name.takeIf { it.isNotBlank() }
                                 ).joinToString(" • ").ifBlank { "Episode ${index + 1}" }
-                                val isCurrent = media.title == episodeTitle
+                                val isCurrent = media.title == episodeTitle || media.title.endsWith(" • $episodeTitle")
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                                         .background(if (isCurrent) controlAccentColor.copy(alpha = 0.13f) else Color.Transparent)
