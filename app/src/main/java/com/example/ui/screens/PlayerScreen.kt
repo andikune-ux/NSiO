@@ -682,9 +682,11 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls after 4 seconds of playback
-    LaunchedEffect(showControls, playerState.isPlaying, playerState.error, controlsInteraction, showQueue, isVerticalAdjustmentActive) {
-        // Keep controls visible while the playlist is open or a vertical gesture is active.
-        if (showControls && playerState.isPlaying && playerState.error == null && !showQueue && !isVerticalAdjustmentActive) {
+    LaunchedEffect(showControls, playerState.isPlaying, playerState.error, controlsInteraction, showQueue, showTrackMenu, isVerticalAdjustmentActive) {
+        // Keep controls visible while either overlay panel is open or a vertical gesture is active.
+        if (showControls && playerState.isPlaying && playerState.error == null &&
+            !showQueue && !showTrackMenu && !isVerticalAdjustmentActive
+        ) {
             delay(4000L)
             showControls = false
         }
@@ -1257,7 +1259,12 @@ fun PlayerScreen(
                                 modifier = Modifier.size(40.dp)
                             )
                             IconButton(
-                                onClick = { showTrackMenu = !showTrackMenu; showQueue = false },
+                                onClick = {
+                                    val openingSettings = !showTrackMenu
+                                    showTrackMenu = openingSettings
+                                    showQueue = false
+                                    if (openingSettings) revealControls()
+                                },
                                 modifier = Modifier.size(40.dp).liquidGlassTvFocusable(shape = CircleShape)
                             ) {
                                 Icon(Icons.Default.Settings, contentDescription = "Pengaturan pemutaran", tint = if (showTrackMenu) controlAccentColor else controlTextColor, modifier = Modifier.size(20.dp))
