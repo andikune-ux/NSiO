@@ -1580,9 +1580,27 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             profileBackgroundSession = backgroundItem?.let {
                                 TikTodPlaybackSession(feed, it.id, viewModel.player.playerState.value.currentPositionMs.coerceAtLeast(0L))
                             }
+                            // Record the active feed video before pausing playback. The
+                            // playback-state effect may not run for For You (category 2),
+                            // so relying on it here can leave the avatar history stale.
+                            val historyProfileId = activeProfile?.id
+                            if (historyProfileId != null && backgroundItem != null &&
+                                !backgroundItem.type.equals("PHOTO", true)
+                            ) {
+                                val historyCollectionKey = if (isTelegramIdentity) {
+                                    "telegram:${telegramOwner!!.id}"
+                                } else {
+                                    assignedAvatarId ?: selectedAvatarId
+                                }
+                                store.markRecentlyWatched(
+                                    historyProfileId,
+                                    historyCollectionKey,
+                                    backgroundItem.id
+                                )
+                            }
                             viewModel.player.pause()
                             viewModel.player.cancelDrivePreload()
-                                                if (isTelegramIdentity) {
+                            if (isTelegramIdentity) {
                                 profileTelegramPlaylistId = telegramOwner!!.id
                                 showTelegramPlaylistProfile = true
                             } else {
