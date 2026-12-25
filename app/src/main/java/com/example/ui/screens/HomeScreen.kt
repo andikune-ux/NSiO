@@ -79,6 +79,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text as Material3Text
 import com.example.ui.components.AppText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.key
@@ -155,6 +156,10 @@ fun HomeScreen(
     val activeProfile by viewModel.activeProfile.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val context = LocalContext.current
+    val ddtvCatalogScrollState = rememberScrollState(viewModel.ddtvCatalogScrollPosition())
+    DisposableEffect(ddtvCatalogScrollState) {
+        onDispose { viewModel.saveDdtvCatalogScrollPosition(ddtvCatalogScrollState.value) }
+    }
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
     val selectedSort by viewModel.selectedSort.collectAsState()
@@ -175,6 +180,15 @@ fun HomeScreen(
             homeGridState.firstVisibleItemIndex to homeGridState.firstVisibleItemScrollOffset
         }.distinctUntilChanged().collect { (index, offset) ->
             viewModel.saveHomeGridScrollPosition(gridPositionKey, index, offset)
+        }
+    }
+    DisposableEffect(gridPositionKey, homeGridState) {
+        onDispose {
+            viewModel.saveHomeGridScrollPosition(
+                gridPositionKey,
+                homeGridState.firstVisibleItemIndex,
+                homeGridState.firstVisibleItemScrollOffset
+            )
         }
     }
     var selectedVideoFilters by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
@@ -2332,7 +2346,7 @@ fun HomeScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth()
-                        .verticalScroll(rememberScrollState()).padding(16.dp),
+                        .verticalScroll(ddtvCatalogScrollState).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Keep the DDTV server catalog separate from NSiO's quick media playlist.

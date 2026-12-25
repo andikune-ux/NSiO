@@ -127,6 +127,18 @@ fun MultiviewScreen(
     var audioSlot by remember { mutableStateOf(0) }
     var pickerSlot by remember { mutableStateOf<Int?>(null) }
     var pickerKind by remember { mutableStateOf(MultiviewSourceKind.GOOGLE_DRIVE) }
+    // Keep an independent scroll position for each source tab while switching panels.
+    val drivePickerScrollState = rememberScrollState()
+    val telegramPickerScrollState = rememberScrollState()
+    val cloudStreamPickerScrollState = rememberScrollState()
+    val localPickerScrollState = rememberScrollState()
+    val pluginSearchScrollState = rememberScrollState()
+    val kindPickerScrollState = when (pickerKind) {
+        MultiviewSourceKind.GOOGLE_DRIVE -> drivePickerScrollState
+        MultiviewSourceKind.TELEGRAM -> telegramPickerScrollState
+        MultiviewSourceKind.CLOUDSTREAM -> cloudStreamPickerScrollState
+        MultiviewSourceKind.LOCAL_FILE -> localPickerScrollState
+    }
     var expandedSlot by remember { mutableStateOf<Int?>(null) }
     var fullscreenSlot by remember { mutableStateOf<Int?>(null) }
     val busySlots = remember { mutableStateListOf<Int>() }
@@ -538,7 +550,7 @@ fun MultiviewScreen(
                         }
                         if (pluginSearchResults.isNotEmpty()) {
                             Column(
-                                modifier = Modifier.heightIn(max = 190.dp).verticalScroll(rememberScrollState()),
+                                modifier = Modifier.heightIn(max = 190.dp).verticalScroll(pluginSearchScrollState),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 pluginSearchResults.take(25).forEach { result ->
@@ -600,7 +612,7 @@ fun MultiviewScreen(
                         )
                     } else {
                         Column(
-                            modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                            modifier = Modifier.heightIn(max = 280.dp).verticalScroll(kindPickerScrollState),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             kindItems.forEach { item ->

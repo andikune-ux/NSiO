@@ -109,6 +109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloads = downloadManager.downloads
     val player = PlayerRuntime.get(application)
     private val homeGridPositions = mutableMapOf<String, Pair<Int, Int>>()
+    private var ddtvCatalogScrollOffset = 0
 
     fun homeGridScrollPosition(key: String): Pair<Int, Int> =
         homeGridPositions[key] ?: (0 to 0)
@@ -116,6 +117,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveHomeGridScrollPosition(key: String, index: Int, offset: Int) {
         if (key.isBlank()) return
         homeGridPositions[key] = index.coerceAtLeast(0) to offset.coerceAtLeast(0)
+    }
+
+    fun ddtvCatalogScrollPosition(): Int = ddtvCatalogScrollOffset
+
+    fun saveDdtvCatalogScrollPosition(offset: Int) {
+        ddtvCatalogScrollOffset = offset.coerceAtLeast(0)
     }
 
     private var cloudStreamVerifierJob: Job? = null

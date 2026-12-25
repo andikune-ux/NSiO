@@ -51,6 +51,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -214,6 +215,8 @@ fun PlayerScreen(
     val latestCastMedia by rememberUpdatedState(media)
     val mediaList by viewModel.mediaList.collectAsState()
     val playbackQueue by viewModel.playbackQueue.collectAsState()
+    // Keep the in-player quick playlist position when another queued video starts.
+    val playbackQueueScrollState = rememberLazyListState()
     val cloudStreamPlayerCatalog by viewModel.cloudStreamPlayerCatalog.collectAsState()
     val hasEpisodeCatalog = media.sourceType.equals("CLOUDSTREAM", ignoreCase = true) &&
         cloudStreamPlayerCatalog?.let { catalog ->
@@ -2103,6 +2106,7 @@ fun PlayerScreen(
                 if (showQueue) {
                     val queueItems = playbackQueue
                     LazyColumn(
+                        state = playbackQueueScrollState,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = 76.dp)
