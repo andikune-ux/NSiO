@@ -207,7 +207,7 @@ fun HomeScreen(
             )
         }
     }
-    var selectedVideoFilters by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    val selectedVideoFilters by viewModel.homeSelectedVideoFilters.collectAsState()
     var editingDriveMedia by remember { mutableStateOf<MediaItem?>(null) }
     var editedDriveMediaName by remember { mutableStateOf("") }
     val authState by viewModel.authState.collectAsState()
@@ -338,9 +338,9 @@ fun HomeScreen(
         }
     }
     var expandedPlaylistCategory by rememberSaveable { mutableStateOf<String?>(null) }
-    var expandedCatalogKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val expandedCatalogKey by viewModel.homeExpandedCatalogKey.collectAsState()
     var showCloudStreamOrderDialog by rememberSaveable { mutableStateOf(false) }
-    var expandedSourceType by rememberSaveable { mutableStateOf<String?>(null) }
+    val expandedSourceType by viewModel.homeExpandedSourceType.collectAsState()
     val expandedSearchFocusRequester = remember { FocusRequester() }
 
     // Intercept back button to close the floating curtain if open
@@ -349,10 +349,10 @@ fun HomeScreen(
             showCloudStreamOrderDialog -> showCloudStreamOrderDialog = false
             showQuickActions -> showQuickActions = false
             expandedPlaylistCategory != null -> expandedPlaylistCategory = null
-            expandedCatalogKey != null -> expandedCatalogKey = null
+            expandedCatalogKey != null -> viewModel.setHomeExpandedCatalogKey(null)
             showPlaylistPicker -> showPlaylistPicker = false
             isSearchExpanded -> isSearchExpanded = false
-            else -> expandedSourceType = null
+            else -> viewModel.setHomeExpandedSourceType(null)
         }
     }
 
@@ -512,11 +512,20 @@ fun HomeScreen(
     // The catalog is built in two asynchronous stages (filteredList -> sourceGroups).
     // Wait for sourceGroups, not merely filteredList, so auxiliary panels cannot
     // make a partially composed grid look ready and clamp restoration to index zero.
-    LaunchedEffect(gridPositionKey, restoreGridPosition, sourceGroups.isNotEmpty()) {
+    LaunchedEffect(
+        gridPositionKey,
+        restoreGridPosition,
+        sourceGroups.isNotEmpty(),
+        expandedSourceType,
+        expandedCatalogKey
+    ) {
         if (sourceGroups.isEmpty() ||
             (restoreGridPosition.first == 0 && restoreGridPosition.second == 0)
         ) return@LaunchedEffect
 
+        // Let Compose measure the restored expanded/collapsed catalog before clamping
+        // the saved index; otherwise the compact layout can clamp it prematurely.
+        withFrameNanos { }
         val itemCount = snapshotFlow { homeGridState.layoutInfo.totalItemsCount }
             .first { count -> count > 0 }
         val targetIndex = restoreGridPosition.first.coerceAtMost(itemCount - 1)
@@ -810,7 +819,7 @@ fun HomeScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (active) accentColor.copy(alpha = 0.22f) else Color.Transparent)
                             .border(1.dp, if (active) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
-                            .clickable { selectedVideoFilters = if (active) selectedVideoFilters - category else selectedVideoFilters + category }
+                            .clickable { viewModel.setHomeSelectedVideoFilters(if (active) selectedVideoFilters - category else selectedVideoFilters + category) }
                             .padding(horizontal = 11.dp, vertical = 6.dp)
                             .testTag("home_video_filter_$category")
                     ) {
@@ -928,8 +937,8 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            expandedCatalogKey = null
-                                            expandedSourceType = if (expandedSourceType == sourceType) null else sourceType
+                                            viewModel.setHomeExpandedCatalogKey(null)
+                                            viewModel.setHomeExpandedSourceType(if (expandedSourceType == sourceType) null else sourceType)
                                         }
                                         .padding(top = 10.dp, bottom = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1033,8 +1042,8 @@ fun HomeScreen(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(10.dp))
                                                         .clickable {
-                                                            expandedSourceType = null
-                                                            expandedCatalogKey = if (expandedCatalogKey == sectionCatalogKey) null else sectionCatalogKey
+                                                            viewModel.setHomeExpandedSourceType(null)
+                                                            viewModel.setHomeExpandedCatalogKey(if (expandedCatalogKey == sectionCatalogKey) null else sectionCatalogKey)
                                                         }
                                                         .padding(horizontal = 8.dp, vertical = 5.dp)
                                                         .testTag("see_all_cloudstream_${pluginId}_${sectionName.hashCode()}"),
@@ -1155,8 +1164,8 @@ fun HomeScreen(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(10.dp))
                                                         .clickable {
-                                                            expandedSourceType = null
-                                                            expandedCatalogKey = if (expandedCatalogKey == playlistCatalogKey) null else playlistCatalogKey
+                                                            viewModel.setHomeExpandedSourceType(null)
+                                                            viewModel.setHomeExpandedCatalogKey(if (expandedCatalogKey == playlistCatalogKey) null else playlistCatalogKey)
                                                         }
                                                         .padding(horizontal = 8.dp, vertical = 5.dp)
                                                         .testTag("see_all_playlist_${sourceType}_${playlistId.hashCode()}"),
@@ -1402,7 +1411,7 @@ fun HomeScreen(
                                             .clip(RoundedCornerShape(18.dp))
                                             .background(if (active) accentColor.copy(alpha = 0.22f) else Color.Transparent)
                                             .border(1.dp, if (active) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
-                                            .clickable { selectedVideoFilters = if (active) selectedVideoFilters - category else selectedVideoFilters + category }
+                                            .clickable { viewModel.setHomeSelectedVideoFilters(if (active) selectedVideoFilters - category else selectedVideoFilters + category) }
                                             .padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
                                         Text(category, fontSize = 11.sp, color = if (active) accentColor else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
