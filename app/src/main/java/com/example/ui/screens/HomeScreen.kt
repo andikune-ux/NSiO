@@ -84,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -519,7 +520,11 @@ fun HomeScreen(
         expandedSourceType,
         expandedCatalogKey
     ) {
-        if (sourceGroups.isEmpty() ||
+        val expandedSourceReady = expandedSourceType == null ||
+            (sourceGroups.size == 1 && sourceGroups.keys.any { it.equals(expandedSourceType, ignoreCase = true) })
+        val expandedPluginSectionReady = !expandedCatalogKey.orEmpty().startsWith("cloudstream:") ||
+            cloudStreamSectionGroups.isNotEmpty()
+        if (sourceGroups.isEmpty() || !expandedSourceReady || !expandedPluginSectionReady ||
             (restoreGridPosition.first == 0 && restoreGridPosition.second == 0)
         ) return@LaunchedEffect
 
