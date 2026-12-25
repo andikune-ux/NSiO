@@ -177,13 +177,15 @@ fun HomeScreen(
     }
     // Simpan posisi tepat sebelum Home diganti oleh PlayerScreen.
     // Ini menjadi jalur utama; snapshotFlow/DisposableEffect tetap menjadi cadangan.
-    val playMediaFromHome: (MediaItem) -> Unit = { item ->
-        viewModel.saveHomeGridScrollPosition(
-            gridPositionKey,
-            homeGridState.firstVisibleItemIndex,
-            homeGridState.firstVisibleItemScrollOffset
-        )
-        viewModel.playMedia(item)
+    val playMediaFromHome: (MediaItem) -> Unit = remember(viewModel, gridPositionKey, homeGridState) {
+        { item ->
+            viewModel.saveHomeGridScrollPosition(
+                gridPositionKey,
+                homeGridState.firstVisibleItemIndex,
+                homeGridState.firstVisibleItemScrollOffset
+            )
+            viewModel.playMedia(item)
+        }
     }
     LaunchedEffect(gridPositionKey, homeGridState) {
         snapshotFlow {
@@ -279,7 +281,7 @@ fun HomeScreen(
     var ddtvSelectedStreamIndex by rememberSaveable { mutableStateOf(0) }
     val appContext = LocalContext.current
     val ddtvScope = androidx.compose.runtime.rememberCoroutineScope()
-    val ddtvMediaBridge = remember(appContext, viewModel, drivePlaylistIds) {
+    val ddtvMediaBridge = remember(appContext, viewModel, drivePlaylistIds, playMediaFromHome) {
         ModuleMediaBridgeRegistry(
             listOf(
                 CatalogMediaAdapter(ModuleMediaSource.DRIVE, { viewModel.mediaList.value }, playMediaFromHome) { drivePlaylistIds },
