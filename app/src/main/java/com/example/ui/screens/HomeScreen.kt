@@ -517,6 +517,7 @@ fun HomeScreen(
         gridPositionKey,
         restoreGridPosition,
         sourceGroups.isNotEmpty(),
+        cloudStreamSectionGroups.isNotEmpty(),
         expandedSourceType,
         expandedCatalogKey
     ) {
