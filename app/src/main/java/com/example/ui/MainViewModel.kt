@@ -109,6 +109,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloads = downloadManager.downloads
     val player = PlayerRuntime.get(application)
     private val homeGridPositions = mutableMapOf<String, Pair<Int, Int>>()
+
+    // Home catalog presentation must survive while PlayerScreen temporarily replaces HomeScreen.
+    private val _homeExpandedCatalogKey = MutableStateFlow<String?>(null)
+    val homeExpandedCatalogKey: StateFlow<String?> = _homeExpandedCatalogKey.asStateFlow()
+
+    private val _homeExpandedSourceType = MutableStateFlow<String?>(null)
+    val homeExpandedSourceType: StateFlow<String?> = _homeExpandedSourceType.asStateFlow()
+
+    private val _homeSelectedVideoFilters = MutableStateFlow<Set<String>>(emptySet())
+    val homeSelectedVideoFilters: StateFlow<Set<String>> = _homeSelectedVideoFilters.asStateFlow()
+
+    fun setHomeExpandedCatalogKey(value: String?) {
+        _homeExpandedCatalogKey.value = value
+    }
+
+    fun setHomeExpandedSourceType(value: String?) {
+        _homeExpandedSourceType.value = value
+    }
+
+    fun setHomeSelectedVideoFilters(value: Set<String>) {
+        _homeSelectedVideoFilters.value = value
+    }
     private var ddtvCatalogScrollOffset = 0
 
     fun homeGridScrollPosition(key: String): Pair<Int, Int> =
