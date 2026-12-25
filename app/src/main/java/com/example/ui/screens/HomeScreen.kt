@@ -510,6 +510,29 @@ fun HomeScreen(
         }
     }
 
+    val cloudStreamSectionGroups by produceState(
+        initialValue = emptyMap<Pair<String, String>, List<MediaItem>>(),
+        sourceGroups, orderedCloudStreamPluginFilters
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val pluginOrder = orderedCloudStreamPluginFilters
+                .mapIndexed { index, pair -> pair.first to index }.toMap()
+            sourceGroups["CLOUDSTREAM"].orEmpty()
+                .flatMap { mediaItem ->
+                    mediaItem.category.split(" • ")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .map { sectionName -> sectionName to mediaItem }
+                }
+                .groupBy { (sectionName, mediaItem) -> mediaItem.pluginId to sectionName }
+                .toSortedMap(
+                    compareBy<Pair<String, String>> { pluginOrder[it.first] ?: Int.MAX_VALUE }
+                        .thenBy { it.second.lowercase() }
+                )
+                .mapValues { (_, memberships) -> memberships.map { it.second }.distinctBy { it.id } }
+        }
+    }
+
     // The catalog is built in two asynchronous stages (filteredList -> sourceGroups).
     // Wait for sourceGroups, not merely filteredList, so auxiliary panels cannot
     // make a partially composed grid look ready and clamp restoration to index zero.
@@ -536,29 +559,6 @@ fun HomeScreen(
             .first { count -> count > 0 }
         val targetIndex = restoreGridPosition.first.coerceAtMost(itemCount - 1)
         homeGridState.scrollToItem(targetIndex, restoreGridPosition.second)
-    }
-
-    val cloudStreamSectionGroups by produceState(
-        initialValue = emptyMap<Pair<String, String>, List<MediaItem>>(),
-        sourceGroups, orderedCloudStreamPluginFilters
-    ) {
-        value = withContext(Dispatchers.Default) {
-            val pluginOrder = orderedCloudStreamPluginFilters
-                .mapIndexed { index, pair -> pair.first to index }.toMap()
-            sourceGroups["CLOUDSTREAM"].orEmpty()
-                .flatMap { mediaItem ->
-                    mediaItem.category.split(" • ")
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-                        .map { sectionName -> sectionName to mediaItem }
-                }
-                .groupBy { (sectionName, mediaItem) -> mediaItem.pluginId to sectionName }
-                .toSortedMap(
-                    compareBy<Pair<String, String>> { pluginOrder[it.first] ?: Int.MAX_VALUE }
-                        .thenBy { it.second.lowercase() }
-                )
-                .mapValues { (_, memberships) -> memberships.map { it.second }.distinctBy { it.id } }
-        }
     }
 
     BoxWithConstraints(
