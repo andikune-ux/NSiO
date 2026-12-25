@@ -175,6 +175,16 @@ fun HomeScreen(
             initialFirstVisibleItemScrollOffset = savedGridPosition.second
         )
     }
+    // Simpan posisi tepat sebelum Home diganti oleh PlayerScreen.
+    // Ini menjadi jalur utama; snapshotFlow/DisposableEffect tetap menjadi cadangan.
+    val playMediaFromHome: (MediaItem) -> Unit = { item ->
+        viewModel.saveHomeGridScrollPosition(
+            gridPositionKey,
+            homeGridState.firstVisibleItemIndex,
+            homeGridState.firstVisibleItemScrollOffset
+        )
+        viewModel.playMedia(item)
+    }
     LaunchedEffect(gridPositionKey, homeGridState) {
         snapshotFlow {
             homeGridState.firstVisibleItemIndex to homeGridState.firstVisibleItemScrollOffset
@@ -272,9 +282,9 @@ fun HomeScreen(
     val ddtvMediaBridge = remember(appContext, viewModel, drivePlaylistIds) {
         ModuleMediaBridgeRegistry(
             listOf(
-                CatalogMediaAdapter(ModuleMediaSource.DRIVE, { viewModel.mediaList.value }, viewModel::playMedia) { drivePlaylistIds },
-                CatalogMediaAdapter(ModuleMediaSource.CLOUD_STREAM, { viewModel.mediaList.value }, viewModel::playMedia),
-                CatalogMediaAdapter(ModuleMediaSource.FILE_MANAGER, { viewModel.mediaList.value }, viewModel::playMedia)
+                CatalogMediaAdapter(ModuleMediaSource.DRIVE, { viewModel.mediaList.value }, playMediaFromHome) { drivePlaylistIds },
+                CatalogMediaAdapter(ModuleMediaSource.CLOUD_STREAM, { viewModel.mediaList.value }, playMediaFromHome),
+                CatalogMediaAdapter(ModuleMediaSource.FILE_MANAGER, { viewModel.mediaList.value }, playMediaFromHome)
             )
         )
     }
@@ -304,7 +314,7 @@ fun HomeScreen(
             if (profile == null) {
                 ddtvLaunchError = "Pilih profil NSiO terlebih dahulu."
             } else {
-                viewModel.playMedia(
+                playMediaFromHome(
                     MediaItem(
                         id = "ddtv-local:${uri}",
                         profileId = profile.id,
@@ -1146,7 +1156,7 @@ fun HomeScreen(
                                             MediaGridCard(
                                                 item = mediaItem,
                                                 onVisible = { viewModel.ensureTelegramMediaMetadata(mediaItem) },
-                                                onClick = { viewModel.playMedia(mediaItem) },
+                                                onClick = { playMediaFromHome(mediaItem) },
                                                 onLongClick = { viewModel.toggleFavorite(mediaItem) },
                                                 onDownload = { viewModel.downloadMedia(mediaItem) },
                                                 onRename = if (MediaSourceClassifier.isDriveMedia(mediaItem, drivePlaylistIds)) ({
@@ -1172,7 +1182,7 @@ fun HomeScreen(
                                                         item = mediaItem,
                                                         onVisible = { viewModel.ensureTelegramMediaMetadata(mediaItem) },
                                                         modifier = Modifier.width(148.dp),
-                                                        onClick = { viewModel.playMedia(mediaItem) },
+                                                        onClick = { playMediaFromHome(mediaItem) },
                                                         onLongClick = { viewModel.toggleFavorite(mediaItem) },
                                                         onDownload = { viewModel.downloadMedia(mediaItem) },
                                                         onRename = if (MediaSourceClassifier.isDriveMedia(mediaItem, drivePlaylistIds)) ({
@@ -2677,7 +2687,7 @@ fun HomeScreen(
                                                 else -> null
                                             }
                                             if (source == null) {
-                                                viewModel.playMedia(mediaItem)
+                                                playMediaFromHome(mediaItem)
                                                 showDdtvPrototypeDialog = false
                                                 embeddedModuleManager.stop("dev.andikune.nsio.ddtv")
                                             } else {
