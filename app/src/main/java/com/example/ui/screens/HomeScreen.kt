@@ -141,6 +141,7 @@ import androidx.compose.animation.core.Animatable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import coil.compose.AsyncImage
 
 @Composable
@@ -169,6 +170,9 @@ fun HomeScreen(
         listOf(activeProfile?.id.orEmpty(), selectedFilter, selectedSort, searchQuery).joinToString("|")
     }
     val savedGridPosition = viewModel.homeGridScrollPosition(gridPositionKey)
+    // Keep the restore target stable even if the scroll observer records the
+    // temporary zero position while the asynchronous catalog is being rebuilt.
+    val restoreGridPosition = remember(gridPositionKey) { savedGridPosition }
     val homeGridState = key(gridPositionKey) {
         rememberLazyGridState(
             initialFirstVisibleItemIndex = savedGridPosition.first,
@@ -483,6 +487,20 @@ fun HomeScreen(
                 else -> filteredItems.sortedByDescending { it.createdAt }
             }
         }
+    }
+
+    // The filtered catalog is produced asynchronously. LazyGridState may clamp
+    // its initial index while the grid is still empty; restore again only after
+    // the actual filtered data and grid items are available.
+    LaunchedEffect(gridPositionKey, restoreGridPosition, filteredList.isNotEmpty()) {
+        if (filteredList.isEmpty() ||
+            (restoreGridPosition.first == 0 && restoreGridPosition.second == 0)
+        ) return@LaunchedEffect
+
+        val itemCount = snapshotFlow { homeGridState.layoutInfo.totalItemsCount }
+            .first { count -> count > 0 }
+        val targetIndex = restoreGridPosition.first.coerceAtMost(itemCount - 1)
+        homeGridState.scrollToItem(targetIndex, restoreGridPosition.second)
     }
 
     val sourceGroups by produceState(
