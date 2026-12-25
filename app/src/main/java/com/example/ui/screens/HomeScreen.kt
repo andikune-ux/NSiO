@@ -489,20 +489,6 @@ fun HomeScreen(
         }
     }
 
-    // The filtered catalog is produced asynchronously. LazyGridState may clamp
-    // its initial index while the grid is still empty; restore again only after
-    // the actual filtered data and grid items are available.
-    LaunchedEffect(gridPositionKey, restoreGridPosition, filteredList.isNotEmpty()) {
-        if (filteredList.isEmpty() ||
-            (restoreGridPosition.first == 0 && restoreGridPosition.second == 0)
-        ) return@LaunchedEffect
-
-        val itemCount = snapshotFlow { homeGridState.layoutInfo.totalItemsCount }
-            .first { count -> count > 0 }
-        val targetIndex = restoreGridPosition.first.coerceAtMost(itemCount - 1)
-        homeGridState.scrollToItem(targetIndex, restoreGridPosition.second)
-    }
-
     val sourceGroups by produceState(
         initialValue = emptyMap<String, List<MediaItem>>(),
         filteredList
@@ -521,6 +507,20 @@ fun HomeScreen(
                     }
                 }.thenBy { it })
         }
+    }
+
+    // The catalog is built in two asynchronous stages (filteredList -> sourceGroups).
+    // Wait for sourceGroups, not merely filteredList, so auxiliary panels cannot
+    // make a partially composed grid look ready and clamp restoration to index zero.
+    LaunchedEffect(gridPositionKey, restoreGridPosition, sourceGroups.isNotEmpty()) {
+        if (sourceGroups.isEmpty() ||
+            (restoreGridPosition.first == 0 && restoreGridPosition.second == 0)
+        ) return@LaunchedEffect
+
+        val itemCount = snapshotFlow { homeGridState.layoutInfo.totalItemsCount }
+            .first { count -> count > 0 }
+        val targetIndex = restoreGridPosition.first.coerceAtMost(itemCount - 1)
+        homeGridState.scrollToItem(targetIndex, restoreGridPosition.second)
     }
 
     val cloudStreamSectionGroups by produceState(
