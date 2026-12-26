@@ -52,6 +52,154 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `restore from another profile keeps recipient identity and settings`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+      .allowMainThreadQueries().build()
+    try {
+      val dao = database.profileDao()
+      dao.insertProfile(Profile(
+        id = "recipient-profile", name = "Profil Penerima", avatarEmoji = "🛡️",
+        pin = "recipient-encrypted-pin", isPinEnabled = true
+      ))
+      dao.insertSettings(ProfileSettings(
+        profileId = "recipient-profile", language = "EN", themeMode = "DARK",
+        serverPin = "recipient-server-pin"
+      ))
+      val backup = createTestProfileBackup(
+        profileId = "source-profile", name = "Profil Sumber", avatar = "🌟",
+        language = "ID", theme = "LIGHT"
+      )
+
+      val result = BackupUtils.restoreFromFile(context, database, backup, "recipient-profile")
+      assertTrue(result.message, result.isSuccess)
+      val profile = dao.getProfileById("recipient-profile")!!
+      val settings = dao.getSettings("recipient-profile")!!
+      assertEquals("Profil Penerima", profile.name)
+      assertEquals("🛡️", profile.avatarEmoji)
+      assertEquals("recipient-encrypted-pin", profile.pin)
+      assertTrue(profile.isPinEnabled)
+      assertEquals("EN", settings.language)
+      assertEquals("DARK", settings.themeMode)
+      assertEquals("recipient-server-pin", settings.serverPin)
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
+  fun `restore matching profile updates identity but preserves its PIN credential`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+      .allowMainThreadQueries().build()
+    try {
+      val dao = database.profileDao()
+      dao.insertProfile(Profile(
+        id = "same-profile", name = "Nama Lama", avatarEmoji = "👤",
+        pin = "device-encrypted-pin", isPinEnabled = true
+      ))
+      dao.insertSettings(ProfileSettings(
+        profileId = "same-profile", language = "EN", themeMode = "DARK",
+        serverPin = "device-server-pin"
+      ))
+      val backup = createTestProfileBackup(
+        profileId = "same-profile", name = "Nama Baru", avatar = "🌈",
+        language = "ID", theme = "LIGHT"
+      )
+
+      val result = BackupUtils.restoreFromFile(context, database, backup, "same-profile")
+      assertTrue(result.message, result.isSuccess)
+      val profile = dao.getProfileById("same-profile")!!
+      val settings = dao.getSettings("same-profile")!!
+      assertEquals("Nama Baru", profile.name)
+      assertEquals("🌈", profile.avatarEmoji)
+      assertEquals("device-encrypted-pin", profile.pin)
+      assertTrue(profile.isPinEnabled)
+      assertEquals("ID", settings.language)
+      assertEquals("LIGHT", settings.themeMode)
+      assertEquals("device-server-pin", settings.serverPin)
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
+  fun `repeated profile restore skips duplicate media without overwriting recipient row`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+      .allowMainThreadQueries().build()
+    try {
+      val dao = database.profileDao()
+      dao.insertProfile(Profile(id = "recipient-profile", name = "Recipient"))
+      database.mediaDao().insertMedia(MediaItem(
+        id = "recipient-media", profileId = "recipient-profile", title = "Judul Lokal",
+        url = "https://example.com/shared-video.mp4", isFavorite = true, progressMs = 900L
+      ))
+      val incomingMedia = org.json.JSONArray().put(
+        JSONObject()
+          .put("id", "source-media")
+          .put("profileId", "source-profile")
+          .put("title", "Judul dari Backup")
+          .put("url", "https://example.com/shared-video.mp4")
+          .put("type", "VIDEO")
+          .put("sourceType", "LINK")
+          .put("isFavorite", false)
+          .put("progressMs", 0L)
+      )
+      val backup = createTestProfileBackup(
+        profileId = "source-profile", name = "Sumber", avatar = "🎬",
+        mediaItems = incomingMedia
+      )
+
+      repeat(2) {
+        val result = BackupUtils.restoreFromFile(context, database, backup, "recipient-profile")
+        assertTrue(result.message, result.isSuccess)
+      }
+      val rows = database.mediaDao().getMediaListForProfile("recipient-profile")
+      assertEquals(1, rows.size)
+      assertEquals("recipient-media", rows.single().id)
+      assertEquals("Judul Lokal", rows.single().title)
+      assertTrue(rows.single().isFavorite)
+      assertEquals(900L, rows.single().progressMs)
+    } finally {
+      database.close()
+    }
+  }
+
+  private fun createTestProfileBackup(
+    profileId: String,
+    name: String,
+    avatar: String,
+    language: String = "ID",
+    theme: String = "DARK",
+    mediaItems: org.json.JSONArray = org.json.JSONArray()
+  ): String = JSONObject().apply {
+    put("backupType", "PROFILE_BACKUP")
+    put("version", 6)
+    put("sourceProfileName", name)
+    put("profile", JSONObject()
+      .put("id", profileId)
+      .put("name", name)
+      .put("avatarEmoji", avatar)
+      .put("avatarImageBase64", ""))
+    put("settings", JSONObject()
+      .put("language", language)
+      .put("themeMode", theme)
+      .put("displayMode", "HP")
+      .put("gridColumns", 4)
+      .put("gridColumnsPhone", 2)
+      .put("gridColumnsTv", 4))
+    put("mediaItems", mediaItems)
+    put("sourcePlaylists", org.json.JSONArray())
+    put("avatarAssignments", JSONObject())
+    put("tikTodPreferences", JSONObject())
+    put("tikTodEngagement", org.json.JSONArray())
+    put("profilePreferences", JSONObject()
+      .put("homeFilter", "ALL")
+      .put("homeSort", "RECENT"))
+  }.toString()
+
+  @Test
   fun `read app_name from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
