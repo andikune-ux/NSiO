@@ -178,6 +178,24 @@ internal object TikTodFeedPolicy {
         return fresh + regular
     }
 
+    /** Merge a refreshed feed without dropping the item currently being viewed. */
+    fun mergeQueuePreservingCurrent(
+        current: List<MediaItem>,
+        target: List<MediaItem>,
+        currentId: String?,
+        pendingId: String?
+    ): Triple<List<MediaItem>, Int, Int> {
+        val targetIds = target.mapTo(hashSetOf()) { it.id }
+        val existingIds = current.mapTo(HashSet(current.size)) { it.id }
+        val updated = buildList(current.size + target.size) {
+            current.forEach { item -> if (item.id in targetIds || item.id == currentId) add(item) }
+            target.forEach { item -> if (item.id !in existingIds) add(item) }
+        }
+        val requested = pendingId?.let { id -> updated.indexOfFirst { it.id == id } } ?: -1
+        val retained = currentId?.let { id -> updated.indexOfFirst { it.id == id } } ?: -1
+        return Triple(updated, requested, retained)
+    }
+
     fun appendNewItems(current: List<MediaItem>, discovered: List<MediaItem>, playedIds: Set<String>): List<MediaItem> {
         val known = (current.map { it.id } + playedIds).toHashSet()
         return discovered.filter { it.id !in known } + current
