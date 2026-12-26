@@ -84,6 +84,23 @@ class TikTodLocalStoreBackupTest {
     }
 
     @Test
+    fun playbackQualityAndSpeedAreSavedAndRestoredPerProfileOnly() {
+        store.setSpeed("profile-a", 2.5f)
+        store.setQuality("profile-a", "720p")
+        store.setSpeed("recipient", 1.25f)
+        store.setQuality("recipient", "Original")
+
+        val backup = store.exportProfilePreferences("profile-a", emptySet())
+        store.importProfilePreferences("recipient", backup, emptyMap(), restoreAvatarSelection = false)
+        assertEquals(1.25f, store.speed("recipient"))
+        assertEquals("Original", store.quality("recipient"))
+
+        store.importProfilePreferences("profile-a", backup, emptyMap(), restoreAvatarSelection = true)
+        assertEquals(2.5f, store.speed("profile-a"))
+        assertEquals("720p", store.quality("profile-a"))
+    }
+
+    @Test
     fun sameProfilePlaybackSessionRestoresWithMappedMediaIds() {
         store.savePlaybackSession(
             profileId = "profile-a",
