@@ -1210,6 +1210,14 @@ class CS3IPlayer(
         pluginStreams: List<com.example.data.plugin.CloudStreamStream> = lastPluginStreams,
         mediaCacheKey: String? = lastMediaCacheKey
     ) {
+        // Request the media session service while the playback request is still
+        // being prepared, rather than waiting for ExoPlayer to report isPlaying.
+        // This gives the service its foreground-promotion window before playback
+        // becomes active and keeps startup work out of the playback-state callback.
+        if (manageMediaSessionService) {
+            ensureMediaSessionServiceStarted()
+        }
+
         if (lastTitle.isNotBlank() && title != lastTitle) {
             userExternalSubtitles.clear()
             externalAudioUri = null
