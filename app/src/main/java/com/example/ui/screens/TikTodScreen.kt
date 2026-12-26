@@ -909,8 +909,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         val key = categorySessionKey(selectedTikTodCategory)
         val targetQueue = if (selectedTikTodCategory == 2) forYouFeed else categorySource
         if (targetQueue.isEmpty()) {
-            feed = emptyList()
-            index = 0
+            // A transiently empty catalog must not erase the active scroll position.
+            if (activeCategorySessionKey != key || feed.isEmpty()) {
+                feed = emptyList()
+                index = 0
+            }
             return@LaunchedEffect
         }
 
