@@ -55,9 +55,39 @@ internal class TikTodLocalStore(context: Context) {
             val entry = payload.optJSONObject(index) ?: continue
             val sourceId = entry.optString("mediaId")
             val targetId = mediaIdMapping[sourceId] ?: continue
-            if (entry.has("likes")) editor.putInt("likes:$targetId", entry.optInt("likes").coerceAtLeast(0))
-            if (entry.has("views")) editor.putInt("views:$targetId", entry.optInt("views").coerceAtLeast(0))
-            entry.optJSONArray("comments")?.let { editor.putString("comments:$targetId", it.toString()) }
+            if (entry.has("likes")) {
+                editor.putInt("likes:$targetId", maxOf(likeCount(targetId), entry.optInt("likes").coerceAtLeast(0)))
+            }
+            if (entry.has("views")) {
+                editor.putInt("views:$targetId", maxOf(viewCount(targetId), entry.optInt("views").coerceAtLeast(0)))
+            }
+            entry.optJSONArray("comments")?.let { incoming ->
+                val merged = runCatching { JSONArray(prefs.getString("comments:$targetId", "[]") ?: "[]") }
+                    .getOrElse { JSONArray() }
+                fun signature(value: Any?): String? = when (value) {
+                    is JSONObject -> value.optString("text").trim().takeIf(String::isNotBlank)?.let { text ->
+                        listOf(
+                            text,
+                            value.optString("authorProfileId"),
+                            value.optString("authorName"),
+                            value.optString("authorAvatar")
+                        ).joinToString("\u001f")
+                    }
+                    is String -> value.trim().takeIf(String::isNotBlank)?.let { "$it\u001f\u001f\u001f" }
+                    else -> null
+                }
+                val seen = buildSet {
+                    for (commentIndex in 0 until merged.length()) {
+                        signature(merged.opt(commentIndex))?.let(::add)
+                    }
+                }.toMutableSet()
+                for (commentIndex in 0 until incoming.length()) {
+                    val comment = incoming.opt(commentIndex)
+                    val key = signature(comment) ?: continue
+                    if (seen.add(key)) merged.put(comment)
+                }
+                editor.putString("comments:$targetId", merged.toString())
+            }
         }
         editor.apply()
     }
