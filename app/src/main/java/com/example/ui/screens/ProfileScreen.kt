@@ -694,7 +694,7 @@ fun ProfileScreen(
                     OutlinedTextField(
                         value = backupPinInput,
                         onValueChange = { value ->
-                            if (value.length <= 4 && value.all(Char::isDigit)) backupPinInput = value
+                            if (value.length <= 6 && value.all(Char::isDigit)) backupPinInput = value
                         },
                         label = { Text("PIN profil sumber") },
                         visualTransformation = PasswordVisualTransformation(),
