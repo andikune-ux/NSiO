@@ -3274,7 +3274,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (cached != null) return Uri.fromFile(cached).toString()
         val downloadedPath = kotlinx.coroutines.withTimeoutOrNull(90_000L) {
             kotlinx.coroutines.suspendCancellableCoroutine<String?> { continuation ->
-                TelegramClientManager.downloadThumbnail(fileId) { path -> if (continuation.isActive) continuation.resume(path) }
+                TelegramClientManager.downloadPhoto(fileId) { path -> if (continuation.isActive) continuation.resume(path) }
             }
         } ?: return null
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
