@@ -3491,7 +3491,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             ) {
                                 RadioButton(
                                     selected = quality == value,
-                                    onClick = { quality = value; store.setQuality(value) },
+                                    onClick = { quality = value; activeProfile?.id?.let { store.setQuality(it, value) } },
                                     colors = RadioButtonDefaults.colors(selectedColor = Color(0xFF80CBC4), unselectedColor = Color.White.copy(alpha = .6f))
                                 )
                                 Text(value, color = Color.White, fontSize = 12.sp)
