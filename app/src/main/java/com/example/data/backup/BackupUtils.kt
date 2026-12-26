@@ -442,8 +442,10 @@ object BackupUtils {
                 id = sourceId,
                 name = name,
                 avatarEmoji = avatar,
-                pin = if (encrypted) PinVault.encrypt(context, backupPin) else "",
-                isPinEnabled = encrypted,
+                // The backup PIN only decrypts the file; it is never imported as a profile PIN.
+                // A newly restored profile starts without a login PIN and can be secured separately.
+                pin = "",
+                isPinEnabled = false,
                 isDefault = false,
                 createdAt = identity.optLong("createdAt", System.currentTimeMillis())
             )
