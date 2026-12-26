@@ -480,6 +480,7 @@ object BackupUtils {
 
     suspend fun restoreFromFile(context: Context, database: AppDatabase, jsonContent: String, currentProfileId: String, backupPin: String = ""): BackupResult = withContext(Dispatchers.IO) {
         var createdAvatarFile: File? = null
+        var databaseCommitted = false
         try {
             require(jsonContent.length <= 64 * 1024 * 1024) { "File backup melebihi batas 64 MB." }
             val outer = JSONObject(BackupAmanManager.extractJson(jsonContent))
@@ -835,6 +836,7 @@ object BackupUtils {
                     BackupResult(isSuccess = false, message = "Format file backup tidak dikenali.")
                 }
             }
+            databaseCommitted = true
             // Apply non-transactional TikTod and profile preferences only after Room commits.
             // A database rollback must never leave SharedPreferences partially restored.
             val tikTodRestoreSucceeded = runCatching {
@@ -896,7 +898,7 @@ object BackupUtils {
             } else telegramResult
             return@withContext finalResult
         } catch (e: Exception) {
-            createdAvatarFile?.let { runCatching { it.delete() } }
+            if (!databaseCommitted) createdAvatarFile?.let { runCatching { it.delete() } }
             BackupResult(isSuccess = false, message = "Gagal memulihkan backup: ${e.localizedMessage}")
         }
     }
