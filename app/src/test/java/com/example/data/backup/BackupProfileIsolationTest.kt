@@ -4,8 +4,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class BackupProfileIsolationTest {
+    @Test
+    fun profileBackupEncryptionSupportsFourAndSixDigitProfilePins() {
+        listOf("1234", "123456").forEach { pin ->
+            val encrypted = ProfileBackupCrypto.encrypt(
+                """{"backupType":"PROFILE_BACKUP","profile":{"id":"profile-a"}}""",
+                pin
+            )
+            val envelope = org.json.JSONObject(encrypted)
+            assertTrue(ProfileBackupCrypto.isEncrypted(envelope))
+            val decrypted = ProfileBackupCrypto.decrypt(envelope, pin)
+            assertTrue(decrypted.contains("profile-a"))
+        }
+    }
+
     @Test
     fun restoredProfileAvatarEncodedSizeIsBoundedBeforeDecode() {
         val maxEncodedLength = ((BackupUtils.MAX_PROFILE_AVATAR_BYTES + 2) / 3) * 4
