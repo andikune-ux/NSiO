@@ -1724,7 +1724,21 @@ object TelegramClientManager {
         }
     }
 
-    /** Download only Telegram's small preview image, never the corresponding video. */
+    /** Download a Telegram photo's selected full-resolution size. */
+    fun downloadPhoto(fileId: Int, onFinished: (String?) -> Unit) {
+        val activeClient = client
+        if (activeClient == null || fileId <= 0) {
+            onFinished(null)
+            return
+        }
+        if (!registerDownloadCallback(fileId, onFinished)) {
+            onFinished(null)
+            return
+        }
+        startFullDownload(fileId, 32, activeClient)
+    }
+
+    /** Download a Telegram thumbnail file used only for lightweight previews. */
     fun downloadThumbnail(fileId: Int, onFinished: (String?) -> Unit) {
         val activeClient = client
         if (activeClient == null || fileId <= 0) {
