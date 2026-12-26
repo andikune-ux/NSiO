@@ -153,7 +153,9 @@ jobs:
           set -euo pipefail
           bash .github/scripts/compute-nsio-version.sh
       - name: Assemble matching Debug and Release APKs
-        run: gradle assembleDebug assembleRelease --no-daemon
+        run: |
+          gradle assembleDebug --no-daemon --max-workers=1
+          gradle assembleRelease --no-daemon --max-workers=1
       - name: Verify APK ABIs, API floor, and persistent signing identity
         shell: bash
         run: |
