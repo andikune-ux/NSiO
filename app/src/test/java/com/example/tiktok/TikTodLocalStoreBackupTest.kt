@@ -84,6 +84,50 @@ class TikTodLocalStoreBackupTest {
     }
 
     @Test
+    fun sameProfilePlaybackSessionRestoresWithMappedMediaIds() {
+        store.savePlaybackSession(
+            profileId = "profile-a",
+            category = 1,
+            avatarId = "p2:via",
+            telegramPlaylistId = null,
+            mediaId = "source-current",
+            positionMs = 4567L,
+            queueIds = listOf("source-current", "source-next")
+        )
+        val backup = store.exportProfilePreferences(
+            "profile-a",
+            setOf("source-current", "source-next")
+        )
+        store.importProfilePreferences(
+            "profile-a",
+            backup,
+            mapOf("source-current" to "target-current", "source-next" to "target-next"),
+            restoreAvatarSelection = true
+        )
+
+        val restored = store.playbackSession("profile-a")
+        assertEquals("target-current", restored?.mediaId)
+        assertEquals(listOf("target-current", "target-next"), restored?.queueIds)
+        assertEquals(4567L, restored?.positionMs)
+        assertEquals("p2:via", restored?.avatarId)
+    }
+
+    @Test
+    fun playbackSessionIsNotExportedWhenItReferencesTelegramOrForeignMedia() {
+        store.savePlaybackSession(
+            profileId = "profile-a",
+            category = 1,
+            avatarId = "p2:via",
+            telegramPlaylistId = "telegram-playlist",
+            mediaId = "source-current",
+            positionMs = 1000L,
+            queueIds = listOf("source-current")
+        )
+        val backup = store.exportProfilePreferences("profile-a", setOf("source-current"))
+        assertFalse(backup.has("playbackSession"))
+    }
+
+    @Test
     fun engagementRestoreMergesWithoutReducingCountersOrDuplicatingComments() {
         store.addLike("recipient-video")
         store.addLike("recipient-video")
