@@ -1231,20 +1231,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun disableProfilePin(profile: Profile) {
+    fun disableProfilePin(profile: Profile, onResult: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val latest = profileDao.getProfileById(profile.id) ?: run {
-                showStatus("Profil tidak ditemukan")
-                return@launch
+            runCatching {
+                val latest = profileDao.getProfileById(profile.id)
+                    ?: throw IllegalStateException("Profil tidak ditemukan")
+                val changedRows = profileDao.disableProfilePin(latest.id)
+                check(changedRows == 1) { "Perubahan PIN tidak tersimpan di database." }
+                val persisted = profileDao.getProfileById(latest.id)
+                    ?: throw IllegalStateException("Profil tidak ditemukan setelah perubahan.")
+                check(!persisted.isPinEnabled && persisted.pin.isBlank()) {
+                    "Database masih menyimpan perlindungan PIN profil."
+                }
+                val refreshedProfiles = profileDao.getAllProfilesList().map { stored ->
+                    stored.copy(pin = PinVault.decrypt(getApplication(), stored.pin))
+                }
+                _profiles.value = refreshedProfiles
+                if (_activeProfile.value?.id == persisted.id) {
+                    _activeProfile.value = persisted.copy(pin = "")
+                }
+                showStatus("PIN profil '${persisted.name}' berhasil dinonaktifkan")
+            }.onFailure { error ->
+                showStatus("Gagal menonaktifkan PIN: ${error.localizedMessage ?: "kesalahan penyimpanan"}")
             }
-            profileDao.updateProfile(latest.copy(pin = "", isPinEnabled = false))
-            _profiles.value = profileDao.getAllProfilesList().map {
-                it.copy(pin = PinVault.decrypt(getApplication(), it.pin))
-            }
-            if (_activeProfile.value?.id == latest.id) {
-                _activeProfile.value = latest.copy(pin = "", isPinEnabled = false)
-            }
-            showStatus("PIN profil '${latest.name}' berhasil dinonaktifkan")
+            val success = profileDao.getProfileById(profile.id)?.let {
+                !it.isPinEnabled && it.pin.isBlank()
+            } == true
+            onResult(success)
         }
     }
 
