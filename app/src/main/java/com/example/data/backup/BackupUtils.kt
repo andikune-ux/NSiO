@@ -756,7 +756,11 @@ object BackupUtils {
                             caption = m.optString("caption", "")
                         )
                         val identity = canonicalMediaIdentity(item)
-                        val existingMatch = existingKeys[identity]
+                        val existingMatch = existingKeys[identity] ?: if (sameProfileIdentity) {
+                            // When restoring the same profile, its stable media row ID is
+                            // authoritative even if the source URL changed since the backup.
+                            existingItems.firstOrNull { it.id == sourceId }
+                        } else null
                         val confirmedPlaylistAvatar = if (
                             m.optString("type", "VIDEO").equals("VIDEO", true) &&
                             sourcePlaylistNames[m.optString("playlistId")].equals("JJ Balqyz", ignoreCase = true)
