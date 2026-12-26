@@ -485,6 +485,9 @@ object BackupUtils {
             } else outer
             val backupType = root.optString("backupType", "UNKNOWN")
             validateBackupRoot(root, backupType)
+            val restoreProfileIdentityMatches = shouldRestoreProfileScopedSettings(
+                root.optJSONObject("profile")?.optString("id").orEmpty(), currentProfileId
+            )
             var pendingProfilePreferences: JSONObject? = null
             var pendingTikTodAssignments: Map<String, String> = emptyMap()
             var pendingConfirmedAvatarAssignmentKeys: Set<String> = emptySet()
@@ -607,7 +610,7 @@ object BackupUtils {
                     // Restore personal identity only when the stable profile ID matches.
                     // A backup from another person must never rename or replace the recipient avatar.
                     val identity = root.optJSONObject("profile")
-                    val sameProfileIdentity = shouldRestoreProfileScopedSettings(identity?.optString("id").orEmpty(), currentProfileId)
+                    val sameProfileIdentity = restoreProfileIdentityMatches
                     if (sameProfileIdentity) {
                         val matchingIdentity = requireNotNull(identity)
                         val existingProfile = profileDao.getProfileById(currentProfileId)
@@ -718,7 +721,6 @@ object BackupUtils {
                     val mediaIdMapping = mutableMapOf<String, String>()
                     val mediaArray = root.getJSONArray("mediaItems")
                     var importedCount = 0
-                    var updatedCount = 0
                     var skippedCount = 0
                     val incomingIdentities = mutableSetOf<String>()
                     for (i in 0 until mediaArray.length()) {
@@ -778,22 +780,16 @@ object BackupUtils {
                             continue
                         }
                         if (existingMatch != null) {
-                            // Update backup-owned fields for matching media, retaining recipient identity.
-                            val updatedItem = item.copy(
-                                id = existingMatch.id,
-                                profileId = currentProfileId,
-                                playlistId = playlistIdMap[m.optString("playlistId")] ?: existingMatch.playlistId,
-                                availabilityStatus = existingMatch.availabilityStatus
-                            )
-                            mediaDao.insertMedia(updatedItem)
-                            existingKeys[identity] = updatedItem
-                            mediaIdMapping[sourceId] = updatedItem.id
+                            // Merge policy: keep the recipient's existing media row unchanged.
+                            // Only map its stable media identity so related watch/Avatar metadata
+                            // can be merged without replacing the recipient's media fields.
+                            mediaIdMapping[sourceId] = existingMatch.id
                             if (sourceAvatar != null) {
-                                val key = TikTodFeedPolicy.assignmentKey(updatedItem)
+                                val key = TikTodFeedPolicy.assignmentKey(existingMatch)
                                 importedAssignments[key] = sourceAvatar
                                 if (sameProfileIdentity) confirmedAvatarAssignmentKeys += key
                             }
-                            updatedCount++
+                            skippedCount++
                             continue
                         }
                         mediaDao.insertMedia(item)
@@ -823,7 +819,7 @@ object BackupUtils {
 
                     BackupResult(
                         isSuccess = true,
-                        message = "Restore berhasil. Ditambahkan $importedCount video/link, diperbarui $updatedCount media dengan identitas sama, $skippedCount duplikat dilewati. Data profil lain tetap dipertahankan."
+                        message = "Restore berhasil. Ditambahkan $importedCount video/link, $skippedCount duplikat dilewati tanpa menimpa data media penerima. Data profil lain tetap dipertahankan."
                     )
                 } else {
                     BackupResult(isSuccess = false, message = "Format file backup tidak dikenali.")
@@ -874,7 +870,7 @@ object BackupUtils {
             // Legacy profile backups may contain Telegram credentials, but restoring a profile
             // must never replace the application-global Telegram login/session.
             val telegramResult = committedResult
-            val finalResult = if (backupType == "PROFILE_BACKUP" && telegramResult.isSuccess) {
+            val finalResult = if (backupType == "PROFILE_BACKUP" && telegramResult.isSuccess && restoreProfileIdentityMatches) {
                 val pluginBackup = root.optJSONObject("cloudStreamBackup")
                 if (pluginBackup != null) {
                     runCatching { PluginManager.getInstance(context).restoreBackupData(pluginBackup) }
