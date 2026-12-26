@@ -27,6 +27,9 @@ interface ProfileDao {
     @Update
     suspend fun updateProfile(profile: Profile)
 
+    @Query("UPDATE profiles SET pin = '', isPinEnabled = 0 WHERE id = :profileId")
+    suspend fun disableProfilePin(profileId: String): Int
+
     @Delete
     suspend fun deleteProfile(profile: Profile)
 
