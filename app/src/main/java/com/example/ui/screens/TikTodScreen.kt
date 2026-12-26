@@ -571,12 +571,23 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val media = feed.getOrNull(index)
     val isPhotoMedia = media?.type?.equals("PHOTO", true) == true
     val isTelegramPhotoMedia = media?.let { item -> item.sourceType.startsWith("TELEGRAM", true) || telegramPlaylists.any { it.id == item.playlistId } } == true
-    var fullResolutionTelegramPhotoUrl by remember(media?.id) { mutableStateOf<String?>(null) }
+    val fullResolutionTelegramPhotoUrls = remember(activeProfile?.id) { mutableStateMapOf<String, String>() }
+    val fullResolutionTelegramPhotoLoads = remember(activeProfile?.id) { mutableSetOf<String>() }
     LaunchedEffect(media?.id, isPhotoMedia, isTelegramPhotoMedia) {
-        fullResolutionTelegramPhotoUrl = null
         val current = media ?: return@LaunchedEffect
-        if (isPhotoMedia && isTelegramPhotoMedia && current.sourceType.startsWith("TELEGRAM", true)) {
-            fullResolutionTelegramPhotoUrl = viewModel.loadTelegramPhotoFullResolution(current)
+        if (isPhotoMedia && isTelegramPhotoMedia && current.sourceType.startsWith("TELEGRAM", true) &&
+            current.id !in fullResolutionTelegramPhotoUrls && fullResolutionTelegramPhotoLoads.add(current.id)
+        ) {
+            // Keep the full-photo transfer alive when the user scrolls to another item.
+            // The completed file is cached and reused if the user returns to this photo.
+            viewModel.launchPersistent {
+                try {
+                    val resolved = runCatching { viewModel.loadTelegramPhotoFullResolution(current) }.getOrNull()
+                    if (!resolved.isNullOrBlank()) fullResolutionTelegramPhotoUrls[current.id] = resolved
+                } finally {
+                    fullResolutionTelegramPhotoLoads.remove(current.id)
+                }
+            }
         }
     }
     var hasRenderedFirstFrame by remember(media?.id) { mutableStateOf(false) }
@@ -908,15 +919,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             val currentFeed = feed
             val pendingId = pendingTelegramMediaId
             val (updatedQueue, requestedIndex, retainedIndex) = withContext(Dispatchers.Default) {
-                val targetIds = targetQueue.mapTo(hashSetOf()) { it.id }
-                val existingFeedIds = currentFeed.mapTo(HashSet(currentFeed.size)) { it.id }
-                val updated = buildList(currentFeed.size + targetQueue.size) {
-                    currentFeed.forEach { item -> if (item.id in targetIds) add(item) }
-                    targetQueue.forEach { item -> if (item.id !in existingFeedIds) add(item) }
-                }
-                val requested = pendingId?.let { id -> updated.indexOfFirst { it.id == id } } ?: -1
-                val retained = currentId?.let { id -> updated.indexOfFirst { it.id == id } } ?: -1
-                Triple(updated, requested, retained)
+                TikTodFeedPolicy.mergeQueuePreservingCurrent(
+                    current = currentFeed,
+                    target = targetQueue,
+                    currentId = currentId,
+                    pendingId = pendingId
+                )
             }
             feed = updatedQueue
             if (requestedIndex >= 0) {
@@ -1360,22 +1368,35 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             // original URL behavior unchanged.
             val isTelegramPhoto = isTelegramPhotoMedia
             val photoModel = if (isTelegramPhoto) {
-                fullResolutionTelegramPhotoUrl ?: media.thumbnailUrl.takeIf { it.isNotBlank() }
+                fullResolutionTelegramPhotoUrls[media.id] ?: media.thumbnailUrl.takeIf { it.isNotBlank() }
                     ?: media.url.takeIf {
                         it.startsWith("file://") || it.startsWith("content://") || it.startsWith("https://")
                     }
             } else {
                 media.url.takeIf { it.isNotBlank() } ?: media.thumbnailUrl.takeIf { it.isNotBlank() }
             }
+            val previewModel = media.thumbnailUrl.takeIf { it.isNotBlank() } ?: photoModel
+            var originalPhotoFailed by remember(media.id, photoModel) { mutableStateOf(false) }
             Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
-                if (photoModel != null) {
+                // Keep the existing thumbnail visible while the original is decoded.
+                // If the original fails, the preview remains instead of exposing a black frame.
+                if (previewModel != null) {
+                    AsyncImage(
+                        model = previewModel,
+                        contentDescription = media.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+                if (photoModel != null && photoModel != previewModel && !originalPhotoFailed) {
                     AsyncImage(
                         model = photoModel,
                         contentDescription = media.title,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Fit,
+                        onError = { originalPhotoFailed = true }
                     )
-                } else if (isTelegramPhoto) {
+                } else if (previewModel == null && isTelegramPhoto) {
                     Column(
                         Modifier.align(Alignment.Center).padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
