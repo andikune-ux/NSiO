@@ -951,9 +951,10 @@ fun ProfileScreen(
                         Button(
                             onClick = {
                                 pinDisableProfile?.let { profile ->
-                                    viewModel.disableProfilePin(profile)
-                                    if (profileSettingsTarget?.id == profile.id) {
-                                        profileSettingsTarget = profileSettingsTarget?.copy(pin = "", isPinEnabled = false)
+                                    viewModel.disableProfilePin(profile) { success ->
+                                        if (success && profileSettingsTarget?.id == profile.id) {
+                                            profileSettingsTarget = profileSettingsTarget?.copy(pin = "", isPinEnabled = false)
+                                        }
                                     }
                                 }
                                 pinDisableProfile = null
