@@ -726,7 +726,7 @@ fun ProfileScreen(
                                     }
                                 }
                             },
-                            enabled = !isBackupInProgress && backupPinInput.matches(Regex("\\d{4}")),
+                            enabled = !isBackupInProgress && backupPinInput.matches(Regex("\\d{4}|\\d{6}")),
                             modifier = Modifier.weight(1f).height(42.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
@@ -762,7 +762,7 @@ fun ProfileScreen(
                             .clickable {
                                 showAccountSwitcher = false
                                 if (activeProfile?.id == p.id) return@clickable
-                                if (p.isPinEnabled && p.pin.matches(Regex("\\d{4}"))) {
+                                if (p.isPinEnabled && p.pin.matches(Regex("\\d{4}|\\d{6}"))) {
                                     pendingSwitchProfile = p
                                     showPinDialogForSwitch = true
                                 } else if (p.isPinEnabled) {
@@ -1145,11 +1145,11 @@ private fun AddProfileDialog(
 
                     Button(
                         onClick = {
-                            if (name.isNotBlank() && (!isPinEnabled || pin.matches(Regex("\\d{4}")))) {
+                            if (name.isNotBlank() && (!isPinEnabled || pin.matches(Regex("\\d{4}|\\d{6}")))) {
                                 onConfirm(name.trim(), selectedAvatar, pin, isPinEnabled)
                             }
                         },
-                        enabled = name.isNotBlank() && (!isPinEnabled || pin.matches(Regex("\\d{4}"))),
+                        enabled = name.isNotBlank() && (!isPinEnabled || pin.matches(Regex("\\d{4}|\\d{6}"))),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
