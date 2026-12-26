@@ -2,6 +2,8 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.room.Room
+import com.example.data.local.AppDatabase
 import com.example.data.extractor.LinkExtractor
 import com.example.data.extractor.ParseResult
 import com.example.data.backup.BackupUtils
@@ -23,6 +25,31 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ExampleRobolectricTest {
+
+  @Test
+  fun `disabling active profile PIN updates only the selected database row`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val dao = database.profileDao()
+      dao.insertProfile(Profile(id = "active-profile", name = "Aktif", pin = "2468", isPinEnabled = true))
+      dao.insertProfile(Profile(id = "other-profile", name = "Lain", pin = "1357", isPinEnabled = true))
+
+      assertEquals(1, dao.disableProfilePin("active-profile"))
+      val active = dao.getProfileById("active-profile")
+      val other = dao.getProfileById("other-profile")
+
+      assertEquals("", active?.pin)
+      assertEquals(false, active?.isPinEnabled)
+      assertEquals("1357", other?.pin)
+      assertEquals(true, other?.isPinEnabled)
+      assertEquals(0, dao.disableProfilePin("missing-profile"))
+    } finally {
+      database.close()
+    }
+  }
 
   @Test
   fun `read app_name from context`() {
