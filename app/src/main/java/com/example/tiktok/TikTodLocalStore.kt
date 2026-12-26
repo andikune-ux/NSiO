@@ -264,6 +264,21 @@ internal class TikTodLocalStore(context: Context) {
             lastVideoId(profileId)?.let(::add)
             avatarAssignments(profileId).keys.forEach(::add)
         }
+        // A portable playback session must not carry Telegram playlist references
+        // or media outside the profile's exported catalog.
+        playbackSession(profileId)?.takeIf { session ->
+            session.telegramPlaylistId.isNullOrBlank() &&
+                session.mediaId in ownedMediaIds &&
+                session.queueIds.all { it in ownedMediaIds }
+        }?.let { session ->
+            put("playbackSession", JSONObject().apply {
+                put("category", session.category)
+                put("avatarId", session.avatarId)
+                put("mediaId", session.mediaId)
+                put("positionMs", session.positionMs)
+                put("queueIds", JSONArray(session.queueIds))
+            })
+        }
         put("recentlyWatched", JSONArray().apply {
             val prefix = "recently_watched:$profileId:"
             prefs.all.forEach { (key, raw) ->
@@ -333,6 +348,27 @@ internal class TikTodLocalStore(context: Context) {
                     for (index in 0 until sourceIds.length()) playlistIdMapping[sourceIds.optString(index)]?.let(::add)
                 }
                 setJedagJedugPlaylistIds(profileId, jedagJedugPlaylistIds(profileId) + mapped)
+            }
+            payload.optJSONObject("playbackSession")?.let { session ->
+                val sourceMediaId = session.optString("mediaId")
+                val targetMediaId = mediaIdMapping[sourceMediaId]
+                val sourceQueue = session.optJSONArray("queueIds") ?: JSONArray()
+                val mappedQueue = buildList {
+                    for (index in 0 until sourceQueue.length()) {
+                        mediaIdMapping[sourceQueue.optString(index)]?.let(::add)
+                    }
+                }.distinct()
+                if (!targetMediaId.isNullOrBlank() && mappedQueue.isNotEmpty()) {
+                    savePlaybackSession(
+                        profileId = profileId,
+                        category = session.optInt("category", -1),
+                        avatarId = session.optString("avatarId"),
+                        telegramPlaylistId = null,
+                        mediaId = targetMediaId,
+                        positionMs = session.optLong("positionMs", 0L),
+                        queueIds = mappedQueue
+                    )
+                }
             }
         }
         payload.optJSONArray("recentlyWatched")?.let { histories ->
