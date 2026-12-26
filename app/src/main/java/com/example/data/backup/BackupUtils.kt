@@ -434,7 +434,7 @@ object BackupUtils {
             val sourceId = identity.optString("id").trim()
             val name = identity.optString("name").trim()
             require(sourceId.isNotBlank() && name.isNotBlank()) { "Identitas profil pada backup tidak lengkap." }
-            require(!encrypted || backupPin.matches(Regex("\\d{4}"))) { "PIN backup harus 4 atau 6 digit." }
+            require(!encrypted || backupPin.matches(Regex("\\d{4}|\\d{6}"))) { "PIN backup harus 4 atau 6 digit." }
             val dao = database.profileDao()
             require(dao.getProfileById(sourceId) == null) { "Profil asal sudah ada. Pilih profil tersebut untuk memulihkan backup tanpa membuat duplikat." }
             val avatar = identity.optString("avatarEmoji", "👤").ifBlank { "👤" }
