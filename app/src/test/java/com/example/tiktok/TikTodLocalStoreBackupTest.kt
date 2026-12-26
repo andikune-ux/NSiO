@@ -92,11 +92,11 @@ class TikTodLocalStoreBackupTest {
 
         val backup = store.exportProfilePreferences("profile-a", emptySet())
         store.importProfilePreferences("recipient", backup, emptyMap(), restoreAvatarSelection = false)
-        assertEquals(1.25f, store.speed("recipient"))
+        assertEquals(1.25f, store.speed("recipient"), 0.001f)
         assertEquals("Original", store.quality("recipient"))
 
         store.importProfilePreferences("profile-a", backup, emptyMap(), restoreAvatarSelection = true)
-        assertEquals(2.5f, store.speed("profile-a"))
+        assertEquals(2.5f, store.speed("profile-a"), 0.001f)
         assertEquals("720p", store.quality("profile-a"))
     }
 
