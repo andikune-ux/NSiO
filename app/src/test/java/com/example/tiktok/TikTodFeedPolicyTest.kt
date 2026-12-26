@@ -269,6 +269,21 @@ class TikTodFeedPolicyTest {
     }
 
     @Test
+    fun refreshedQueueKeepsCurrentItemWhenCatalogTemporarilyReturnsNoItems() {
+        val current = listOf(item("active"), item("later"))
+        val (updated, requestedIndex, retainedIndex) = TikTodFeedPolicy.mergeQueuePreservingCurrent(
+            current = current,
+            target = emptyList(),
+            currentId = "active",
+            pendingId = null
+        )
+
+        assertEquals(listOf("active", "later"), updated.map { it.id })
+        assertEquals(-1, requestedIndex)
+        assertEquals(0, retainedIndex)
+    }
+
+    @Test
     fun refreshedQueueUsesRequestedItemBeforeRetainingCurrentItem() {
         val current = listOf(item("active"), item("later"))
         val target = listOf(item("requested"), item("later"))
