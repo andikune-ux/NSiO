@@ -84,6 +84,46 @@ class TikTodLocalStoreBackupTest {
     }
 
     @Test
+    fun engagementRestoreMergesWithoutReducingCountersOrDuplicatingComments() {
+        store.addLike("recipient-video")
+        store.addLike("recipient-video")
+        store.addLike("recipient-video")
+        store.addView("recipient-video")
+        store.addComment("recipient-video", "Komentar lokal", "profile-b", "Penerima", "👤")
+        store.addComment("recipient-video", "Komentar bersama", "profile-a", "Pengguna", "🎬")
+
+        val incomingComments = org.json.JSONArray().put(
+            JSONObject()
+                .put("text", "Komentar bersama")
+                .put("authorProfileId", "profile-a")
+                .put("authorName", "Pengguna")
+                .put("authorAvatar", "🎬")
+        ).put(
+            JSONObject()
+                .put("text", "Komentar backup baru")
+                .put("authorProfileId", "profile-a")
+                .put("authorName", "Pengguna")
+                .put("authorAvatar", "🎬")
+        )
+        val engagement = org.json.JSONArray().put(
+            JSONObject()
+                .put("mediaId", "source-video")
+                .put("likes", 1)
+                .put("views", 5)
+                .put("comments", incomingComments)
+        )
+
+        store.importMediaEngagement(engagement, mapOf("source-video" to "recipient-video"))
+
+        assertEquals(3, store.likeCount("recipient-video"))
+        assertEquals(5, store.viewCount("recipient-video"))
+        assertEquals(
+            listOf("Komentar lokal", "Komentar bersama", "Komentar backup baru"),
+            store.comments("recipient-video").map { it.text }
+        )
+    }
+
+    @Test
     fun engagementAndRecentlyWatchedHistoryFollowMappedMediaIds() {
         store.addLike("source-video")
         store.addLike("source-video")
