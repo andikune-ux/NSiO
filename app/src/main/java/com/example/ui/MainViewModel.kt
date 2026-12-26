@@ -1233,6 +1233,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disableProfilePin(profile: Profile, onResult: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
+            var success = false
             runCatching {
                 val latest = profileDao.getProfileById(profile.id)
                     ?: throw IllegalStateException("Profil tidak ditemukan")
@@ -1251,12 +1252,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _activeProfile.value = persisted.copy(pin = "")
                 }
                 showStatus("PIN profil '${persisted.name}' berhasil dinonaktifkan")
+                success = true
             }.onFailure { error ->
                 showStatus("Gagal menonaktifkan PIN: ${error.localizedMessage ?: "kesalahan penyimpanan"}")
             }
-            val success = profileDao.getProfileById(profile.id)?.let {
-                !it.isPinEnabled && it.pin.isBlank()
-            } == true
             onResult(success)
         }
     }
