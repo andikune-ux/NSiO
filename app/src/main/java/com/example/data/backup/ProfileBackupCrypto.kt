@@ -48,7 +48,7 @@ internal object ProfileBackupCrypto {
         json.optString("backupType") == "PROFILE_BACKUP_ENCRYPTED"
 
     fun decrypt(envelope: JSONObject, pin: String): String {
-        require(pin.matches(Regex("\\d{4}"))) { "Masukkan PIN profil sumber yang terdiri dari 4 atau 6 digit." }
+        require(pin.matches(Regex("\\d{4}|\\d{6}"))) { "Masukkan PIN profil sumber yang terdiri dari 4 atau 6 digit." }
         val formatVersion = envelope.optInt("formatVersion")
         require(formatVersion in 1..2) { "Format enkripsi backup belum didukung." }
         if (formatVersion == 2) {
