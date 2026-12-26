@@ -244,7 +244,7 @@ fun ProfileLoginScreen(
             onDismissRequest = { showRestorePin = false; restoreJson = null; restorePin = "" },
             title = { Text("PIN Backup") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Masukkan PIN backup. PIN ini akan menjadi PIN profil baru.")
+                Text("PIN ini hanya digunakan untuk membuka file backup. Profil baru tidak otomatis diberi PIN.")
                 OutlinedTextField(value = restorePin, onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) restorePin = it }, label = { Text("PIN backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             } },
             confirmButton = { Button(enabled = restorePin.length == 4, onClick = {
@@ -294,7 +294,7 @@ fun ProfileLoginScreen(
                 }
             },
             confirmButton = {
-                Button(enabled = !profile.isPinEnabled || existingTargetPin.length == 4, onClick = {
+                Button(enabled = !profile.isPinEnabled || existingTargetPin.length == profile.pin.length, onClick = {
                     if (profile.isPinEnabled && existingTargetPin != profile.pin) {
                         existingTargetPin = ""
                         existingTargetPinError = "PIN profil tidak sesuai."
