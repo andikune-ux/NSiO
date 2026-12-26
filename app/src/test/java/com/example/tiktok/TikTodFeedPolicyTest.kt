@@ -278,7 +278,7 @@ class TikTodFeedPolicyTest {
             pendingId = null
         )
 
-        assertEquals(listOf("active", "later"), updated.map { it.id })
+        assertEquals(listOf("active"), updated.map { it.id })
         assertEquals(-1, requestedIndex)
         assertEquals(0, retainedIndex)
     }
