@@ -23,6 +23,12 @@ class BackupProfileIsolationTest {
     }
 
     @Test
+    fun cloudStreamProfileDataRestoresOnlyForMatchingStableIdentity() {
+        assertTrue(BackupUtils.shouldRestoreProfileScopedSettings("profile-a", "profile-a"))
+        assertFalse(BackupUtils.shouldRestoreProfileScopedSettings("profile-a", "profile-b"))
+    }
+
+    @Test
     fun tikTodPreferencesDropTelegramMediaAndPlaylistReferences() {
         val preferences = org.json.JSONObject().apply {
             put("lastVideoId", "telegram-media")
