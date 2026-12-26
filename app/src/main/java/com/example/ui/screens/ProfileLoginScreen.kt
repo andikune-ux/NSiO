@@ -245,9 +245,9 @@ fun ProfileLoginScreen(
             title = { Text("PIN Backup") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("PIN ini hanya digunakan untuk membuka file backup. Profil baru tidak otomatis diberi PIN.")
-                OutlinedTextField(value = restorePin, onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) restorePin = it }, label = { Text("PIN backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                OutlinedTextField(value = restorePin, onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) restorePin = it }, label = { Text("PIN backup") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             } },
-            confirmButton = { Button(enabled = restorePin.length == 4, onClick = {
+            confirmButton = { Button(enabled = restorePin.matches(Regex("\\d{4}|\\d{6}")), onClick = {
                 val json = restoreJson ?: return@Button
                 val pin = restorePin
                 showRestorePin = false; restoreJson = null
