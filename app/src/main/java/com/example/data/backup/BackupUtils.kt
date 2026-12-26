@@ -479,6 +479,7 @@ object BackupUtils {
     }
 
     suspend fun restoreFromFile(context: Context, database: AppDatabase, jsonContent: String, currentProfileId: String, backupPin: String = ""): BackupResult = withContext(Dispatchers.IO) {
+        var createdAvatarFile: File? = null
         try {
             require(jsonContent.length <= 64 * 1024 * 1024) { "File backup melebihi batas 64 MB." }
             val outer = JSONObject(BackupAmanManager.extractJson(jsonContent))
@@ -627,8 +628,11 @@ object BackupUtils {
                                     "Foto profil pada backup tidak valid atau melebihi batas 8 MB."
                                 }
                                 val avatarDir = File(context.filesDir, "NSiO/profile-avatars").apply { mkdirs() }
-                                val avatarFile = File(avatarDir, "profile-$currentProfileId.img")
+                                // Never overwrite the currently active avatar before Room commits.
+                                // A unique path keeps the previous photo intact if any later restore step fails.
+                                val avatarFile = File(avatarDir, "profile-$currentProfileId-${UUID.randomUUID()}.img")
                                 avatarFile.writeBytes(decodedAvatar)
+                                createdAvatarFile = avatarFile
                                 Uri.fromFile(avatarFile).toString()
                             } else {
                                 val backupAvatar = matchingIdentity.optString("avatarEmoji")
@@ -892,6 +896,7 @@ object BackupUtils {
             } else telegramResult
             return@withContext finalResult
         } catch (e: Exception) {
+            createdAvatarFile?.let { runCatching { it.delete() } }
             BackupResult(isSuccess = false, message = "Gagal memulihkan backup: ${e.localizedMessage}")
         }
     }
