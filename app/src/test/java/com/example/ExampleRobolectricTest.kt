@@ -124,6 +124,44 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `same profile restore maps stable media ID even when its URL changed`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+      .allowMainThreadQueries().build()
+    try {
+      database.profileDao().insertProfile(Profile(id = "same-profile", name = "Same"))
+      database.mediaDao().insertMedia(MediaItem(
+        id = "stable-media-id", profileId = "same-profile", title = "Judul Lokal",
+        url = "https://example.com/current-version.mp4", isFavorite = true, progressMs = 1200L
+      ))
+      val incomingMedia = org.json.JSONArray().put(
+        JSONObject()
+          .put("id", "stable-media-id")
+          .put("profileId", "same-profile")
+          .put("title", "Judul Backup Lama")
+          .put("url", "https://example.com/old-version.mp4")
+          .put("type", "VIDEO")
+          .put("sourceType", "LINK")
+      )
+      val backup = createTestProfileBackup(
+        profileId = "same-profile", name = "Same", avatar = "🎬",
+        mediaItems = incomingMedia
+      )
+
+      val result = BackupUtils.restoreFromFile(context, database, backup, "same-profile")
+      assertTrue(result.message, result.isSuccess)
+      val rows = database.mediaDao().getMediaListForProfile("same-profile")
+      assertEquals(1, rows.size)
+      assertEquals("stable-media-id", rows.single().id)
+      assertEquals("Judul Lokal", rows.single().title)
+      assertEquals("https://example.com/current-version.mp4", rows.single().url)
+      assertEquals(1200L, rows.single().progressMs)
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
   fun `repeated profile restore skips duplicate media without overwriting recipient row`() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
