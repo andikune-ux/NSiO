@@ -242,6 +242,8 @@ internal class TikTodLocalStore(context: Context) {
     fun exportProfilePreferences(profileId: String, ownedMediaIds: Set<String> = emptySet()): JSONObject = JSONObject().apply {
         put("selectedAvatar", selectedAvatar(profileId))
         put("lastVideoId", lastVideoId(profileId).orEmpty())
+        put("playbackSpeed", speed(profileId).toDouble())
+        put("playbackQuality", quality(profileId))
         put("knownVideos", JSONArray().apply {
             stringSet("known_videos:$profileId").sorted().forEach(::put)
         })
@@ -308,6 +310,10 @@ internal class TikTodLocalStore(context: Context) {
         if (restoreAvatarSelection) {
             payload.optString("selectedAvatar").takeIf(String::isNotBlank)?.let {
                 setSelectedAvatar(profileId, it)
+            }
+            if (payload.has("playbackSpeed")) setSpeed(profileId, payload.optDouble("playbackSpeed", 1.0).toFloat())
+            payload.optString("playbackQuality").takeIf(String::isNotBlank)?.let {
+                setQuality(profileId, it)
             }
         }
         fun mappedSet(name: String): Set<String> {
@@ -479,10 +485,22 @@ internal class TikTodLocalStore(context: Context) {
         if (profileId.isNotBlank()) prefs.edit().remove("playback_session:$profileId").apply()
     }
 
-    fun speed(): Float = prefs.getFloat("speed", 1f).coerceIn(0.5f, 8f)
-    fun setSpeed(value: Float) { prefs.edit().putFloat("speed", value.coerceIn(0.5f, 8f)).apply() }
-    fun quality(): String = prefs.getString("quality", "Original") ?: "Original"
-    fun setQuality(value: String) { prefs.edit().putString("quality", value).apply() }
+    fun speed(profileId: String): Float = prefs.getFloat(
+        "speed:$profileId", prefs.getFloat("speed", 1f)
+    ).coerceIn(0.5f, 8f)
+
+    fun setSpeed(profileId: String, value: Float) {
+        if (profileId.isNotBlank()) prefs.edit()
+            .putFloat("speed:$profileId", value.coerceIn(0.5f, 8f))
+            .apply()
+    }
+
+    fun quality(profileId: String): String =
+        prefs.getString("quality:$profileId", prefs.getString("quality", "Original")) ?: "Original"
+
+    fun setQuality(profileId: String, value: String) {
+        if (profileId.isNotBlank()) prefs.edit().putString("quality:$profileId", value).apply()
+    }
 
     fun comments(mediaId: String): List<TikTodComment> = runCatching {
         val array = JSONArray(prefs.getString("comments:$mediaId", "[]"))
