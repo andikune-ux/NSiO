@@ -253,6 +253,38 @@ class TikTodFeedPolicyTest {
     private fun resultIdForTest(items: List<MediaItem>): String = items.first().id
 
     @Test
+    fun refreshedQueueRetainsCurrentItemEvenWhenTemporarilyMissingFromTarget() {
+        val current = listOf(item("before"), item("active"), item("after"))
+        val target = listOf(item("newer"), item("before"), item("after"))
+        val (updated, requestedIndex, retainedIndex) = TikTodFeedPolicy.mergeQueuePreservingCurrent(
+            current = current,
+            target = target,
+            currentId = "active",
+            pendingId = null
+        )
+
+        assertEquals(listOf("before", "active", "after", "newer"), updated.map { it.id })
+        assertEquals(-1, requestedIndex)
+        assertEquals(1, retainedIndex)
+    }
+
+    @Test
+    fun refreshedQueueUsesRequestedItemBeforeRetainingCurrentItem() {
+        val current = listOf(item("active"), item("later"))
+        val target = listOf(item("requested"), item("later"))
+        val (updated, requestedIndex, retainedIndex) = TikTodFeedPolicy.mergeQueuePreservingCurrent(
+            current = current,
+            target = target,
+            currentId = "active",
+            pendingId = "requested"
+        )
+
+        assertEquals(listOf("active", "later", "requested"), updated.map { it.id })
+        assertEquals(2, requestedIndex)
+        assertEquals(0, retainedIndex)
+    }
+
+    @Test
     fun newlyDiscoveredItemsAreReturnedAheadOfExistingQueue() {
         val current = listOf(item("current"), item("later"))
         val added = TikTodFeedPolicy.appendNewItems(current, listOf(item("new")), setOf("already-played"))
