@@ -308,8 +308,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var comments by remember { mutableStateOf(emptyList<TikTodComment>()) }
     var likes by remember { mutableIntStateOf(0) }
     var views by remember { mutableIntStateOf(0) }
-    var speed by remember { mutableFloatStateOf(store.speed()) }
-    var quality by remember { mutableStateOf(store.quality()) }
+    var speed by remember(activeProfile?.id) {
+        mutableFloatStateOf(activeProfile?.id?.let(store::speed) ?: 1f)
+    }
+    var quality by remember(activeProfile?.id) {
+        mutableStateOf(activeProfile?.id?.let(store::quality) ?: "Original")
+    }
     var landscapeMode by remember { mutableStateOf(false) }
     var backAt by remember { mutableLongStateOf(0L) }
     // Restore the last active TikTod category after the session lock temporarily removes the screen.
@@ -3460,7 +3464,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                 selected = speed == value,
                                 onClick = {
                                     speed = value
-                                    store.setSpeed(value)
+                                    activeProfile?.id?.let { store.setSpeed(it, value) }
                                     viewModel.player.setPlaybackSpeed(value)
                                 },
                                 label = { Text("${value}×", fontSize = 12.sp) },
@@ -3481,7 +3485,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         row.forEach { value ->
                             Row(
                                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                    .clickable { quality = value; store.setQuality(value) }
+                                    .clickable { quality = value; activeProfile?.id?.let { store.setQuality(it, value) } }
                                     .padding(vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
