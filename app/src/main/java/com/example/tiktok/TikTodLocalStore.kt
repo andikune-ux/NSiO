@@ -21,6 +21,25 @@ internal data class TikTodStoredPlaybackSession(
     val queueIds: List<String>
 )
 
+/** Stable key used to merge imported comments without duplicating existing entries. */
+private fun tikTodCommentSignature(value: Any?): String? {
+    if (value is JSONObject) {
+        val commentText = value.optString("text").trim()
+        if (commentText.isBlank()) return null
+        return listOf(
+            commentText,
+            value.optString("authorProfileId"),
+            value.optString("authorName"),
+            value.optString("authorAvatar")
+        ).joinToString("\u001f")
+    }
+    if (value is String) {
+        val commentText = value.trim()
+        if (commentText.isNotBlank()) return "$commentText\u001f\u001f\u001f"
+    }
+    return null
+}
+
 /** TikTod engagement and preferences are deliberately device-local. */
 internal class TikTodLocalStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
@@ -61,32 +80,22 @@ internal class TikTodLocalStore(context: Context) {
             if (entry.has("views")) {
                 editor.putInt("views:$targetId", maxOf(viewCount(targetId), entry.optInt("views").coerceAtLeast(0)))
             }
-            entry.optJSONArray("comments")?.let { incoming ->
-                val merged = runCatching { JSONArray(prefs.getString("comments:$targetId", "[]") ?: "[]") }
+            val incomingComments = entry.optJSONArray("comments")
+            if (incomingComments != null) {
+                val storedComments = prefs.getString("comments:$targetId", "[]") ?: "[]"
+                val mergedComments = runCatching { JSONArray(storedComments) }
                     .getOrElse { JSONArray() }
-                fun signature(value: Any?): String? = when (value) {
-                    is JSONObject -> value.optString("text").trim().takeIf(String::isNotBlank)?.let { text ->
-                        listOf(
-                            text,
-                            value.optString("authorProfileId"),
-                            value.optString("authorName"),
-                            value.optString("authorAvatar")
-                        ).joinToString("\u001f")
-                    }
-                    is String -> value.trim().takeIf(String::isNotBlank)?.let { "$it\u001f\u001f\u001f" }
-                    else -> null
+                val existingSignatures = HashSet<String>()
+                for (commentIndex in 0 until mergedComments.length()) {
+                    val signature = tikTodCommentSignature(mergedComments.opt(commentIndex))
+                    if (signature != null) existingSignatures.add(signature)
                 }
-                val seen = buildSet {
-                    for (commentIndex in 0 until merged.length()) {
-                        signature(merged.opt(commentIndex))?.let(::add)
-                    }
-                }.toMutableSet()
-                for (commentIndex in 0 until incoming.length()) {
-                    val comment = incoming.opt(commentIndex)
-                    val key = signature(comment) ?: continue
-                    if (seen.add(key)) merged.put(comment)
+                for (commentIndex in 0 until incomingComments.length()) {
+                    val comment = incomingComments.opt(commentIndex)
+                    val signature = tikTodCommentSignature(comment) ?: continue
+                    if (existingSignatures.add(signature)) mergedComments.put(comment)
                 }
-                editor.putString("comments:$targetId", merged.toString())
+                editor.putString("comments:$targetId", mergedComments.toString())
             }
         }
         editor.apply()
