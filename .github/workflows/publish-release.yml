@@ -1,0 +1,80 @@
+name: NSiO Publish Existing Tag Release
+
+on:
+  workflow_run:
+    workflows: ["NSiO Main CI Build Release"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: nsio-publish-existing-tag
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish APK only to an existing version tag
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact successful commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Find existing tag pointing to this exact commit
+        id: tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin
+          MATCHING_TAG="$(git tag --points-at "$GITHUB_SHA" --list 'v.*' | sort -V | tail -n1)"
+          if [[ -z "$MATCHING_TAG" ]]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Tidak ada tag versi lama yang menunjuk commit ini. Release dilewati; tidak membuat tag baru."
+            exit 0
+          fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "name=$MATCHING_TAG" >> "$GITHUB_OUTPUT"
+          echo "Tag yang sudah ada: $MATCHING_TAG"
+
+      - name: Download APK artifact from successful CI
+        if: steps.tag.outputs.found == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: "NSiO-*"
+          merge-multiple: true
+          path: release-files
+
+      - name: Verify APK and publish to existing tag
+        if: steps.tag.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.name }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' APKS < <(find release-files -maxdepth 1 -type f -name 'NSiO-*.apk' ! -name '*-debug.apk' -print0 | sort -z)
+          if [[ "${#APKS[@]}" -eq 0 ]]; then
+            echo "::error::APK Release artifact tidak ditemukan."
+            exit 1
+          fi
+          for APK in "${APKS[@]}"; do
+            sha256sum "$APK"
+          done > release-files/SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${APKS[@]}" release-files/SHA256SUMS.txt --clobber
+          else
+            # --verify-tag memastikan gh tidak membuat tag otomatis.
+            gh release create "$TAG" "${APKS[@]}" release-files/SHA256SUMS.txt \
+              --verify-tag --title "NSiO $TAG" \
+              --notes "APK NSiO dari commit $SOURCE_SHA. Tag versi telah ada sebelumnya; workflow tidak membuat tag baru."
+          fi
