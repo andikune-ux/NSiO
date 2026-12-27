@@ -35,17 +35,17 @@ jobs:
         run: |
           set -euo pipefail
           gh api --paginate "repos/${GH_REPO}/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status != "completed") | .id' > active-runs.txt
-          gh api --paginate "repos/${GH_REPO}/actions/artifacts?per_page=100" > artifacts.json
+          gh api --paginate "repos/${GH_REPO}/actions/artifacts?per_page=100" --jq '.artifacts[] | @json' > artifacts.jsonl
           python3 - <<'PY'
           import json, os, re, subprocess
           from collections import defaultdict
           repo = os.environ["GH_REPO"]
           dry = os.environ["DRY_RUN"].lower() == "true"
           active = set(open("active-runs.txt").read().split())
-          data = json.load(open("artifacts.json"))
+          data = [json.loads(line) for line in open("artifacts.jsonl") if line.strip()]
           groups = defaultdict(list)
           protected = 0
-          for a in data.get("artifacts", []):
+          for a in data:
               run_id = str((a.get("workflow_run") or {}).get("id", ""))
               if run_id and run_id in active:
                   protected += 1
