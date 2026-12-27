@@ -57,13 +57,13 @@ jobs:
           deleted = kept = 0
           for kind, items in sorted(groups.items()):
               items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
-              for a in items[:3]:
-                  if not a.get("expired"):
+              retained = []
+              for a in items:
+                  if not a.get("expired") and len(retained) < 3:
+                      retained.append(a)
                       kept += 1
                       print("KEEP", kind, a["name"], a["id"])
-                  else:
-                      items = items[:3] + items[3:]
-              for a in items[3:]:
+                      continue
                   if dry:
                       print("DRY RUN", kind, a["name"], a["id"])
                       continue
