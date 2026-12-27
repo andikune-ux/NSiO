@@ -32,7 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --force --tags origin
-          MATCHING_TAG="$(git tag --points-at "$GITHUB_SHA" --list 'v.*' | sort -V | tail -n1)"
+          SOURCE_SHA="${{ github.event.workflow_run.head_sha }}"
+          MATCHING_TAG="$(git tag --points-at "$SOURCE_SHA" --list 'v.*' | sort -V | tail -n1)"
           if [[ -z "$MATCHING_TAG" ]]; then
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Tidak ada tag versi lama yang menunjuk commit ini. Release dilewati; tidak membuat tag baru."
