@@ -258,13 +258,13 @@ jobs:
             NSiO-${{ steps.version.outputs.version_tag }}-debug.apk
           retention-days: 14
 
-  apk_validation:
-    name: 🔎 APK Validation
+  android_check:
+    name: 🔎 Android Check — Validasi APK
     runs-on: ubuntu-latest
     needs: [build]
     if: ${{ always() && needs.build.result == 'success' }}
     concurrency:
-      group: nsio-ci-apk_validation-${{ github.ref }}
+      group: nsio-ci-android_check-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/download-artifact@v4
@@ -304,7 +304,7 @@ jobs:
     name: 📝 Rangkuman Hasil Workflow
     runs-on: ubuntu-latest
     if: ${{ always() }}
-    needs: [lint, unit_tests, dependency_report, build, apk_validation, size_report]
+    needs: [lint, unit_tests, dependency_report, build, android_check, size_report]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -325,14 +325,14 @@ jobs:
                 unit_tests: "Unit Tests",
                 dependency_report: "Dependency Report",
                 build: "Build APK",
-                apk_validation: "Validasi APK",
-                size_report: "Laporan ukuran APK",
+                android_check: "Validasi APK",
+                size_report: "Laporan ukuran APK"
                 } as $labels
               | to_entries[]
               | "- " + (if .value.result == "success" then "✅ Berhasil" elif .value.result == "failure" then "❌ Gagal" elif .value.result == "cancelled" then "⏹️ Dibatalkan" elif .value.result == "skipped" then "⏭️ Dilewati" else "⏳ Tidak diketahui" end) + " — **" + $labels[.key] + "**"
             '
             BUILD="$(echo "$JOB_RESULTS" | jq -r '.build.result // "unknown"')"
-            VALID="$(echo "$JOB_RESULTS" | jq -r '.apk_validation.result // "unknown"')"
+            VALID="$(echo "$JOB_RESULTS" | jq -r '.android_check.result // "unknown"')"
             echo
             LINT="$(echo "$JOB_RESULTS" | jq -r '.lint.result // "unknown"')"
             TESTS="$(echo "$JOB_RESULTS" | jq -r '.unit_tests.result // "unknown"')"
