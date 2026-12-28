@@ -3170,7 +3170,6 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     if (showTelegramPlaylistProfile && profileTelegramPlaylist != null) {
         val playlistItems = remember(mediaList, profileTelegramPlaylist.id) {
             TikTodFeedPolicy.forTelegramPlaylist(mediaList, profileTelegramPlaylist.id)
-                .filter { it.type.equals("VIDEO", true) }
         }
         // Keep one marker only: the newest watched video from this Telegram source.
         // The jump button below resolves to this same ID.
@@ -3207,7 +3206,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         )
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(profileTelegramPlaylist.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text("${playlistItems.size} video", color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
+                            Text("${playlistItems.size} konten • foto & video", color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
                         }
                         IconButton(
                             enabled = latestWatchedIndex >= 0,
