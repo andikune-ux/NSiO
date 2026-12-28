@@ -5,6 +5,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
 import android.content.Context
@@ -171,7 +173,7 @@ fun CalculatorAccessGate(
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF101318)) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
@@ -214,7 +216,7 @@ fun CalculatorAccessGate(
             onClear = { history = emptyList(); saveCalculatorHistory(context, history) },
             onUse = { entry ->
                 expression = entry.expression
-                result = entry.result
+                result = null
                 answer = entry.result.toDoubleOrNull() ?: answer
                 degrees = entry.degrees
                 hasError = false
@@ -246,16 +248,16 @@ private fun CalculatorDisplay(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, color = Color(0xFF8993A2), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+            Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (mode != null) Text(mode + if (memoryActive) "  •  M" else "", color = Color(0xFF9DA8B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                if (onHistoryClick != null) Text("Riwayat ($historyCount)", modifier = Modifier.clickable(onClick = onHistoryClick), color = Color(0xFFB8C7DA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (mode != null) Text(mode + if (memoryActive) "  •  M" else "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (onHistoryClick != null) Text("Riwayat ($historyCount)", modifier = Modifier.clickable(onClick = onHistoryClick), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         Spacer(Modifier.height(10.dp))
         Text(
             text = expression.ifBlank { "0" }.replace("*", "×").replace("/", "÷").replace("-", "−"),
-            color = Color(0xFFF3F5F8),
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = if (mode == null) 36.sp else 30.sp,
             fontWeight = FontWeight.Light,
             maxLines = 2,
@@ -265,7 +267,7 @@ private fun CalculatorDisplay(
         if (result != null) {
             Text(
                 result,
-                color = if (error) Color(0xFFFF7777) else Color(0xFF9DA8B8),
+                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 16.sp,
                 textAlign = TextAlign.End,
                 maxLines = 1,
@@ -300,11 +302,11 @@ private fun CalculatorKeypad(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { onPress(key) }.focusable(),
                         shape = RoundedCornerShape(if (compact) 10.dp else 18.dp),
                         color = when {
-                            equals -> Color(0xFFB8C7DA)
-                            key == "2nd" && inverse -> Color(0xFF526B8C)
-                            special -> Color(0xFF242B35)
-                            compact && key in setOf("sin", "cos", "tan", "ln", "log", "√", "∛", "π", "e", "!", "x²", "xʸ") -> Color(0xFF26394A)
-                            else -> Color(0xFF1A2029)
+                            equals -> MaterialTheme.colorScheme.primaryContainer
+                            key == "2nd" && inverse -> MaterialTheme.colorScheme.secondaryContainer
+                            special -> MaterialTheme.colorScheme.surfaceVariant
+                            compact && key in setOf("sin", "cos", "tan", "ln", "log", "√", "∛", "π", "e", "!", "x²", "xʸ") -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.surface
                         },
                         tonalElevation = 0.dp,
                         shadowElevation = 1.dp
@@ -312,7 +314,7 @@ private fun CalculatorKeypad(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 key,
-                                color = if (equals) Color(0xFF111820) else Color(0xFFE8EDF4),
+                                color = if (equals) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 fontSize = when {
                                     compact -> if (key.length > 3) 10.sp else 13.sp
                                     key.length > 2 -> 16.sp
@@ -360,16 +362,21 @@ private fun saveCalculatorHistory(context: Context, entries: List<CalculatorHist
 private fun CalculatorHistoryDialog(entries: List<CalculatorHistoryEntry>, onDismiss: () -> Unit, onClear: () -> Unit, onUse: (CalculatorHistoryEntry) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Riwayat Perhitungan") },
+        colors = AlertDialogDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        title = { Text("Riwayat Perhitungan", color = MaterialTheme.colorScheme.onSurface) },
         text = {
-            if (entries.isEmpty()) Text("Belum ada perhitungan tersimpan.")
+            if (entries.isEmpty()) Text("Belum ada perhitungan tersimpan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 entries.forEach { entry ->
                     Column(Modifier.fillMaxWidth().clickable { onUse(entry) }.padding(vertical = 4.dp)) {
-                        Text(entry.expression, color = Color(0xFF8993A2), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("= " + entry.result, color = Color(0xFFF3F5F8), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.timestamp)), color = Color(0xFF8993A2), fontSize = 11.sp)
-                        Text("Pakai perhitungan ini", color = Color(0xFF9DBCE0), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(entry.expression.replace("*", "×").replace("/", "÷").replace("-", "−"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text("= " + entry.result, color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.timestamp)), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Pilih untuk mengedit dan menghitung ulang", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
