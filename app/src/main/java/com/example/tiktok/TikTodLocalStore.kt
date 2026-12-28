@@ -21,25 +21,6 @@ internal data class TikTodStoredPlaybackSession(
     val queueIds: List<String>
 )
 
-/** Stable key used to merge imported comments without duplicating existing entries. */
-private fun tikTodCommentSignature(value: Any?): String? {
-    if (value is JSONObject) {
-        val commentText = value.optString("text").trim()
-        if (commentText.isBlank()) return null
-        return listOf(
-            commentText,
-            value.optString("authorProfileId"),
-            value.optString("authorName"),
-            value.optString("authorAvatar")
-        ).joinToString("\u001f")
-    }
-    if (value is String) {
-        val commentText = value.trim()
-        if (commentText.isNotBlank()) return "$commentText\u001f\u001f\u001f"
-    }
-    return null
-}
-
 /** TikTod engagement and preferences are deliberately device-local. */
 internal class TikTodLocalStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nsio_tiktod_local", Context.MODE_PRIVATE)
@@ -80,22 +61,32 @@ internal class TikTodLocalStore(context: Context) {
             if (entry.has("views")) {
                 editor.putInt("views:$targetId", maxOf(viewCount(targetId), entry.optInt("views").coerceAtLeast(0)))
             }
-            val incomingComments = entry.optJSONArray("comments")
-            if (incomingComments != null) {
-                val storedComments = prefs.getString("comments:$targetId", "[]") ?: "[]"
-                val mergedComments = runCatching { JSONArray(storedComments) }
+            entry.optJSONArray("comments")?.let { incoming ->
+                val merged = runCatching { JSONArray(prefs.getString("comments:$targetId", "[]") ?: "[]") }
                     .getOrElse { JSONArray() }
-                val existingSignatures = HashSet<String>()
-                for (commentIndex in 0 until mergedComments.length()) {
-                    val signature = tikTodCommentSignature(mergedComments.opt(commentIndex))
-                    if (signature != null) existingSignatures.add(signature)
+                fun signature(value: Any?): String? = when (value) {
+                    is JSONObject -> value.optString("text").trim().takeIf(String::isNotBlank)?.let { text ->
+                        listOf(
+                            text,
+                            value.optString("authorProfileId"),
+                            value.optString("authorName"),
+                            value.optString("authorAvatar")
+                        ).joinToString("\u001f")
+                    }
+                    is String -> value.trim().takeIf(String::isNotBlank)?.let { "$it\u001f\u001f\u001f" }
+                    else -> null
                 }
-                for (commentIndex in 0 until incomingComments.length()) {
-                    val comment = incomingComments.opt(commentIndex)
-                    val signature = tikTodCommentSignature(comment) ?: continue
-                    if (existingSignatures.add(signature)) mergedComments.put(comment)
+                val seen = buildSet {
+                    for (commentIndex in 0 until merged.length()) {
+                        signature(merged.opt(commentIndex))?.let(::add)
+                    }
+                }.toMutableSet()
+                for (commentIndex in 0 until incoming.length()) {
+                    val comment = incoming.opt(commentIndex)
+                    val key = signature(comment) ?: continue
+                    if (seen.add(key)) merged.put(comment)
                 }
-                editor.putString("comments:$targetId", mergedComments.toString())
+                editor.putString("comments:$targetId", merged.toString())
             }
         }
         editor.apply()
@@ -248,26 +239,7 @@ internal class TikTodLocalStore(context: Context) {
     }
 
     /** Export profile feed preferences without any Telegram account or playlist references. */
-    fun exportProfilePreferences(profileId: String, ownedMediaIds: Set<String> = emptySet()): JSONObject = JSONObject().apply {
-        put("selectedAvatar", selectedAvatar(profileId))
-        put("lastVideoId", lastVideoId(profileId).orEmpty())
-        put("playbackSpeed", speed(profileId).toDouble())
-        put("playbackQuality", quality(profileId))
-        put("knownVideos", JSONArray().apply {
-            stringSet("known_videos:$profileId").sorted().forEach(::put)
-        })
-        put("newVideos", JSONArray().apply {
-            stringSet("new_videos:$profileId").sorted().forEach(::put)
-        })
-        put("avatarSources", JSONObject().apply {
-            val prefix = "avatar_source:$profileId:"
-            prefs.all.forEach { (key, value) ->
-                if (key.startsWith(prefix) && value == "DRIVE") put(key.removePrefix(prefix), "DRIVE")
-            }
-        })
-        put("jedagJedugPlaylistIds", JSONArray().apply {
-            jedagJedugPlaylistIds(profileId).sorted().forEach(::put)
-        })
+    fun exportProfilePreferences(profileId: String, ownedMediaIds: Set<String> = emptySet()): JSONObject {
         val mediaIds = buildSet {
             stringSet("known_videos:$profileId").forEach(::add)
             stringSet("new_videos:$profileId").forEach(::add)
@@ -275,37 +247,60 @@ internal class TikTodLocalStore(context: Context) {
             lastVideoId(profileId)?.let(::add)
             avatarAssignments(profileId).keys.forEach(::add)
         }
-        // A portable playback session must not carry Telegram playlist references
-        // or media outside the profile's exported catalog.
-        playbackSession(profileId)?.takeIf { session ->
-            session.telegramPlaylistId.isNullOrBlank() &&
-                session.mediaId in ownedMediaIds &&
-                session.queueIds.all { it in ownedMediaIds }
-        }?.let { session ->
-            put("playbackSession", JSONObject().apply {
-                put("category", session.category)
-                put("avatarId", session.avatarId)
-                put("mediaId", session.mediaId)
-                put("positionMs", session.positionMs)
-                put("queueIds", JSONArray(session.queueIds))
-            })
-        }
-        put("recentlyWatched", JSONArray().apply {
-            val prefix = "recently_watched:$profileId:"
-            prefs.all.forEach { (key, raw) ->
-                if (!key.startsWith(prefix) || raw !is String) return@forEach
-                val collection = key.removePrefix(prefix)
-                val history = runCatching { JSONObject(raw) }.getOrNull() ?: return@forEach
-                val videos = JSONArray()
-                val ids = history.keys()
-                while (ids.hasNext()) {
-                    val id = ids.next()
-                    val timestamp = history.optLong(id, 0L)
-                    if (id in mediaIds && timestamp > 0L) videos.put(JSONObject().put("mediaId", id).put("watchedAt", timestamp))
-                }
-                if (videos.length() > 0) put(JSONObject().put("collectionKey", collection).put("videos", videos))
+        val portableSession = portablePlaybackSessionJson(profileId, ownedMediaIds)
+        return JSONObject()
+            .put("selectedAvatar", selectedAvatar(profileId))
+            .put("lastVideoId", lastVideoId(profileId).orEmpty())
+            .put("knownVideos", JSONArray(stringSet("known_videos:$profileId").sorted()))
+            .put("newVideos", JSONArray(stringSet("new_videos:$profileId").sorted()))
+            .put("avatarSources", exportAvatarSources(profileId))
+            .put("jedagJedugPlaylistIds", JSONArray(jedagJedugPlaylistIds(profileId).sorted()))
+            .put("recentlyWatched", exportRecentlyWatched(profileId, mediaIds))
+            .apply {
+                if (portableSession != null) put("playbackSession", portableSession)
             }
-        })
+    }
+
+    private fun exportAvatarSources(profileId: String): JSONObject {
+        val result = JSONObject()
+        val prefix = "avatar_source:$profileId:"
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith(prefix) && value == "DRIVE") result.put(key.removePrefix(prefix), "DRIVE")
+        }
+        return result
+    }
+
+    private fun exportRecentlyWatched(profileId: String, mediaIds: Set<String>): JSONArray {
+        val result = JSONArray()
+        val prefix = "recently_watched:$profileId:"
+        prefs.all.forEach { (key, raw) ->
+            if (!key.startsWith(prefix) || raw !is String) return@forEach
+            val collection = key.removePrefix(prefix)
+            val history = runCatching { JSONObject(raw) }.getOrNull() ?: return@forEach
+            val videos = JSONArray()
+            val ids = history.keys()
+            while (ids.hasNext()) {
+                val id = ids.next()
+                val timestamp = history.optLong(id, 0L)
+                if (id in mediaIds && timestamp > 0L) videos.put(JSONObject().put("mediaId", id).put("watchedAt", timestamp))
+            }
+            if (videos.length() > 0) result.put(JSONObject().put("collectionKey", collection).put("videos", videos))
+        }
+        return result
+    }
+
+    /** Serializes a playback session that only references media in the exported catalog. */
+    private fun portablePlaybackSessionJson(profileId: String, ownedMediaIds: Set<String>): JSONObject? {
+        val session = playbackSession(profileId) ?: return null
+        if (!session.telegramPlaylistId.isNullOrBlank()) return null
+        if (session.mediaId !in ownedMediaIds) return null
+        if (!session.queueIds.all { it in ownedMediaIds }) return null
+        return JSONObject()
+            .put("category", session.category)
+            .put("avatarId", session.avatarId)
+            .put("mediaId", session.mediaId)
+            .put("positionMs", session.positionMs)
+            .put("queueIds", JSONArray(session.queueIds))
     }
 
     /** Restore portable feed state after source media and playlist IDs have been mapped. */
@@ -320,24 +315,11 @@ internal class TikTodLocalStore(context: Context) {
             payload.optString("selectedAvatar").takeIf(String::isNotBlank)?.let {
                 setSelectedAvatar(profileId, it)
             }
-            if (payload.has("playbackSpeed")) setSpeed(profileId, payload.optDouble("playbackSpeed", 1.0).toFloat())
-            payload.optString("playbackQuality").takeIf(String::isNotBlank)?.let {
-                setQuality(profileId, it)
-            }
-        }
-        fun mappedSet(name: String): Set<String> {
-            val array = payload.optJSONArray(name) ?: return emptySet()
-            return buildSet {
-                for (index in 0 until array.length()) {
-                    val sourceId = array.optString(index).takeIf(String::isNotBlank) ?: continue
-                    mediaIdMapping[sourceId]?.let(::add)
-                }
-            }
         }
         val knownKey = "known_videos:$profileId"
         val newKey = "new_videos:$profileId"
-        val known = stringSet(knownKey) + mappedSet("knownVideos")
-        val pending = (stringSet(newKey) + mappedSet("newVideos")).intersect(known)
+        val known = stringSet(knownKey) + mappedIds(payload.optJSONArray("knownVideos"), mediaIdMapping)
+        val pending = (stringSet(newKey) + mappedIds(payload.optJSONArray("newVideos"), mediaIdMapping)).intersect(known)
         val editor = prefs.edit()
             .putStringSet(knownKey, known)
             .putStringSet(newKey, pending)
@@ -349,73 +331,105 @@ internal class TikTodLocalStore(context: Context) {
 
         // Telegram source bindings are deliberately never restored from portable backups.
         if (restoreAvatarSelection) {
-            payload.optJSONObject("avatarSources")?.let { sources ->
-                val keys = sources.keys()
+            restoreAvatarSources(profileId, payload)
+            restoreJedagJedugPlaylistIds(profileId, payload, playlistIdMapping)
+            restorePlaybackSession(profileId, payload, mediaIdMapping)
+        }
+        restoreRecentlyWatched(profileId, payload, mediaIdMapping)
+    }
+
+    private fun mappedIds(source: JSONArray?, mediaIdMapping: Map<String, String>): Set<String> {
+        if (source == null) return emptySet()
+        return buildSet {
+            for (index in 0 until source.length()) {
+                val sourceId = source.optString(index).takeIf(String::isNotBlank) ?: continue
+                mediaIdMapping[sourceId]?.let(::add)
+            }
+        }
+    }
+
+    private fun restoreAvatarSources(profileId: String, payload: JSONObject) {
+        val sources = payload.optJSONObject("avatarSources") ?: return
+        val keys = sources.keys()
+        while (keys.hasNext()) {
+            val avatarId = keys.next()
+            if (sources.optString(avatarId) == "DRIVE") setSelectedAvatarSource(profileId, avatarId, "DRIVE")
+        }
+    }
+
+    private fun restoreJedagJedugPlaylistIds(
+        profileId: String,
+        payload: JSONObject,
+        playlistIdMapping: Map<String, String>
+    ) {
+        val sourceIds = payload.optJSONArray("jedagJedugPlaylistIds") ?: return
+        val mapped = buildSet {
+            for (index in 0 until sourceIds.length()) playlistIdMapping[sourceIds.optString(index)]?.let(::add)
+        }
+        setJedagJedugPlaylistIds(profileId, jedagJedugPlaylistIds(profileId) + mapped)
+    }
+
+    /** Restores a portable playback session after source media IDs have been mapped. */
+    private fun restorePlaybackSession(
+        profileId: String,
+        payload: JSONObject,
+        mediaIdMapping: Map<String, String>
+    ) {
+        val session = payload.optJSONObject("playbackSession") ?: return
+        val targetMediaId = mediaIdMapping[session.optString("mediaId")]
+        if (targetMediaId.isNullOrBlank()) return
+        val sourceQueue = session.optJSONArray("queueIds") ?: return
+        val mappedQueue = buildList {
+            for (index in 0 until sourceQueue.length()) {
+                val mapped = mediaIdMapping[sourceQueue.optString(index)]
+                if (mapped != null) add(mapped)
+            }
+        }.distinct()
+        if (mappedQueue.isEmpty()) return
+        savePlaybackSession(
+            profileId = profileId,
+            category = session.optInt("category", -1),
+            avatarId = session.optString("avatarId"),
+            telegramPlaylistId = null,
+            mediaId = targetMediaId,
+            positionMs = session.optLong("positionMs", 0L),
+            queueIds = mappedQueue
+        )
+    }
+
+    private fun restoreRecentlyWatched(
+        profileId: String,
+        payload: JSONObject,
+        mediaIdMapping: Map<String, String>
+    ) {
+        val histories = payload.optJSONArray("recentlyWatched") ?: return
+        val editorHistory = prefs.edit()
+        for (index in 0 until histories.length()) {
+            val history = histories.optJSONObject(index) ?: continue
+            val collection = history.optString("collectionKey").takeIf(String::isNotBlank) ?: continue
+            val key = "recently_watched:$profileId:$collection"
+            val merged = runCatching { JSONObject(prefs.getString(key, "{}") ?: "{}") }.getOrElse { JSONObject() }
+            val videos = history.optJSONArray("videos") ?: continue
+            for (videoIndex in 0 until videos.length()) {
+                val video = videos.optJSONObject(videoIndex) ?: continue
+                val targetId = mediaIdMapping[video.optString("mediaId")] ?: continue
+                val timestamp = video.optLong("watchedAt", 0L)
+                if (timestamp > 0L && timestamp >= merged.optLong(targetId, 0L)) merged.put(targetId, timestamp)
+            }
+            val bounded = JSONObject()
+            buildList {
+                val keys = merged.keys()
                 while (keys.hasNext()) {
-                    val avatarId = keys.next()
-                    if (sources.optString(avatarId) == "DRIVE") setSelectedAvatarSource(profileId, avatarId, "DRIVE")
+                    val id = keys.next()
+                    add(id to merged.optLong(id, 0L))
                 }
-            }
+            }.filter { it.second > 0L }
+                .sortedByDescending { it.second }
+                .take(200)
+                .forEach { (id, timestamp) -> bounded.put(id, timestamp) }
+            editorHistory.putString(key, bounded.toString())
         }
-        if (restoreAvatarSelection) {
-            payload.optJSONArray("jedagJedugPlaylistIds")?.let { sourceIds ->
-                val mapped = buildSet {
-                    for (index in 0 until sourceIds.length()) playlistIdMapping[sourceIds.optString(index)]?.let(::add)
-                }
-                setJedagJedugPlaylistIds(profileId, jedagJedugPlaylistIds(profileId) + mapped)
-            }
-            payload.optJSONObject("playbackSession")?.let { session ->
-                val sourceMediaId = session.optString("mediaId")
-                val targetMediaId = mediaIdMapping[sourceMediaId]
-                val sourceQueue = session.optJSONArray("queueIds") ?: JSONArray()
-                val mappedQueue = buildList {
-                    for (index in 0 until sourceQueue.length()) {
-                        mediaIdMapping[sourceQueue.optString(index)]?.let(::add)
-                    }
-                }.distinct()
-                if (!targetMediaId.isNullOrBlank() && mappedQueue.isNotEmpty()) {
-                    savePlaybackSession(
-                        profileId = profileId,
-                        category = session.optInt("category", -1),
-                        avatarId = session.optString("avatarId"),
-                        telegramPlaylistId = null,
-                        mediaId = targetMediaId,
-                        positionMs = session.optLong("positionMs", 0L),
-                        queueIds = mappedQueue
-                    )
-                }
-            }
-        }
-        payload.optJSONArray("recentlyWatched")?.let { histories ->
-            val editorHistory = prefs.edit()
-            for (index in 0 until histories.length()) {
-                val history = histories.optJSONObject(index) ?: continue
-                val collection = history.optString("collectionKey").takeIf(String::isNotBlank) ?: continue
-                val key = "recently_watched:$profileId:$collection"
-                val merged = runCatching { JSONObject(prefs.getString(key, "{}") ?: "{}") }.getOrElse { JSONObject() }
-                val videos = history.optJSONArray("videos") ?: continue
-                for (videoIndex in 0 until videos.length()) {
-                    val video = videos.optJSONObject(videoIndex) ?: continue
-                    val targetId = mediaIdMapping[video.optString("mediaId")] ?: continue
-                    val timestamp = video.optLong("watchedAt", 0L)
-                    if (timestamp > 0L && timestamp >= merged.optLong(targetId, 0L)) merged.put(targetId, timestamp)
-                }
-                val bounded = JSONObject().apply {
-                    buildList {
-                        val keys = merged.keys()
-                        while (keys.hasNext()) {
-                            val id = keys.next()
-                            add(id to merged.optLong(id, 0L))
-                        }
-                    }.filter { it.second > 0L }
-                        .sortedByDescending { it.second }
-                        .take(200)
-                        .forEach { (id, timestamp) -> put(id, timestamp) }
-                }
-                editorHistory.putString(key, bounded.toString())
-            }
-            editorHistory.apply()
-        }
+        editorHistory.apply()
     }
 
     /**
@@ -494,22 +508,10 @@ internal class TikTodLocalStore(context: Context) {
         if (profileId.isNotBlank()) prefs.edit().remove("playback_session:$profileId").apply()
     }
 
-    fun speed(profileId: String): Float = prefs.getFloat(
-        "speed:$profileId", prefs.getFloat("speed", 1f)
-    ).coerceIn(0.5f, 8f)
-
-    fun setSpeed(profileId: String, value: Float) {
-        if (profileId.isNotBlank()) prefs.edit()
-            .putFloat("speed:$profileId", value.coerceIn(0.5f, 8f))
-            .apply()
-    }
-
-    fun quality(profileId: String): String =
-        prefs.getString("quality:$profileId", prefs.getString("quality", "Original")) ?: "Original"
-
-    fun setQuality(profileId: String, value: String) {
-        if (profileId.isNotBlank()) prefs.edit().putString("quality:$profileId", value).apply()
-    }
+    fun speed(): Float = prefs.getFloat("speed", 1f).coerceIn(0.5f, 8f)
+    fun setSpeed(value: Float) { prefs.edit().putFloat("speed", value.coerceIn(0.5f, 8f)).apply() }
+    fun quality(): String = prefs.getString("quality", "Original") ?: "Original"
+    fun setQuality(value: String) { prefs.edit().putString("quality", value).apply() }
 
     fun comments(mediaId: String): List<TikTodComment> = runCatching {
         val array = JSONArray(prefs.getString("comments:$mediaId", "[]"))
