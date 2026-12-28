@@ -130,6 +130,7 @@ class ExampleRobolectricTest {
       .allowMainThreadQueries().build()
     try {
       database.profileDao().insertProfile(Profile(id = "same-profile", name = "Same"))
+      database.profileDao().insertSettings(ProfileSettings(profileId = "same-profile"))
       database.mediaDao().insertMedia(MediaItem(
         id = "stable-media-id", profileId = "same-profile", title = "Judul Lokal",
         url = "https://example.com/current-version.mp4", isFavorite = true, progressMs = 1200L

@@ -253,6 +253,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val owner = LocalLifecycleOwner.current
     val appResumed = rememberAppIsResumed()
     val activeProfile by viewModel.activeProfile.collectAsState()
+    val activeProfileId = activeProfile?.id
     val primaryDisplayFont = rememberTikTodDisplayFont()
     val yangManaNameFont = rememberTikTodNameFont()
     val mediaList by viewModel.mediaList.collectAsState()
@@ -267,18 +268,18 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 .mapTo(hashSetOf()) { it.id }
         }
     }
-    val telegramPlaylists = remember(playlists, activeProfile?.id) {
-        playlists.filter { it.profileId == activeProfile?.id && it.sourceType.startsWith("TELEGRAM", true) }
+    val telegramPlaylists = remember(playlists, activeProfileId) {
+        playlists.filter { it.profileId == activeProfileId && it.sourceType.startsWith("TELEGRAM", true) }
     }
     val telegramIds = remember(telegramPlaylists) { telegramPlaylists.mapTo(hashSetOf()) { it.id } }
-    var avatarAssignments by remember(activeProfile?.id) {
-        mutableStateOf(activeProfile?.id?.let(store::avatarAssignments).orEmpty())
+    var avatarAssignments by remember(activeProfileId) {
+        mutableStateOf(activeProfileId?.let(store::avatarAssignments).orEmpty())
     }
-    var selectedAvatarId by remember(activeProfile?.id) {
+    var selectedAvatarId by remember(activeProfileId) {
         mutableStateOf(
-            viewModel.getTikTodBackgroundSession(activeProfile?.id)?.avatarId
-                ?: activeProfile?.id?.let { store.playbackSession(it)?.avatarId }
-                ?: activeProfile?.id?.let(store::selectedAvatar)
+            viewModel.getTikTodBackgroundSession(activeProfileId)?.avatarId
+                ?: activeProfileId?.let { store.playbackSession(it)?.avatarId }
+                ?: activeProfileId?.let(store::selectedAvatar)
                 ?: "p1:balqyz"
         )
     }
@@ -295,9 +296,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var showAvatarAppliedDialog by remember { mutableStateOf(false) }
     var appliedAvatarLabel by remember { mutableStateOf("") }
     var feed by remember { mutableStateOf(emptyList<com.example.data.model.MediaItem>()) }
-    var forYouFeed by remember(activeProfile?.id) { mutableStateOf(emptyList<com.example.data.model.MediaItem>()) }
+    var forYouFeed by remember(activeProfileId) { mutableStateOf(emptyList<com.example.data.model.MediaItem>()) }
     var index by remember { mutableIntStateOf(0) }
-    var sessionInitialized by remember(activeProfile?.id) { mutableStateOf(false) }
+    var sessionInitialized by remember(activeProfileId) { mutableStateOf(false) }
     var retryUsed by remember { mutableStateOf(false) }
     var countedView by remember { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
@@ -308,30 +309,30 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var comments by remember { mutableStateOf(emptyList<TikTodComment>()) }
     var likes by remember { mutableIntStateOf(0) }
     var views by remember { mutableIntStateOf(0) }
-    var speed by remember(activeProfile?.id) {
-        mutableFloatStateOf(activeProfile?.id?.let(store::speed) ?: 1f)
+    var speed by remember(activeProfileId) {
+        mutableFloatStateOf(activeProfileId?.let(store::speed) ?: 1f)
     }
-    var quality by remember(activeProfile?.id) {
-        mutableStateOf(activeProfile?.id?.let(store::quality) ?: "Original")
+    var quality by remember(activeProfileId) {
+        mutableStateOf(activeProfileId?.let(store::quality) ?: "Original")
     }
     var landscapeMode by remember { mutableStateOf(false) }
     var backAt by remember { mutableLongStateOf(0L) }
     // Restore the last active TikTod category after the session lock temporarily removes the screen.
-    var selectedTikTodCategory by remember(activeProfile?.id) {
+    var selectedTikTodCategory by remember(activeProfileId) {
         mutableIntStateOf(
-            viewModel.getTikTodBackgroundSession(activeProfile?.id)?.category
-                ?: activeProfile?.id?.let { store.playbackSession(it)?.category }
+            viewModel.getTikTodBackgroundSession(activeProfileId)?.category
+                ?: activeProfileId?.let { store.playbackSession(it)?.category }
                 ?: 2
         )
     }
     // This state controls the source-picker screen only; the actual feed source
     // comes from the persistent per-Avatar preference below.
-    var selectedAvatarSource by remember(activeProfile?.id, selectedAvatarId) { mutableStateOf<String?>(null) }
-    val effectiveAvatarSource = activeProfile?.id?.let {
+    var selectedAvatarSource by remember(activeProfileId, selectedAvatarId) { mutableStateOf<String?>(null) }
+    val effectiveAvatarSource = activeProfileId?.let {
         store.selectedAvatarSource(it, selectedAvatarId)
     } ?: "DRIVE"
-    var selectedTelegramPlaylistId by remember(telegramPlaylists, activeProfile?.id, selectedAvatarId) {
-        mutableStateOf(activeProfile?.id?.let { profileId ->
+    var selectedTelegramPlaylistId by remember(telegramPlaylists, activeProfileId, selectedAvatarId) {
+        mutableStateOf(activeProfileId?.let { profileId ->
             val backgroundPlaylistId = viewModel.getTikTodBackgroundSession(profileId)?.telegramPlaylistId
                 ?: store.playbackSession(profileId)?.telegramPlaylistId
             val savedId = backgroundPlaylistId
@@ -344,9 +345,9 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     }
     val baseFeedState by produceState(
         TikTodBaseFeedState(),
-        mediaList, activeProfile?.id, driveIds, telegramIds, avatarAssignments
+        mediaList, activeProfileId, driveIds, telegramIds, avatarAssignments
     ) {
-        val profileId = activeProfile?.id
+        val profileId = activeProfileId
         value = withContext(Dispatchers.Default) {
             val eligibleItems = profileId?.let {
                 TikTodFeedPolicy.eligible(mediaList, it, driveIds, telegramIds)
@@ -378,16 +379,16 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val profileTelegramPlaylist = remember(telegramPlaylists, profileTelegramPlaylistId) {
         telegramPlaylists.firstOrNull { it.id == profileTelegramPlaylistId }
     }
-    val telegramProfileGridState = key(activeProfile?.id, profileTelegramPlaylistId) { rememberLazyGridState() }
-    val telegramSourceGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
-    val driveAvatarGridState = key(activeProfile?.id, selectedAvatarId) { rememberLazyGridState() }
-    var telegramHistoryJumped by remember(activeProfile?.id, selectedTelegramPlaylistId) { mutableStateOf(false) }
+    val telegramProfileGridState = key(activeProfileId, profileTelegramPlaylistId) { rememberLazyGridState() }
+    val telegramSourceGridState = key(activeProfileId, selectedAvatarId) { rememberLazyGridState() }
+    val driveAvatarGridState = key(activeProfileId, selectedAvatarId) { rememberLazyGridState() }
+    var telegramHistoryJumped by remember(activeProfileId, selectedTelegramPlaylistId) { mutableStateOf(false) }
     val categorySource by produceState(
         emptyList<com.example.data.model.MediaItem>(),
         eligible, selectedTikTodCategory, selectedAvatarId, effectiveAvatarAssignments,
-        mediaList, selectedTelegramPlaylistId, effectiveAvatarSource, driveIds, activeProfile?.id
+        mediaList, selectedTelegramPlaylistId, effectiveAvatarSource, driveIds, activeProfileId
     ) {
-        val profileId = activeProfile?.id.orEmpty()
+        val profileId = activeProfileId.orEmpty()
         value = withContext(Dispatchers.Default) {
             when (selectedTikTodCategory) {
                 0 -> when (effectiveAvatarSource) {
@@ -475,14 +476,14 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     var showManagerAddVideos by remember { mutableStateOf(false) }
     var confirmManagerRemoval by remember { mutableStateOf(false) }
     var managerTargetAvatarId by remember { mutableStateOf("p2:balqyz") }
-    val avatarProfileGridState = key(activeProfile?.id, managerTargetAvatarId) { rememberLazyGridState() }
-    var avatarHistoryJumped by remember(activeProfile?.id, managerTargetAvatarId) { mutableStateOf(false) }
+    val avatarProfileGridState = key(activeProfileId, managerTargetAvatarId) { rememberLazyGridState() }
+    var avatarHistoryJumped by remember(activeProfileId, managerTargetAvatarId) { mutableStateOf(false) }
     var lastFeedCategory by remember { mutableIntStateOf(2) }
     var lastFeedAvatarId by remember { mutableStateOf(selectedAvatarId) }
-    var categorySessions by remember(activeProfile?.id) {
+    var categorySessions by remember(activeProfileId) {
         mutableStateOf<Map<String, TikTodPlaybackSession>>(emptyMap())
     }
-    var activeCategorySessionKey by remember(activeProfile?.id) { mutableStateOf<String?>(null) }
+    var activeCategorySessionKey by remember(activeProfileId) { mutableStateOf<String?>(null) }
 
     fun categorySessionKey(category: Int, avatarId: String = selectedAvatarId): String =
         if (category == 0) "0:${selectedTelegramPlaylistId ?: avatarId}" else category.toString()
@@ -575,8 +576,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     val media = feed.getOrNull(index)
     val isPhotoMedia = media?.type?.equals("PHOTO", true) == true
     val isTelegramPhotoMedia = media?.let { item -> item.sourceType.startsWith("TELEGRAM", true) || telegramPlaylists.any { it.id == item.playlistId } } == true
-    val fullResolutionTelegramPhotoUrls = remember(activeProfile?.id) { mutableStateMapOf<String, String>() }
-    val fullResolutionTelegramPhotoLoads = remember(activeProfile?.id) { mutableSetOf<String>() }
+    val fullResolutionTelegramPhotoUrls = remember(activeProfileId) { mutableStateMapOf<String, String>() }
+    val fullResolutionTelegramPhotoLoads = remember(activeProfileId) { mutableSetOf<String>() }
     LaunchedEffect(media?.id, isPhotoMedia, isTelegramPhotoMedia) {
         val current = media ?: return@LaunchedEffect
         if (isPhotoMedia && isTelegramPhotoMedia && current.sourceType.startsWith("TELEGRAM", true) &&
@@ -635,7 +636,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     // by the category/feed initialization above.
     LaunchedEffect(appResumed, media?.id) {
         if (!appResumed) return@LaunchedEffect
-        val savedSession = viewModel.getTikTodBackgroundSession(activeProfile?.id) ?: return@LaunchedEffect
+        val savedSession = viewModel.getTikTodBackgroundSession(activeProfileId) ?: return@LaunchedEffect
         if (savedSession.mediaId != media?.id ||
             viewModel.currentlyPlaying.value?.id != savedSession.mediaId
         ) return@LaunchedEffect
@@ -849,8 +850,8 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     }
     // The For You order is a session-level queue. Switching tabs must never
     // rebuild it or restart its current item; only newly discovered videos are appended.
-    LaunchedEffect(eligible, activeProfile?.id) {
-        val profileId = activeProfile?.id ?: return@LaunchedEffect
+    LaunchedEffect(eligible, activeProfileId) {
+        val profileId = activeProfileId ?: return@LaunchedEffect
         if (eligible.isEmpty()) return@LaunchedEffect
 
         // SharedPreferences catalog reconciliation can scale with the media catalog.
@@ -945,7 +946,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
 
         val saved = categorySessions[key]
-        val persisted = activeProfile?.id?.let(store::playbackSession)?.takeIf { session ->
+        val persisted = activeProfileId?.let(store::playbackSession)?.takeIf { session ->
             session.category == selectedTikTodCategory &&
                 session.avatarId == selectedAvatarId &&
                 session.telegramPlaylistId == selectedTelegramPlaylistId
@@ -970,7 +971,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         feed = restoredQueue
         val pendingId = pendingTelegramMediaId
         val savedMediaId = saved?.mediaId ?: persisted?.mediaId
-        val backgroundSession = viewModel.getTikTodBackgroundSession(activeProfile?.id)?.takeIf { session ->
+        val backgroundSession = viewModel.getTikTodBackgroundSession(activeProfileId)?.takeIf { session ->
             session.category == selectedTikTodCategory &&
                 session.avatarId == selectedAvatarId &&
                 session.telegramPlaylistId == selectedTelegramPlaylistId
@@ -1005,7 +1006,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 val position = if (restoredIndex >= 0) saved?.positionMs ?: persisted?.positionMs ?: 0L else 0L
                 startAt(index, restoredQueue, position, resumePlayback = if (persisted != null) false else null)
             }
-            if (persisted != null) activeProfile?.id?.let(store::clearPlaybackSession)
+            if (persisted != null) activeProfileId?.let(store::clearPlaybackSession)
         }
     }
 
@@ -1014,11 +1015,11 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     // briefly lags behind Compose feed state; that race can reset playback or
     // make a stale item appear to be skipped.
     LaunchedEffect(
-        playerState.isPlaying, media?.id, activeProfile?.id,
+        playerState.isPlaying, media?.id, activeProfileId,
         selectedTikTodCategory, selectedAvatarId, effectiveAvatarSource, selectedTelegramPlaylistId,
         standaloneProfileActive, standaloneProfileKind, showVideoManager, managerTargetAvatarId
     ) {
-        val profileId = activeProfile?.id
+        val profileId = activeProfileId
         if (media != null && profileId != null) {
             val historyCollectionKey = when {
                 standaloneProfileActive && standaloneProfileKind == "TELEGRAM" ->
@@ -1069,7 +1070,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
     }
     val latestBackgroundFeed by rememberUpdatedState(feed)
     val latestBackgroundIndex by rememberUpdatedState(index)
-    val latestBackgroundProfileId by rememberUpdatedState(activeProfile?.id)
+    val latestBackgroundProfileId by rememberUpdatedState(activeProfileId)
     val latestBackgroundCategory by rememberUpdatedState(selectedTikTodCategory)
     val latestBackgroundAvatarId by rememberUpdatedState(selectedAvatarId)
     val latestBackgroundPlaylistId by rememberUpdatedState(selectedTelegramPlaylistId)
@@ -1611,7 +1612,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             // Record the active feed video before pausing playback. The
                             // playback-state effect may not run for For You (category 2),
                             // so relying on it here can leave the avatar history stale.
-                            val historyProfileId = activeProfile?.id
+                            val historyProfileId = activeProfileId
                             if (historyProfileId != null && backgroundItem != null &&
                                 !backgroundItem.type.equals("PHOTO", true)
                             ) {
@@ -1990,7 +1991,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         Column(Modifier.fillMaxWidth().clickable {
                             selectedTelegramPlaylistId = null
                             selectedAvatarSource = "DRIVE"
-                            activeProfile?.id?.let {
+                            activeProfileId?.let {
                                 store.setSelectedAvatarSource(it, selectedAvatarId, "DRIVE")
                                 store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, null)
                                 store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, null)
@@ -2020,7 +2021,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                     item {
                         Column(Modifier.fillMaxWidth().clickable {
                             selectedAvatarSource = "TELEGRAM"
-                            activeProfile?.id?.let { store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM") }
+                            activeProfileId?.let { store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM") }
                         }, horizontalAlignment = Alignment.CenterHorizontally) {
                             var telegramIconLoaded by remember { mutableStateOf(false) }
                             AvatarGlowFrame(Modifier.fillMaxWidth().aspectRatio(1f), tint = Color(0xFF55B9E8), appResumed = appResumed) {
@@ -2065,7 +2066,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             items(telegramPlaylists, key = { it.id }) { playlist ->
                                 Column(Modifier.fillMaxWidth().clickable {
                                     selectedTelegramPlaylistId = playlist.id
-                                    activeProfile?.id?.let {
+                                    activeProfileId?.let {
                                         store.setSelectedAvatarSource(it, selectedAvatarId, "TELEGRAM")
                                         store.setSelectedAvatarTelegramPlaylistId(it, selectedAvatarId, playlist.id)
                                         store.setSelectedAvatarTelegramPlaylistUrl(it, selectedAvatarId, playlist.url)
@@ -2154,7 +2155,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                         } else {
                                             val avatarId = "${if (isJjCategory) "p2" else "p1"}:${yangManaAvatarIds[profileIndex]}"
                                             selectedAvatarId = avatarId
-                                            val profileId = activeProfile?.id
+                                            val profileId = activeProfileId
                                             if (profileId != null) {
                                                 store.setSelectedAvatar(profileId, avatarId)
                                                 appliedAvatarLabel = (if (isJjCategory) "JJ " else "") + yangManaNames[profileIndex]
@@ -2503,7 +2504,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         modifier = Modifier.weight(1f),
                         enabled = selectedUnassignedVideoIds.isNotEmpty() && assignmentTargetAvatarId.isNotBlank() && activeProfile != null,
                         onClick = {
-                            activeProfile?.id?.let { profileId ->
+                            activeProfileId?.let { profileId ->
                                 store.assignVideos(
                                     profileId,
                                     selectedUnassignedVideoIds.mapNotNull { id -> driveAssignmentItems.firstOrNull { it.id == id }?.let(TikTodFeedPolicy::assignmentKey) },
@@ -2519,7 +2520,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         modifier = Modifier.weight(1f),
                         enabled = selectedAssignedVideoIds.isNotEmpty() && activeProfile != null,
                         onClick = {
-                            activeProfile?.id?.let { profileId ->
+                            activeProfileId?.let { profileId ->
                                 store.assignVideos(
                                     profileId,
                                     selectedAssignedVideoIds.flatMap { id ->
@@ -2546,7 +2547,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         )
         // Only the newest watched item from the source associated with this profile
         // receives the "recently watched" marker. The arrow uses this same target.
-        val managerRecentVideos = activeProfile?.id?.let { profileId ->
+        val managerRecentVideos = activeProfileId?.let { profileId ->
             store.recentlyWatchedIds(profileId, managerTargetAvatarId)
                 .firstOrNull()
                 ?.let { watchedId -> managerVideos.firstOrNull { it.id == watchedId } }
@@ -2971,7 +2972,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             Button(
                                 enabled = selectedUnassignedVideoIds.isNotEmpty() && managerTargetAvatarId.isNotBlank(),
                                 onClick = {
-                                    activeProfile?.id?.let { profileId ->
+                                    activeProfileId?.let { profileId ->
                                         val keys = selectedUnassignedVideoIds.mapNotNull { id ->
                                             unassignedManagerVideos.firstOrNull { it.id == id }
                                                 ?.let(TikTodFeedPolicy::assignmentKey)
@@ -3001,7 +3002,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        activeProfile?.id?.let { profileId ->
+                        activeProfileId?.let { profileId ->
                             val keys = selectedAssignedVideoIds.flatMap { id ->
                                 managerVideos.firstOrNull { it.id == id }?.let {
                                     listOf(TikTodFeedPolicy.assignmentKey(it), it.id)
@@ -3095,7 +3096,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
         }
         // Keep one marker only: the newest watched video from this Telegram source.
         // The jump button below resolves to this same ID.
-        val recentlyWatchedIds = activeProfile?.id?.let { profileId ->
+        val recentlyWatchedIds = activeProfileId?.let { profileId ->
             store.recentlyWatchedIds(profileId, "telegram:${profileTelegramPlaylist.id}")
                 .firstOrNull()
                 ?.let(::listOf)
@@ -3403,7 +3404,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                             comments = store.addComment(
                                 media.id,
                                 draft,
-                                activeProfile?.id.orEmpty(),
+                                activeProfileId.orEmpty(),
                                 activeProfile?.name ?: "Pengguna",
                                 activeProfile?.avatarEmoji.orEmpty()
                             )
@@ -3464,7 +3465,7 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                                 selected = speed == value,
                                 onClick = {
                                     speed = value
-                                    activeProfile?.id?.let { store.setSpeed(it, value) }
+                                    activeProfileId?.let { store.setSpeed(it, value) }
                                     viewModel.player.setPlaybackSpeed(value)
                                 },
                                 label = { Text("${value}×", fontSize = 12.sp) },
@@ -3485,13 +3486,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         row.forEach { value ->
                             Row(
                                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                    .clickable { quality = value; activeProfile?.id?.let { store.setQuality(it, value) } }
+                                    .clickable { quality = value; activeProfileId?.let { store.setQuality(it, value) } }
                                     .padding(vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 RadioButton(
                                     selected = quality == value,
-                                    onClick = { quality = value; activeProfile?.id?.let { store.setQuality(it, value) } },
+                                    onClick = { quality = value; activeProfileId?.let { store.setQuality(it, value) } },
                                     colors = RadioButtonDefaults.colors(selectedColor = Color(0xFF80CBC4), unselectedColor = Color.White.copy(alpha = .6f))
                                 )
                                 Text(value, color = Color.White, fontSize = 12.sp)
