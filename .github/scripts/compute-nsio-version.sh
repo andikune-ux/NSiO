@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Gradle owns the single version implementation. This wrapper only exports
 # its result for the workflow's artifact and release naming.
-SOURCE_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+SOURCE_SHA="${NSIO_SOURCE_SHA:-${GITHUB_SHA:-$(git rev-parse HEAD)}}"
 export NSIO_SOURCE_SHA="$SOURCE_SHA"
 
 VERSION_OUTPUT="$(gradle -q printNsioVersion --no-daemon)"
