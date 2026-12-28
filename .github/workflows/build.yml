@@ -70,25 +70,31 @@ jobs:
         with: { distribution: zulu, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '9.3.1' }
-      - name: Run unit tests (retry transient Robolectric downloads)
+      - name: Run unit tests (retry only transient dependency downloads)
         shell: bash
         run: |
           set -uo pipefail
-          for attempt in 1 2 3; do
-            echo "Unit test attempt $attempt/3"
-            if gradle testDebugUnitTest --no-daemon --stacktrace; then
+          LOG_FILE="$RUNNER_TEMP/nsio-unit-tests.log"
+          for attempt in 1 2; do
+            echo "Unit test attempt $attempt/2"
+            if gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee "$LOG_FILE"; then
               exit 0
             else
-              status=$?
+              status=${PIPESTATUS[0]}
             fi
             echo "Unit test attempt $attempt exited with status $status."
-            if [[ "$attempt" -lt 3 ]]; then
-              delay=$((attempt * 20))
-              echo "Unit tests failed; retrying after ${delay}s. This also retries transient Robolectric SDK download failures."
-              sleep "$delay"
+            # Retry only recognizable transient network/download failures.
+            # Kotlin compiler OOM and source/test failures must fail immediately.
+            if ! grep -Eiq 'UnknownHostException|SocketTimeoutException|ConnectException|Connection reset|Read timed out|Could not (GET|HEAD)|Failed to download|HTTP (429|502|503|504)|status code (429|502|503|504)' "$LOG_FILE"; then
+              echo "Failure is not a transient dependency-download error; skipping retry."
+              exit "$status"
+            fi
+            if [[ "$attempt" -eq 1 ]]; then
+              echo "Transient dependency download failure; retrying once after 15 seconds."
+              sleep 15
             fi
           done
-          echo "Unit tests failed after 3 attempts."
+          echo "Unit tests failed after one transient-download retry."
           exit 1
       - name: Upload unit test reports
         if: always()
@@ -154,8 +160,7 @@ jobs:
           bash .github/scripts/compute-nsio-version.sh
       - name: Assemble matching Debug and Release APKs
         run: |
-          gradle assembleDebug --no-daemon --max-workers=1
-          gradle assembleRelease --no-daemon --max-workers=1
+          gradle assembleDebug assembleRelease --no-daemon --max-workers=1
       - name: Verify APK ABIs, API floor, and persistent signing identity
         shell: bash
         run: |
