@@ -1385,7 +1385,73 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
             }
             val previewModel = media.thumbnailUrl.takeIf { it.isNotBlank() } ?: photoModel
             var originalPhotoFailed by remember(media.id, photoModel) { mutableStateOf(false) }
-            Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
+            var photoAspectRatio by remember(media.id, photoModel) { mutableFloatStateOf(0f) }
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color(0xFF171B22))
+                    .graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        translationX = zoomOffset.x
+                        translationY = zoomOffset.y
+                    }
+                    .pointerInput(media.id, photoAspectRatio) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var previousCentroid: Offset? = null
+                            var previousDistance = 0f
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.size >= 2) {
+                                    val first = pressed[0].position
+                                    val second = pressed[1].position
+                                    val centroid = Offset((first.x + second.x) / 2f, (first.y + second.y) / 2f)
+                                    val dx = first.x - second.x
+                                    val dy = first.y - second.y
+                                    val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                                    val oldCentroid = previousCentroid
+                                    if (oldCentroid != null && previousDistance > 0f && distance > 0f) {
+                                        val containerAspect = size.width.toFloat() / size.height.toFloat()
+                                        val aspect = photoAspectRatio.takeIf { it > 0f } ?: containerAspect
+                                        val previousScale = zoomScale
+                                        val nextScale = (previousScale * (distance / previousDistance))
+                                            .coerceIn(1f, 5f)
+                                        val center = Offset(size.width / 2f, size.height / 2f)
+                                        val factor = nextScale / previousScale
+
+                                        // Keep the point under the fingers stable while zooming and panning.
+                                        val nextOffset = zoomOffset * factor +
+                                            (centroid - center) - (oldCentroid - center) * factor
+
+                                        // ContentScale.Fit dimensions keep pan limits aligned with the actual photo.
+                                        val fitWidth = if (aspect >= containerAspect) {
+                                            size.width.toFloat()
+                                        } else {
+                                            size.height.toFloat() * aspect
+                                        }
+                                        val fitHeight = fitWidth / aspect
+                                        val maxX = ((fitWidth * nextScale - size.width) / 2f).coerceAtLeast(0f)
+                                        val maxY = ((fitHeight * nextScale - size.height) / 2f).coerceAtLeast(0f)
+
+                                        zoomScale = nextScale
+                                        zoomOffset = Offset(
+                                            nextOffset.x.coerceIn(-maxX, maxX),
+                                            nextOffset.y.coerceIn(-maxY, maxY)
+                                        )
+                                    }
+                                    previousCentroid = centroid
+                                    previousDistance = distance
+                                    // Multi-touch belongs to zoom; the parent keeps one-finger feed swipes.
+                                    pressed.forEach { it.consume() }
+                                } else {
+                                    previousCentroid = null
+                                    previousDistance = 0f
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+            ) {
                 // Keep the existing thumbnail visible while the original is decoded.
                 // If the original fails, the preview remains instead of exposing a black frame.
                 if (previewModel != null) {
@@ -1393,7 +1459,13 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         model = previewModel,
                         contentDescription = media.title,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { state ->
+                            val intrinsic = state.painter.intrinsicSize
+                            if (intrinsic.width > 0f && intrinsic.height > 0f) {
+                                photoAspectRatio = intrinsic.width / intrinsic.height
+                            }
+                        }
                     )
                 }
                 if (photoModel != null && photoModel != previewModel && !originalPhotoFailed) {
@@ -1402,6 +1474,12 @@ fun TikTodScreen(viewModel: MainViewModel, onClose: () -> Unit, onOpenIOMusSearc
                         contentDescription = media.title,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
+                        onSuccess = { state ->
+                            val intrinsic = state.painter.intrinsicSize
+                            if (intrinsic.width > 0f && intrinsic.height > 0f) {
+                                photoAspectRatio = intrinsic.width / intrinsic.height
+                            }
+                        },
                         onError = { originalPhotoFailed = true }
                     )
                 } else if (previewModel == null && isTelegramPhoto) {
