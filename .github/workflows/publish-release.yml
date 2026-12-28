@@ -1,4 +1,4 @@
-name: NSiO Publish Existing Tag Release
+name: NSiO Publish Release
 
 on:
   workflow_run:
@@ -11,13 +11,15 @@ permissions:
   contents: write
 
 concurrency:
-  group: nsio-publish-existing-tag
+  group: nsio-publish-release
   cancel-in-progress: false
 
 jobs:
   publish:
-    name: Publish APK only to an existing version tag
-    if: github.event.workflow_run.conclusion == 'success'
+    name: Calculate version, create tag, and publish APK
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout exact successful commit
@@ -25,57 +27,94 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
+          fetch-tags: true
 
-      - name: Find existing tag pointing to this exact commit
-        id: tag
+      - name: Prepare Java and Gradle
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Prepare NSiO build runtime
+        uses: ./.github/actions/prepare-tdlib-runtime
+
+      - name: Calculate the next NSiO version from existing Release tags
+        id: version
+        env:
+          NSIO_SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --force --tags origin
-          SOURCE_SHA="${{ github.event.workflow_run.head_sha }}"
-          MATCHING_TAG="$(git tag --points-at "$SOURCE_SHA" --list 'v.*' | sort -V | tail -n1)"
-          if [[ -z "$MATCHING_TAG" ]]; then
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Tidak ada tag versi lama yang menunjuk commit ini. Release dilewati; tidak membuat tag baru."
-            exit 0
-          fi
-          echo "found=true" >> "$GITHUB_OUTPUT"
-          echo "name=$MATCHING_TAG" >> "$GITHUB_OUTPUT"
-          echo "Tag yang sudah ada: $MATCHING_TAG"
+          bash .github/scripts/compute-nsio-version.sh
 
-      - name: Download APK artifact from successful CI
-        if: steps.tag.outputs.found == 'true'
+      - name: Download the exact APK artifact from successful CI
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
-          pattern: "NSiO-*"
-          merge-multiple: true
+          name: NSiO-${{ steps.version.outputs.version_tag }}
           path: release-files
 
-      - name: Verify APK and publish to existing tag
-        if: steps.tag.outputs.found == 'true'
+      - name: Verify APK and checksum
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tag.outputs.name }}
+          TAG: ${{ steps.version.outputs.version_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="release-files/NSiO-$TAG.apk"
+          CHECKSUM="$APK.sha256"
+          test -s "$APK"
+          test -s "$CHECKSUM"
+          (cd release-files && sha256sum -c "NSiO-$TAG.apk.sha256")
+          unzip -t "$APK" >/dev/null
+          echo "APK terverifikasi: $APK"
+          sha256sum "$APK"
+
+      - name: Create or verify the version tag on the successful commit
+        env:
+          TAG: ${{ steps.version.outputs.version_tag }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -d '' APKS < <(find release-files -maxdepth 1 -type f -name 'NSiO-*.apk' ! -name '*-debug.apk' -print0 | sort -z)
-          if [[ "${#APKS[@]}" -eq 0 ]]; then
-            echo "::error::APK Release artifact tidak ditemukan."
-            exit 1
-          fi
-          for APK in "${APKS[@]}"; do
-            sha256sum "$APK"
-          done > release-files/SHA256SUMS.txt
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${APKS[@]}" release-files/SHA256SUMS.txt --clobber
+          git fetch --force --tags origin
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            EXISTING_SHA="$(git rev-list -n 1 "$TAG")"
+            if [[ "$EXISTING_SHA" != "$SOURCE_SHA" ]]; then
+              echo "::error::Tag $TAG already exists on $EXISTING_SHA, not the successful CI commit $SOURCE_SHA. Refusing to move or overwrite it."
+              exit 1
+            fi
+            echo "Tag $TAG already points to the successful CI commit."
           else
-            # --verify-tag memastikan gh tidak membuat tag otomatis.
-            gh release create "$TAG" "${APKS[@]}" release-files/SHA256SUMS.txt \
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$SOURCE_SHA" -m "NSiO $TAG"
+            git push origin "refs/tags/$TAG"
+            echo "Created tag $TAG on $SOURCE_SHA."
+          fi
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.version_tag }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="release-files/NSiO-$TAG.apk"
+          CHECKSUM="$APK.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "$CHECKSUM" --clobber
+            gh release edit "$TAG" --title "NSiO $TAG" \
+              --notes "APK NSiO dari commit $SOURCE_SHA. Versi dihitung otomatis dengan melanjutkan urutan tag Release sebelumnya."
+          else
+            gh release create "$TAG" "$APK" "$CHECKSUM" \
               --verify-tag --title "NSiO $TAG" \
-              --notes "APK NSiO dari commit $SOURCE_SHA. Tag versi telah ada sebelumnya; workflow tidak membuat tag baru."
+              --notes "APK NSiO dari commit $SOURCE_SHA. Versi dihitung otomatis dengan melanjutkan urutan tag Release sebelumnya."
           fi
