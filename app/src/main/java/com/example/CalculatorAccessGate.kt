@@ -5,9 +5,11 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import android.content.ClipboardManager
+import android.content.ClipData
 import androidx.compose.ui.platform.LocalContext
 import android.content.Context
 import org.json.JSONArray
@@ -212,6 +214,7 @@ fun CalculatorAccessGate(
     if (showHistory) {
         CalculatorHistoryDialog(
             entries = history,
+            context = context,
             onDismiss = { showHistory = false },
             onClear = { history = emptyList(); saveCalculatorHistory(context, history) },
             onUse = { entry ->
@@ -359,29 +362,98 @@ private fun saveCalculatorHistory(context: Context, entries: List<CalculatorHist
 }
 
 @Composable
-private fun CalculatorHistoryDialog(entries: List<CalculatorHistoryEntry>, onDismiss: () -> Unit, onClear: () -> Unit, onUse: (CalculatorHistoryEntry) -> Unit) {
+private fun CalculatorHistoryDialog(
+    entries: List<CalculatorHistoryEntry>,
+    context: Context,
+    onDismiss: () -> Unit,
+    onClear: () -> Unit,
+    onUse: (CalculatorHistoryEntry) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredEntries = remember(entries, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isEmpty()) entries else entries.filter {
+            it.expression.contains(query, ignoreCase = true) ||
+                it.result.contains(query, ignoreCase = true)
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        colors = AlertDialogDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        title = { Text("Riwayat Perhitungan", color = MaterialTheme.colorScheme.onSurface) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = { Text("Riwayat Perhitungan") },
         text = {
-            if (entries.isEmpty()) Text("Belum ada perhitungan tersimpan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                entries.forEach { entry ->
-                    Column(Modifier.fillMaxWidth().clickable { onUse(entry) }.padding(vertical = 4.dp)) {
-                        Text(entry.expression.replace("*", "×").replace("/", "÷").replace("-", "−"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text("= " + entry.result, color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.timestamp)), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                        Text("Pilih untuk mengedit dan menghitung ulang", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (entries.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Cari ekspresi atau hasil") }
+                    )
+                }
+                when {
+                    entries.isEmpty() -> Text(
+                        "Belum ada perhitungan tersimpan.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    filteredEntries.isEmpty() -> Text(
+                        "Tidak ada riwayat yang cocok.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    else -> filteredEntries.forEach { entry ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable { onUse(entry) }.padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                entry.expression.replace("*", "×").replace("/", "÷").replace("-", "−"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 14.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "= " + entry.result,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.timestamp)),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Ekspresi kalkulator", entry.expression))
+                                }) { Text("Salin ekspresi") }
+                                TextButton(onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Hasil kalkulator", entry.result))
+                                }) { Text("Salin hasil") }
+                            }
+                            Text(
+                                "Pilih untuk mengedit dan menghitung ulang",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
         },
-        confirmButton = { if (entries.isNotEmpty()) TextButton(onClick = onClear) { Text("Hapus riwayat") } },
+        confirmButton = {
+            if (entries.isNotEmpty()) TextButton(onClick = onClear) { Text("Hapus riwayat") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Tutup") } }
     )
 }
