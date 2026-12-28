@@ -16,10 +16,11 @@ concurrency:
 
 jobs:
   publish:
-    name: Calculate version, create tag, and publish APK
+    name: Create version tag and publish APK
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main'
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout exact successful commit
@@ -29,56 +30,48 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Prepare Java and Gradle
-        uses: actions/setup-java@v4
-        with:
-          distribution: zulu
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
-
-      - name: Prepare NSiO build runtime
-        uses: ./.github/actions/prepare-tdlib-runtime
-
-      - name: Calculate the next NSiO version from existing Release tags
-        id: version
-        env:
-          NSIO_SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash .github/scripts/compute-nsio-version.sh
-
-      - name: Download the exact APK artifact from successful CI
+      - name: Download APK artifacts from successful CI
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
-          name: NSiO-${{ steps.version.outputs.version_tag }}
+          pattern: "NSiO-v.*"
+          merge-multiple: true
           path: release-files
 
-      - name: Verify APK and checksum
-        env:
-          TAG: ${{ steps.version.outputs.version_tag }}
+      - name: Identify and verify the exact CI Release APK
+        id: apk
         shell: bash
         run: |
           set -euo pipefail
-          APK="release-files/NSiO-$TAG.apk"
+          mapfile -d '' APKS < <(
+            find release-files -maxdepth 1 -type f \
+              -regextype posix-extended \
+              -regex 'release-files/NSiO-v\.[0-9]+\.[0-9]+\.[0-9]+\.apk' -print0
+          )
+          if [[ "${#APKS[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one Release APK from CI, found ${#APKS[@]}."
+            find release-files -maxdepth 2 -type f -print || true
+            exit 1
+          fi
+          APK="${APKS[0]}"
+          FILE_NAME="${APK##*/}"
+          TAG="${FILE_NAME#NSiO-}"
+          TAG="${TAG%.apk}"
           CHECKSUM="$APK.sha256"
-          test -s "$APK"
           test -s "$CHECKSUM"
-          (cd release-files && sha256sum -c "NSiO-$TAG.apk.sha256")
+          (cd release-files && sha256sum -c "$FILE_NAME.sha256")
           unzip -t "$APK" >/dev/null
-          echo "APK terverifikasi: $APK"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "checksum=$CHECKSUM" >> "$GITHUB_OUTPUT"
+          echo "CI artifact version: $TAG"
           sha256sum "$APK"
 
       - name: Create or verify the version tag on the successful commit
         env:
-          TAG: ${{ steps.version.outputs.version_tag }}
+          TAG: ${{ steps.apk.outputs.tag }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         shell: bash
         run: |
@@ -102,19 +95,19 @@ jobs:
       - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.version_tag }}
+          TAG: ${{ steps.apk.outputs.tag }}
+          APK: ${{ steps.apk.outputs.apk }}
+          CHECKSUM: ${{ steps.apk.outputs.checksum }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          APK="release-files/NSiO-$TAG.apk"
-          CHECKSUM="$APK.sha256"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$CHECKSUM" --clobber
             gh release edit "$TAG" --title "NSiO $TAG" \
-              --notes "APK NSiO dari commit $SOURCE_SHA. Versi dihitung otomatis dengan melanjutkan urutan tag Release sebelumnya."
+              --notes "APK NSiO dari commit $SOURCE_SHA. Nomor versi berasal dari hasil build CI dan melanjutkan urutan tag Release sebelumnya."
           else
             gh release create "$TAG" "$APK" "$CHECKSUM" \
               --verify-tag --title "NSiO $TAG" \
-              --notes "APK NSiO dari commit $SOURCE_SHA. Versi dihitung otomatis dengan melanjutkan urutan tag Release sebelumnya."
+              --notes "APK NSiO dari commit $SOURCE_SHA. Nomor versi berasal dari hasil build CI dan melanjutkan urutan tag Release sebelumnya."
           fi
