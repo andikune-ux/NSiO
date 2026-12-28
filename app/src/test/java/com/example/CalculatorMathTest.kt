@@ -22,6 +22,13 @@ class CalculatorMathTest {
     }
 
     @Test
+    fun evaluatesNestedParenthesesAndDecimalExpressions() {
+        assertEquals(21.0, CalculatorMath.evaluate("((2+5)*(8-5))"), 0.0000001)
+        assertEquals(3.75, CalculatorMath.evaluate("(1.5+2.25)"), 0.0000001)
+        assertEquals(50.1, CalculatorMath.evaluate("50+10%"), 0.0000001)
+    }
+
+    @Test
     fun evaluatesTrigonometryInDegreesAndRadians() {
         assertEquals(0.5, CalculatorMath.evaluate("sin(30)", degrees = true), 0.0000001)
         assertEquals(1.0, CalculatorMath.evaluate("cos(0)", degrees = false), 0.0000001)
@@ -40,6 +47,11 @@ class CalculatorMathTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInverseTrigonometryOutsideDomain() {
         CalculatorMath.evaluate("asin(2)")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsMalformedExpressions() {
+        CalculatorMath.evaluate("(2+3")
     }
 
     @Test(expected = IllegalArgumentException::class)
