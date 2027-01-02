@@ -374,7 +374,8 @@ object LinkExtractor {
                         title = currentTitle,
                         url = resolvedUrl,
                         thumbnailUrl = resolvedLogo,
-                        type = if (resolvedUrl.substringBefore('?').contains(".m3u8", ignoreCase = true)) "STREAM" else "VIDEO",
+                        // Every entry parsed from an IPTV M3U catalog is a channel stream, even when its transport URL ends in .ts or .mp4.
+                        type = "STREAM",
                         sourceType = "LINK",
                         category = currentGroup,
                         extraInfo = currentHeaders.entries.joinToString("&") { "${it.key}=${it.value}" }
