@@ -1,6 +1,7 @@
 package com.example.data.network
 
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.dnsoverhttps.DnsOverHttps
 import java.net.InetAddress
@@ -20,14 +21,14 @@ internal object NsioDns {
     private val resolvers = listOf(
         DnsOverHttps.Builder()
             .client(bootstrapClient)
-            .url("https://dns.google/dns-query".toHttpUrlCompat())
+            .url("https://dns.google/dns-query".toHttpUrl())
             .bootstrapDnsHosts(
                 listOf(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("8.8.4.4"))
             )
             .build(),
         DnsOverHttps.Builder()
             .client(bootstrapClient)
-            .url("https://cloudflare-dns.com/dns-query".toHttpUrlCompat())
+            .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
             .bootstrapDnsHosts(
                 listOf(InetAddress.getByName("1.1.1.1"), InetAddress.getByName("1.0.0.1"))
             )
@@ -53,4 +54,3 @@ internal object NsioDns {
     }
 }
 
-private fun String.toHttpUrlCompat() = okhttp3.HttpUrl.Companion.toHttpUrl(this)
