@@ -146,10 +146,14 @@ internal class DnsWebPluginProxyServer {
             ?.substringAfter(':')?.trim()
         val uri = runCatching {
             val parsed = URI(target)
-            if (parsed.isAbsolute) parsed else URI("http://${hostHeader ?: return}${if (target.startsWith("/")) target else "/$target"}")
+            if (parsed.isAbsolute) parsed else {
+                val authority = hostHeader ?: throw IllegalArgumentException("Host header missing")
+                val path = if (target.startsWith("/")) target else "/$target"
+                URI("http://$authority$path")
+            }
         }.getOrNull()
-        val host = uri?.host?.takeIf { it.isNotBlank() } ?: hostHeader?.substringBefore(':')?.trim()
-        if (host.isNullOrBlank()) {
+        val host = uri?.host?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotBlank() }
+        if (host == null || !uri.scheme.equals("http", ignoreCase = true)) {
             respondError(output, "400 Bad Request")
             return
         }
