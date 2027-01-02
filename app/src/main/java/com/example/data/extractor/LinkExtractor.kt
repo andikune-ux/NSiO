@@ -21,6 +21,19 @@ sealed class ParseResult {
     data class Error(val message: String) : ParseResult()
 }
 
+/** Detect an HLS media/master manifest even when the provider URL has no .m3u8 suffix. */
+internal fun isHlsManifestPayload(content: String): Boolean {
+    val hasMediaPlaylistTag = listOf(
+        "#EXT-X-TARGETDURATION",
+        "#EXT-X-MEDIA-SEQUENCE",
+        "#EXT-X-ENDLIST"
+    ).any { content.contains(it, ignoreCase = true) }
+    val hasMasterPlaylistTag = !content.contains("#EXTINF:", ignoreCase = true) &&
+        listOf("#EXT-X-STREAM-INF", "#EXT-X-I-FRAME-STREAM-INF")
+            .any { content.contains(it, ignoreCase = true) }
+    return hasMediaPlaylistTag || hasMasterPlaylistTag
+}
+
 object LinkExtractor {
 
     private val httpClient = OkHttpClient.Builder()
@@ -111,13 +124,7 @@ object LinkExtractor {
                 // (for example /playlist/{token}). Detect an HLS media/master manifest from
                 // its payload, not only from the URL suffix. A channel catalog with EXTINF
                 // entries must continue through the M3U channel parser.
-                val hasExtendedInfo = content.contains("#EXTINF:", ignoreCase = true)
-                val isHlsSegmentPlaylist = !hasExtendedInfo && listOf(
-                    "#EXT-X-TARGETDURATION",
-                    "#EXT-X-MEDIA-SEQUENCE",
-                    "#EXT-X-STREAM-INF",
-                    "#EXT-X-I-FRAME-STREAM-INF"
-                ).any { content.contains(it, ignoreCase = true) }
+                val isHlsSegmentPlaylist = isHlsManifestPayload(content)
                 if (isHlsSegmentPlaylist) {
                     return@withContext ParseResult.Single(
                         MediaItem(
@@ -304,7 +311,7 @@ object LinkExtractor {
         }
     }
 
-    private fun parseM3uContent(content: String, profileId: String, playlistUrl: String): List<MediaItem> {
+    internal fun parseM3uContent(content: String, profileId: String, playlistUrl: String): List<MediaItem> {
         val items = mutableListOf<MediaItem>()
         val reader = BufferedReader(StringReader(content))
         var line: String?
