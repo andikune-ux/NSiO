@@ -157,8 +157,8 @@ object AppUpdateManager {
                 assetName = asset?.optString("name"),
                 assetSize = size,
                 notes = json.optString("body").trim().ifBlank { "Tidak ada catatan pembaruan." },
-                releasePage = json.optString("html_url").takeIf { it.startsWith("https://github.com/andikune-ux/NSiO/releases/") }
-                    ?: "https://github.com/andikune-ux/NSiO/releases"
+                releasePage = json.optString("html_url").takeIf { it.startsWith("https://github.com/andikune-ux/dev.andikune-apps/releases/") }
+                    ?: "https://github.com/andikune-ux/dev.andikune-apps/releases"
             )
         } finally {
             connection.disconnect()
@@ -210,12 +210,13 @@ object AppUpdateManager {
 
     internal fun extractLatestReleaseTag(html: String): String? {
         val patterns = listOf(
-            Regex("""/andikune-ux/NSiO/releases/tag/([^/"'?#]+)"""),
-            Regex("""https://github\\.com/andikune-ux/NSiO/releases/tag/([^/"'?#]+)""")
+            Regex("""/andikune-ux/dev.andikune-apps/releases/tag/([^/"'?#]+)"""),
+            Regex("""https://github\\.com/andikune-ux/dev.andikune-apps/releases/tag/([^/"'?#]+)""")
         )
-        return patterns.firstNotNullOfOrNull { pattern ->
-            pattern.find(html)?.groupValues?.getOrNull(1)
-        }?.takeIf { it.isNotBlank() }
+        return patterns.asSequence()
+            .flatMap { it.findAll(html).asSequence() }
+            .mapNotNull { it.groupValues.getOrNull(1) }
+            .firstOrNull { it.startsWith("nsio-v.") }
     }
 
     private fun fetchReleaseAssetSize(downloadUrl: String): Long {
