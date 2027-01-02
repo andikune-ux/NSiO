@@ -29,15 +29,15 @@ class AppUpdateManagerTest {
         val releases = org.json.JSONArray(
             """[
               {"tag_name":"v1.0.1","draft":false,"prerelease":false},
-              {"tag_name":"v.1.14.295","draft":false,"prerelease":false},
-              {"tag_name":"v.1.14.300","draft":false,"prerelease":false},
-              {"tag_name":"v.99.0.0-rc1","draft":false,"prerelease":true},
-              {"tag_name":"v.100.0.0","draft":true,"prerelease":false},
+              {"tag_name":"nsio-v.1.14.295","draft":false,"prerelease":false},
+              {"tag_name":"nsio-v.1.14.300","draft":false,"prerelease":false},
+              {"tag_name":"nsio-v.99.0.0-rc1","draft":false,"prerelease":true},
+              {"tag_name":"nsio-v.100.0.0","draft":true,"prerelease":false},
               {"tag_name":"invalid","draft":false,"prerelease":false}
             ]"""
         )
         assertEquals(
-            "v.1.14.300",
+            "nsio-v.1.14.300",
             AppUpdateManager.selectLatestStableRelease(releases)?.optString("tag_name")
         )
     }
@@ -46,8 +46,8 @@ class AppUpdateManagerTest {
     fun returnsNoStableReleaseWhenOnlyDraftsPrereleasesOrInvalidTagsExist() {
         val releases = org.json.JSONArray(
             """[
-              {"tag_name":"v.99.0.0","draft":true,"prerelease":false},
-              {"tag_name":"v.98.0.0","draft":false,"prerelease":true},
+              {"tag_name":"nsio-v.99.0.0","draft":true,"prerelease":false},
+              {"tag_name":"nsio-v.98.0.0","draft":false,"prerelease":true},
               {"tag_name":"not-a-version","draft":false,"prerelease":false}
             ]"""
         )
@@ -58,11 +58,11 @@ class AppUpdateManagerTest {
     fun extractsStableReleaseTagFromGithubLatestReleasePage() {
         val html = """
             <html>
-              <meta property="og:url" content="https://github.com/andikune-ux/NSiO/releases/tag/v.2.29.1962">
-              <a href="/andikune-ux/NSiO/releases/tag/v.2.29.1962">Release</a>
+              <meta property="og:url" content="https://github.com/andikune-ux/dev.andikune-apps/releases/tag/nsio-v.2.29.1962">
+              <a href="/andikune-ux/dev.andikune-apps/releases/tag/nsio-v.2.29.1962">Release</a>
             </html>
         """.trimIndent()
-        assertEquals("v.2.29.1962", AppUpdateManager.extractLatestReleaseTag(html))
+        assertEquals("nsio-v.2.29.1962", AppUpdateManager.extractLatestReleaseTag(html))
         assertNull(AppUpdateManager.extractLatestReleaseTag("<html>No release link</html>"))
     }
 
@@ -80,7 +80,7 @@ class AppUpdateManagerTest {
     @Test
     fun onlyAcceptsOfficialHttpsReleaseAssetUrls() {
         assertTrue(AppUpdateManager.isTrustedReleaseUrl(
-            "https://github.com/andikune-ux/NSiO/releases/download/v1.0.2/NSiO-v1.0.2-debug.apk"
+            "https://github.com/andikune-ux/dev.andikune-apps/releases/download/nsio-v.1.0.2/NSiO-v.1.0.2.apk"
         ))
         assertFalse(AppUpdateManager.isTrustedReleaseUrl(
             "http://github.com/andikune-ux/NSiO/releases/download/v1.0.2/app.apk"
