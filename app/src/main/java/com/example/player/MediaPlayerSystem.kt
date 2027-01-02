@@ -23,6 +23,7 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import com.lagradost.cloudstream3.app
 import com.example.data.telegram.TelegramClientManager
+import com.example.data.network.NsioDns
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
@@ -294,7 +295,7 @@ class CS3IPlayer(
         // so provider cookies, cookie-jar state, TLS configuration and other session
         // settings survive from plugin resolution into the actual media requests.
         // Creating a fresh OkHttpClient here silently drops that shared session.
-        val client = app.baseClient.newBuilder().apply {
+        val client = app.baseClient.newBuilder().dns(NsioDns.resolver).apply {
             interceptor?.let(::addInterceptor)
             // Google Drive may answer a public-file download with an HTML interstitial
             // containing a one-time confirmation token. Resolve it before Media3 sees it.
