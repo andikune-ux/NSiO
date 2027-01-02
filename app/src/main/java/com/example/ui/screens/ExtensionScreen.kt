@@ -103,7 +103,6 @@ import com.example.ui.components.PinDialog
 import com.example.ui.components.rememberAppIsResumed
 import com.example.ui.components.liquidGlass
 import com.example.ui.theme.AccentRed
-import com.example.ui.screens.WebPluginScreen
 
 @Composable
 fun SourceManagementScreen(
