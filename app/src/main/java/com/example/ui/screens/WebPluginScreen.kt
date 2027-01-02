@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -46,8 +48,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 private data class WebPluginEntry(
     val id: String,
@@ -226,25 +232,61 @@ fun WebPluginScreen() {
                     Icon(Icons.Default.OpenInBrowser, contentDescription = "Daftar plugin")
                 }
             }
-            AndroidView(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                factory = { viewContext ->
-                    createPluginWebView(viewContext).also { view ->
-                        webView = view
-                        webViewRef.set(view)
-                        view.tag = selected.url
-                        view.loadUrl(selected.url)
-                    }
-                },
-                update = { view ->
-                    if (view.tag != selected.url) {
-                        view.tag = selected.url
-                        view.loadUrl(selected.url)
+            var proxyReady by remember(selected.id) { mutableStateOf(false) }
+            var proxyStatus by remember(selected.id) {
+                mutableStateOf("Menyiapkan DNS-over-HTTPS untuk Web Plugin…")
+            }
+            DisposableEffect(selected.id) {
+                val proxyServer = DnsWebPluginProxyServer()
+                val disposed = AtomicBoolean(false)
+                val applied = AtomicBoolean(false)
+                val cleanupStarted = AtomicBoolean(false)
+                val mainExecutor = java.util.concurrent.Executor { command ->
+                    Handler(Looper.getMainLooper()).post(command)
+                }
+                var proxyRequested = false
+
+                fun clearProxyAndStop() {
+                    if (!cleanupStarted.compareAndSet(false, true)) return
+                    runCatching {
+                        ProxyController.getInstance().clearProxyOverride(mainExecutor) {
+                            proxyServer.close()
+                        }
+                    }.onFailure {
+                        proxyServer.close()
                     }
                 }
-            )
-            DisposableEffect(selected.id) {
+
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    proxyStatus = "DNS-over-HTTPS tidak didukung oleh WebView perangkat ini. Menggunakan DNS jaringan."
+                    proxyReady = true
+                } else {
+                    try {
+                        val port = proxyServer.start()
+                        val proxyConfig = ProxyConfig.Builder()
+                            .addProxyRule("127.0.0.1:$port", ProxyConfig.MATCH_HTTP)
+                            .addProxyRule("127.0.0.1:$port", ProxyConfig.MATCH_HTTPS)
+                            .build()
+                        proxyRequested = true
+                        ProxyController.getInstance().setProxyOverride(proxyConfig, mainExecutor) {
+                            applied.set(true)
+                            if (disposed.get()) {
+                                clearProxyAndStop()
+                            } else {
+                                proxyStatus = "DNS-over-HTTPS aktif • proxy sementara berlaku untuk WebView NSiO selama plugin dibuka."
+                                proxyReady = true
+                            }
+                        }
+                    } catch (error: Exception) {
+                        proxyRequested = false
+                        proxyServer.close()
+                        proxyStatus = "DNS-over-HTTPS gagal diaktifkan. WebView memakai DNS jaringan: ${error.message ?: "kesalahan tidak diketahui"}"
+                        proxyReady = true
+                    }
+                }
+
                 onDispose {
+                    disposed.set(true)
                     webViewRef.getAndSet(null)?.apply {
                         stopLoading()
                         loadUrl("about:blank")
@@ -252,7 +294,41 @@ fun WebPluginScreen() {
                         destroy()
                     }
                     webView = null
+                    if (proxyRequested) {
+                        if (applied.get()) clearProxyAndStop()
+                    } else {
+                        proxyServer.close()
+                    }
                 }
+            }
+            Material3Text(
+                proxyStatus,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (proxyReady) {
+                AndroidView(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    factory = { viewContext ->
+                        createPluginWebView(viewContext).also { view ->
+                            webView = view
+                            webViewRef.set(view)
+                            view.tag = selected.url
+                            view.loadUrl(selected.url)
+                        }
+                    },
+                    update = { view ->
+                        if (view.tag != selected.url) {
+                            view.tag = selected.url
+                            view.loadUrl(selected.url)
+                        }
+                    }
+                )
+            } else {
+                Material3Text(
+                    "Menghubungkan jalur DNS aman…",
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
             }
         }
     }
