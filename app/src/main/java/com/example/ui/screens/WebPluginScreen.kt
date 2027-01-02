@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.webkit.CookieManager
-import android.webkit.SafeBrowsingResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -13,10 +12,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -109,6 +106,7 @@ fun WebPluginScreen() {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val webViewRef = remember { java.util.concurrent.atomic.AtomicReference<WebView?>(null) }
     val selected = entries.firstOrNull { it.id == selectedId }
 
     fun persist(next: List<WebPluginEntry>) {
@@ -120,7 +118,6 @@ fun WebPluginScreen() {
         val current = webView
         if (current?.canGoBack() == true) current.goBack() else {
             selectedId = null
-            webView = null
         }
     }
 
@@ -216,7 +213,7 @@ fun WebPluginScreen() {
             ) {
                 IconButton(onClick = {
                     if (webView?.canGoBack() == true) webView?.goBack()
-                    else { selectedId = null; webView = null }
+                    else { selectedId = null }
                 }) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali") }
                 Column(Modifier.weight(1f)) {
                     Material3Text(selected.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
@@ -225,15 +222,17 @@ fun WebPluginScreen() {
                 IconButton(onClick = { webView?.reload() }) {
                     Icon(Icons.Default.Refresh, contentDescription = "Muat ulang")
                 }
-                IconButton(onClick = { selectedId = null; webView = null }) {
+                IconButton(onClick = { selectedId = null }) {
                     Icon(Icons.Default.OpenInBrowser, contentDescription = "Daftar plugin")
                 }
             }
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { viewContext ->
                     createPluginWebView(viewContext).also { view ->
                         webView = view
+                        webViewRef.set(view)
+                        view.tag = selected.url
                         view.loadUrl(selected.url)
                     }
                 },
@@ -246,7 +245,7 @@ fun WebPluginScreen() {
             )
             DisposableEffect(selected.id) {
                 onDispose {
-                    webView?.apply {
+                    webViewRef.getAndSet(null)?.apply {
                         stopLoading()
                         loadUrl("about:blank")
                         removeAllViews()
@@ -286,7 +285,9 @@ private fun createPluginWebView(context: Context): WebView {
             builtInZoomControls = true
             displayZoomControls = false
             setGeolocationEnabled(false)
-            safeBrowsingEnabled = true
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
