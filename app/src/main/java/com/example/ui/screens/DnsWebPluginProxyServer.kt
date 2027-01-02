@@ -36,16 +36,23 @@ internal class DnsWebPluginProxyServer {
         .readTimeout(8, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
         .build()
-    private val doh = DnsOverHttps.Builder()
-        .client(bootstrapClient)
-        .url("https://dns.google/dns-query".toHttpUrl())
-        .bootstrapDnsHosts(
-            listOf(
-                InetAddress.getByName("8.8.8.8"),
-                InetAddress.getByName("8.8.4.4")
+    private val dohResolvers = listOf(
+        DnsOverHttps.Builder()
+            .client(bootstrapClient)
+            .url("https://dns.google/dns-query".toHttpUrl())
+            .bootstrapDnsHosts(
+                listOf(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("8.8.4.4"))
             )
-        )
-        .build()
+            .build(),
+        DnsOverHttps.Builder()
+            .client(bootstrapClient)
+            .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
+            .bootstrapDnsHosts(
+                listOf(InetAddress.getByName("1.1.1.1"), InetAddress.getByName("1.0.0.1"))
+            )
+            .build()
+    )
+    private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<InetAddress>>>()
 
     @Volatile private var server: ServerSocket? = null
 
@@ -183,11 +190,22 @@ internal class DnsWebPluginProxyServer {
     }
 
     private fun connect(host: String, port: Int): Socket? {
-        val dohAddresses = runCatching { doh.lookup(host) }
-            .onFailure { Log.w(TAG, "DoH gagal untuk $host; mencoba resolver sistem", it) }
-            .getOrDefault(emptyList())
-        val addresses = dohAddresses.ifEmpty {
-            runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
+        val cacheKey = host.lowercase()
+        val cached = dnsCache[cacheKey]?.takeIf { it.first > System.nanoTime() }?.second
+        val addresses = cached ?: run {
+            val encryptedAnswers = dohResolvers.firstNotNullOfOrNull { resolver ->
+                runCatching { resolver.lookup(host).takeIf { it.isNotEmpty() } }
+                    .onFailure { Log.w(TAG, "Resolver DoH gagal untuk $host", it) }
+                    .getOrNull()
+            }.orEmpty()
+            val resolved = encryptedAnswers.ifEmpty {
+                Log.w(TAG, "Semua resolver DoH gagal untuk $host; memakai DNS sistem")
+                runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
+            }
+            if (resolved.isNotEmpty()) {
+                dnsCache[cacheKey] = (System.nanoTime() + DNS_CACHE_TTL_NANOS) to resolved
+            }
+            resolved
         }
         for (address in addresses) {
             try {
@@ -273,5 +291,6 @@ internal class DnsWebPluginProxyServer {
         private const val CONNECT_TIMEOUT_MS = 12_000
         private const val MAX_LINE = 8 * 1024
         private const val MAX_HEADERS = 64 * 1024
+        private const val DNS_CACHE_TTL_NANOS = 60_000_000_000L
     }
 }
