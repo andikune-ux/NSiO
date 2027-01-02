@@ -103,6 +103,7 @@ import com.example.ui.components.PinDialog
 import com.example.ui.components.rememberAppIsResumed
 import com.example.ui.components.liquidGlass
 import com.example.ui.theme.AccentRed
+import com.example.ui.screens.WebPluginScreen
 
 @Composable
 fun SourceManagementScreen(
@@ -131,7 +132,7 @@ fun SourceManagementScreen(
         }
     }
 
-    val tabs = listOf("Sumber Link", "Sumber File", "Integrasi Telegram", "Plugin & Repo")
+    val tabs = listOf("Sumber Link", "Sumber File", "Integrasi Telegram", "Plugin & Repo", "Web Plugin")
 
     Column(
         modifier = modifier
@@ -229,6 +230,7 @@ fun SourceManagementScreen(
                 1 -> FileSourceTab(viewModel, onNavigateToHome)
                 2 -> TelegramIntegrationScreen(viewModel)
                 3 -> PluginRepoTab(viewModel, plugins, repos, sourcePlaylists, onNavigateToHome)
+                4 -> WebPluginScreen()
             }
         }
     }
