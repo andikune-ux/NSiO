@@ -19,7 +19,7 @@ runs:
         TAG="tdlib-1.8.70-api24"
         ARCHIVE="NSiO-TDLib-1.8.70-Android-API24.tar.gz"
         CHECKSUM="$ARCHIVE.sha256"
-        BASE="https://github.com/andikune-ux/NSiO/releases/download/$TAG"
+        BASE="https://github.com/andikune-ux/dev.andikune-apps/releases/download/nsio-$TAG"
         for attempt in $(seq 1 12); do
           if curl --fail --location --silent --show-error "$BASE/$ARCHIVE" --output "$RUNNER_TEMP/$ARCHIVE" &&
              curl --fail --location --silent --show-error "$BASE/$CHECKSUM" --output "$RUNNER_TEMP/$CHECKSUM"; then
