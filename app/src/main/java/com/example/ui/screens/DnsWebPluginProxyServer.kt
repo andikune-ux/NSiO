@@ -139,7 +139,7 @@ internal class DnsWebPluginProxyServer {
             ?.substringAfter(':')?.trim()
         val uri = runCatching {
             val parsed = URI(target)
-            if (parsed.isAbsolute) parsed else URI("http://${hostHeader ?: return}.$target")
+            if (parsed.isAbsolute) parsed else URI("http://${hostHeader ?: return}${if (target.startsWith("/")) target else "/$target"}")
         }.getOrNull()
         val host = uri?.host?.takeIf { it.isNotBlank() } ?: hostHeader?.substringBefore(':')?.trim()
         if (host.isNullOrBlank()) {
@@ -183,11 +183,12 @@ internal class DnsWebPluginProxyServer {
     }
 
     private fun connect(host: String, port: Int): Socket? {
-        val addresses = runCatching { doh.lookup(host) }
+        val dohAddresses = runCatching { doh.lookup(host) }
             .onFailure { Log.w(TAG, "DoH gagal untuk $host; mencoba resolver sistem", it) }
-            .getOrElse {
-                runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
-            }
+            .getOrDefault(emptyList())
+        val addresses = dohAddresses.ifEmpty {
+            runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
+        }
         for (address in addresses) {
             try {
                 return Socket().apply {
