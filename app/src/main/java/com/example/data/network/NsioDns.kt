@@ -35,21 +35,23 @@ internal object NsioDns {
             .build()
     )
 
-    val resolver: Dns = Dns { hostname ->
-        var lastError: Throwable? = null
-        for (candidate in resolvers) {
-            try {
-                val addresses = candidate.lookup(hostname)
-                if (addresses.isNotEmpty()) return@Dns addresses
-            } catch (error: Exception) {
-                lastError = error
+    val resolver: Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            var lastError: Throwable? = null
+            for (candidate in resolvers) {
+                try {
+                    val addresses = candidate.lookup(hostname)
+                    if (addresses.isNotEmpty()) return addresses
+                } catch (error: Exception) {
+                    lastError = error
+                }
             }
-        }
-        try {
-            Dns.SYSTEM.lookup(hostname)
-        } catch (systemError: Exception) {
-            lastError?.let(systemError::addSuppressed)
-            throw systemError
+            return try {
+                Dns.SYSTEM.lookup(hostname)
+            } catch (systemError: Exception) {
+                lastError?.let(systemError::addSuppressed)
+                throw systemError
+            }
         }
     }
 }
