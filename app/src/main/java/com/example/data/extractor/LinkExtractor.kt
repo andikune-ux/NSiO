@@ -1,6 +1,7 @@
 package com.example.data.extractor
 
 import com.example.data.model.MediaItem
+import com.example.data.network.NsioDns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -23,6 +24,10 @@ sealed class ParseResult {
 object LinkExtractor {
 
     private val httpClient = OkHttpClient.Builder()
+        .dns(NsioDns.resolver)
+        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -102,9 +107,17 @@ object LinkExtractor {
 
             // Case 4: M3U playlist (contains #EXTM3U)
             if (Regex("#EXTM3U|#EXTINF:", RegexOption.IGNORE_CASE).containsMatchIn(content) || trimmed.substringBefore('?').endsWith(".m3u", ignoreCase = true) || trimmed.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) {
-                val isHlsSegmentPlaylist = trimmed.substringBefore('?').endsWith(".m3u8", ignoreCase = true) &&
-                    listOf("#EXT-X-TARGETDURATION", "#EXT-X-MEDIA-SEQUENCE", "#EXT-X-STREAM-INF")
-                        .any { content.contains(it, ignoreCase = true) }
+                // Provider endpoints often hide the real format behind extensionless paths
+                // (for example /playlist/{token}). Detect an HLS media/master manifest from
+                // its payload, not only from the URL suffix. A channel catalog with EXTINF
+                // entries must continue through the M3U channel parser.
+                val hasExtendedInfo = content.contains("#EXTINF:", ignoreCase = true)
+                val isHlsSegmentPlaylist = !hasExtendedInfo && listOf(
+                    "#EXT-X-TARGETDURATION",
+                    "#EXT-X-MEDIA-SEQUENCE",
+                    "#EXT-X-STREAM-INF",
+                    "#EXT-X-I-FRAME-STREAM-INF"
+                ).any { content.contains(it, ignoreCase = true) }
                 if (isHlsSegmentPlaylist) {
                     return@withContext ParseResult.Single(
                         MediaItem(
