@@ -6,6 +6,7 @@ import androidx.room.Room
 import com.example.data.local.AppDatabase
 import com.example.data.extractor.LinkExtractor
 import com.example.data.extractor.ParseResult
+import com.example.data.extractor.isHlsManifestPayload
 import com.example.data.backup.BackupUtils
 import com.example.data.backup.ProfileBackupCrypto
 import com.example.data.model.SourcePlaylist
@@ -203,6 +204,50 @@ class ExampleRobolectricTest {
     } finally {
       database.close()
     }
+  }
+
+
+  @Test
+  fun `M3U IPTV catalog parses extensionless source entries as channel streams`() {
+    val playlist = """
+      #EXTM3U
+      #EXTINF:-1 tvg-logo="https://cdn.example/logo.png" group-title="Berita",News HD
+      /live/news.m3u8
+      #EXTINF:-1 group-title="Olahraga",Sports HD
+      https://cdn.example/live/sports.ts
+    """.trimIndent()
+
+    val items = LinkExtractor.parseM3uContent(
+      playlist,
+      "profile_test",
+      "https://cixar.web.id/playlist/wow45"
+    )
+
+    assertEquals(2, items.size)
+    assertEquals("News HD", items[0].title)
+    assertEquals("Berita", items[0].category)
+    assertEquals("https://cixar.web.id/live/news.m3u8", items[0].url)
+    assertEquals("STREAM", items[0].type)
+    assertEquals("STREAM", items[1].type)
+  }
+
+  @Test
+  fun `HLS media manifest is detected from payload when URL has no extension`() {
+    val hls = """
+      #EXTM3U
+      #EXT-X-TARGETDURATION:6
+      #EXT-X-MEDIA-SEQUENCE:1
+      #EXTINF:6,
+      segment001.ts
+    """.trimIndent()
+    val channelCatalog = """
+      #EXTM3U
+      #EXTINF:-1 group-title="Berita",News HD
+      https://cdn.example/live/news.m3u8
+    """.trimIndent()
+
+    assertTrue(isHlsManifestPayload(hls))
+    assertEquals(false, isHlsManifestPayload(channelCatalog))
   }
 
   private fun createTestProfileBackup(
