@@ -19,8 +19,8 @@ import java.security.MessageDigest
 import org.json.JSONObject
 
 object AppUpdateManager {
-    private const val RELEASE_API = "https://api.github.com/repos/andikune-ux/NSiO/releases?per_page=100&page=1"
-    private const val RELEASE_PAGE = "https://github.com/andikune-ux/NSiO/releases/latest"
+    private const val RELEASE_API = "https://api.github.com/repos/andikune-ux/dev.andikune-apps/releases?per_page=100&page=1"
+    private const val RELEASE_PAGE = "https://github.com/andikune-ux/dev.andikune-apps/releases"
     private const val PREFS = "nsio_app_updates"
     private const val KEY_DOWNLOAD_ID = "download_id"
     private const val KEY_VERSION = "download_version"
@@ -189,12 +189,13 @@ object AppUpdateManager {
         val tag = extractLatestReleaseTag(html) ?: return null
         val latest = normalizeVersionTag(tag)
         if (parseVersion(latest) == null || parseVersion(current) == null) return null
-        val assetName = "NSiO-$tag.apk"
-        val downloadUrl = "https://github.com/andikune-ux/NSiO/releases/download/$tag/$assetName"
+        val assetTag = tag.removePrefix("nsio-")
+        val assetName = "NSiO-$assetTag.apk"
+        val downloadUrl = "https://github.com/andikune-ux/dev.andikune-apps/releases/download/$tag/$assetName"
         if (!isTrustedReleaseUrl(downloadUrl)) return null
         val size = fetchReleaseAssetSize(downloadUrl)
         if (size <= 0L || size > MAX_APK_SIZE) return null
-        val releasePage = "https://github.com/andikune-ux/NSiO/releases/tag/$tag"
+        val releasePage = "https://github.com/andikune-ux/dev.andikune-apps/releases/tag/$tag"
         return Release(
             available = compareVersions(latest, current) > 0,
             currentVersion = current,
@@ -409,7 +410,7 @@ object AppUpdateManager {
             (url.port == -1 || url.port == 443) &&
             url.userInfo.isNullOrEmpty() &&
             url.host.equals("github.com", true) &&
-            url.path.startsWith("/andikune-ux/NSiO/releases/download/")
+            url.path.startsWith("/andikune-ux/dev.andikune-apps/releases/download/nsio-v.")
     }
 
     internal fun selectLatestStableRelease(releases: org.json.JSONArray): JSONObject? {
@@ -418,7 +419,9 @@ object AppUpdateManager {
         for (index in 0 until releases.length()) {
             val candidate = releases.optJSONObject(index) ?: continue
             if (candidate.optBoolean("draft") || candidate.optBoolean("prerelease")) continue
-            val version = normalizeVersionTag(candidate.optString("tag_name"))
+            val rawTag = candidate.optString("tag_name").trim()
+            if (!rawTag.startsWith("nsio-v.")) continue
+            val version = normalizeVersionTag(rawTag)
             if (parseVersion(version) == null) continue
             val currentBest = selectedVersion
             if (currentBest == null || compareVersions(version, currentBest) > 0) {
@@ -430,7 +433,7 @@ object AppUpdateManager {
     }
 
     internal fun normalizeVersionTag(value: String): String =
-        value.trim().removePrefix("v.").removePrefix("V.").removePrefix("v").removePrefix("V")
+        value.trim().removePrefix("nsio-").removePrefix("v.").removePrefix("V.").removePrefix("v").removePrefix("V")
 
     internal fun parseVersion(value: String): List<Int>? {
         val normalized = normalizeVersionTag(value)
